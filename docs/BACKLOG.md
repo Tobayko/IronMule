@@ -134,6 +134,56 @@ time to first content or p95 streaming pauses on either seed. Keep the previous 
 and factual gates. The feed-forward gate/up projections remain a separate measured target
 even at short spans. [L40S measurement and retention comparison](LAB.md#2026-11-27-why-a-mixed-l40s-step-gets-slower-as-the-server-stays-busy)
 
+### Can a standalone drafter pay for itself on one L40S?
+
+**Open question for the next agent. Start with the archived traces on CPU.** IronMule's
+`DraftStop` already chooses whether to propose another token from its estimated acceptance
+and cost. Investigate where that estimate disagrees with elapsed time for Qwen3-32B Q4_K_M
+and its existing Qwen3-0.6B Q8_0 drafter. Keep the 32-client shared-KV investigation above
+as the priority for mixed document traffic. [Current stopping rule](../ironmule/draft_model.py) ·
+[Draft profiles and target identities](../lab/pk6/native_dispatch/README.md)
+
+**What transfers from the external work?** NVIDIA distilled a 4B drafter specifically for
+Qwen3.8-27B. On 880 conversations it scored 6.13 tokens per target step against 3.85 for
+the built-in multi-token predictor at unbounded draft length. That offline comparison includes
+the verifier token. NVIDIA's LPX serving system overlaps drafting and verification on separate
+hardware. On one GPU the two models share memory bandwidth and execution time. The separate
+HyperQwen result of about 1,035 decode tokens/s across 64 clients came from its batched
+INT8 vLLM profile on an RTX 3090. Neither number establishes a gain for IronMule's 32B model.
+[NVIDIA method and results](https://nvidia.github.io/Model-Optimizer/announcements/20261117-qwen38-27b-external-drafts-lpx.html) ·
+[4B model card](https://huggingface.co/nvidia/Qwen3.5-4B-Qwen3.8-27B-Draft) ·
+[HyperQwen profiles](https://github.com/syv-ai/HyperQwen#readme)
+
+From the repository root, rebuild the paired comparison on CPU. The ratios below are
+candidate/reference throughput on equal output work, in seed order 180341 and 943819.
+
+```sh
+results=lab/autonomous/results/l40s-native-dispatch
+python -m lab.pk6.native_dispatch.score "$results/http" > /tmp/ironmule-draft-pairs.json
+```
+
+| Hypothesis | Evidence to explain | First check |
+| --- | --- | --- |
+| With one client, longer accepted runs can repay the draft cost. | The context-first policy O reached 1.501× and 1.534× against archived vLLM, but 0.995× and 0.951× against native stock R. Stock also reuses repeated prefixes. | Inspect `O1/R1/1` and `O2/R2/1` in the replay. Separate short and document requests, prefix reuse and model versus context proposals. Test whether the paid model calls buy an advantage beyond the incumbent on comparable inputs. |
+| With concurrent clients, drafting and larger verify batches can delay useful target work. | At eight clients the four-slot policy C delivered 0.742× and 0.875× the throughput of two-slot K. C also changed admission and slot assignment. | Inspect `C1/K1/8` and `C2/K2/8`, then the verify events inside the timed HTTP waves. Identify which costs can be attributed to a longer draft, extra active requests or draft-cache catch-up. Treat confounded comparisons as inconclusive about the individual cause. |
+
+For each load, compare **elapsed decode milliseconds per committed output token** with the
+matched native reference. Count the verifier token once. Include rejected proposals, catch-up,
+verification and controller time. Keep time to first content and p95 streaming pauses alongside
+throughput. If the traces cannot separate costs, record exactly which measurement is missing.
+Replaying acceptance counts alone cannot price an unobserved draft length or establish GPU overlap.
+[HTTP receipts](../lab/autonomous/results/l40s-native-dispatch/http/) ·
+[Archived comparison](../lab/autonomous/results/l40s-native-dispatch/comparison.json)
+
+Record the first review in [the lab notebook](LAB.md). For each hypothesis give a verdict
+(supported, contradicted or unresolved), the paired receipts and the smallest observation that
+could change the decision. Close variants already beaten by stock under the same conditions
+or whose best-case saving cannot cover the measured extra cost. Pursue an isolated change
+only if a specific recoverable cost survives that review. For a later hardware trial, use a
+held-out request group, the same weights, sampling, cache profile and output work, the existing
+quality gates and the matched incumbent. Reuse the archived vLLM comparator. Any serving
+gain requires target-hardware HTTP evidence including draft and Pilot overhead.
+
 ### QG1 — A correctness check for answer quality
 
 **Why.** The perplexity gate measures how likely the model finds a fixed text; the owner's criterion is that answers
