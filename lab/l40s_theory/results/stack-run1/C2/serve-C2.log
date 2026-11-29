@@ -1,0 +1,12 @@
+{"gguf_model": "gguf/Qwen3-32B-Q4_K_M"}
+ggml_cuda_init: GGML_CUDA_FORCE_MMQ:    no
+ggml_cuda_init: GGML_CUDA_FORCE_CUBLAS: no
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: NVIDIA L40S, compute capability 8.9, VMM: yes
+{"ggml_kernels": "/work/state/kernels/w4/727c7c0e075e323721684326/kernel.so"}
+{"ggml_gate": {"kernel_mode": "generated", "passes": false, "diagnostic": {"schema": "ironmule.gguf-gate-diagnostic.v1", "stage": "tuning", "code": "out_of_memory", "exit_code": -6, "exception_class": null, "candidates": []}, "ratio": null, "interval": null}}
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 1.0, "interval": [1.0, 1.0]}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 137.83039496379627, "16": 337.2193281678867, "32": 586.2154947937119, "64": 766.5502325843931}, "reason": "the widest width whose doubling still bought the gain rule"}}
+{"draft_model_suggestion": {"repo": "Qwen/Qwen3-0.6B-GGUF", "file": "Qwen3-0.6B-Q8_0.gguf", "download": "curl -L -o Qwen3-0.6B-Q8_0.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "use": "--draft-gguf Qwen3-0.6B-Q8_0.gguf"}}
+{"agent": {"serving": "the ggml engine's own agent (AG10)", "configurations": ["w16", "w16-uni", "w32", "w32-uni", "w64", "w64-uni", "w8", "w8-uni"]}}
+{"service": "ironmule", "host": "127.0.0.1", "port": 8002, "ready": true}

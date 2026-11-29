@@ -1,5 +1,5 @@
 """L40S (2026-11-29): the product server at 1, 8 and 32 clients with the measured levers stacked, one fresh server
-per arm on one pod, the existing mixed-progress harness (performance waves and 32 factual questions per seed).
+per arm on one pod, 32 sequences pinned (run 1 let the width measurement choose 8 and 64), the existing mixed-progress harness (performance waves and 32 factual questions per seed).
 
   A1  stock: 65,536-cell shared pool, no retention limit, no generated kernels
   B1  compact pool (32 x 512 = 16,384 cells) and finished-prefix retention limited to 2,048 cells (PR 73)
@@ -19,10 +19,10 @@ from lab.pk6.mixed_progress import trial
 from lab.pk6.warm_repeat import save
 
 ARMS = {
-    "A1": {"IRONMULE_GGML_KEEP": "1", "IRONMULE_LAB_SEQ_CTX": "2048", "IRONMULE_KG_LIB": ""},
-    "B1": {"IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": ""},
-    "C1": {"IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
-    "C2": {"IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
+    "A1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "1", "IRONMULE_LAB_SEQ_CTX": "2048", "IRONMULE_KG_LIB": ""},
+    "B1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": ""},
+    "C1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
+    "C2": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
 }
 
 
