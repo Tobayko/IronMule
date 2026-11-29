@@ -120,7 +120,7 @@ def measure(args, arm, board_id, row_budget, deadline, *, draft=None, vllm_gguf=
     else:
         env.pop("IRONMULE_COMPARE_LOCAL_KEY", None)
         env.update(
-            IRONMULE_GGML_SEQ_CTX="2048",
+            IRONMULE_GGML_SEQ_CTX=os.environ.get("IRONMULE_LAB_SEQ_CTX", "2048"),
             IRONMULE_ADMISSION_LEARN="0",
             IRONMULE_LAB_MIXED_ROWS=str(row_budget if arm.startswith("C") else 0),
             IRONMULE_GGML_TRACE=str(args.out / f"trace-{arm}.txt"),
