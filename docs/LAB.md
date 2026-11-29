@@ -4979,3 +4979,31 @@ On a separate replay, the native mask was inspected before attention at 8 query 
 The bounded-retention replay verified the same inputs and counted the same 16 mixed calls per wave. Both policies started at a median physical span of 5,376 positions. By the third wave the stock spans reached 13,440 and 14,208. With the cap, both were 4,864. Even then about 70% of the tiles in each third wave were fully masked below the final visible tile. [Bounded-retention masks](../lab/autonomous/results/l40s-mixed-bottleneck/masks-limited/) · [Reproducible summary](../lab/autonomous/results/l40s-mixed-bottleneck/summary.json)
 
 The investigation booked $0.8351 including the cleanup allowance, bringing the $10 campaign journal to $6.3347. RunPod confirmed removal of the L40S. [Cost journal](../lab/autonomous/results/l40s-mixed-bottleneck/costs.json)
+
+## 2026-11-29 — L40S at 32 clients: what a 10 % lead over vLLM needs (theory, CPU only)
+
+Maintainer analysis (Claude), no GPU time. Inputs: the six archived stock 32-client waves of PR 73
+(`lab/autonomous/results/l40s-mixed-bottleneck/span/`), Qwen3-32B Q4_K_M, one L40S, against the archived vLLM
+0.34.0 AWQ-Marlin reference of 266.55 tok/s (no new vLLM run). Reproduce with `python lab/l40s_theory/model.py`.
+
+- The target 293.2 tok/s means 3.49 s a wave; vLLM needs 3.84 s, IronMule 5.75-7.22 s. Every wave prefills one
+  document per mixed call (16 calls of about 433 prompt rows), then runs about 30 decode calls.
+- Stock prompt work (MMQ) costs 0.434 ms a prompt row plus 25.6 ms a call, linear between 110 and 450 rows: about
+  144 TFLOP/s, 40 % of the card's dense fp16 peak. The 7,343 prompt rows of a wave alone take 3.19 s, and the
+  32-row decode step takes 52-56 ms against a 21.4 ms weight-read floor. Even with zero attention and zero overhead
+  the stock kernels cap a wave at about 208 tok/s (0.78 x vLLM): **no scheduling change alone reaches the target**.
+- Dequantisation + cuBLAS (PK2) should overtake MMQ from about 800-1,100 rows in one call on this card (the
+  dequantisation pass costs about 2.6 ms a layer at 864 GB/s). It therefore pays only on packed prefills, not on
+  today's one-document calls.
+- Projected waves (prompt rows packed into one or two calls with masked tiles skipped, 0.15 s overhead): cuBLAS
+  prefill alone 270 tok/s (1.01 x); faster decode alone (30 ms) 238 tok/s; both 335 tok/s (1.26 x). The 10 %
+  lead needs both a faster prompt GEMM on packed calls and a decode step near 30 ms.
+- PK2 was rejected on this L40S (PR 70) with perplexity ratios of 0.99996-1.00017 against stock; it failed only
+  because the gate's 95 % upper bound (1.0077-1.0079) exceeded 1.005. With 16 chunks the paired interval is about
+  +-0.77 %; the stock shared pool passed only because its ratio happened to be 0.996. Under a normal approximation
+  a ratio of 1.0001 clears 1.005 from about 40-48 chunks. The gate as built cannot admit an equivalent but different
+  numeric path on this model.
+
+Next: (1) measure MMQ against dequantise + cuBLAS per layer at 448 to 7,168 rows on an L40S (IronMule only); (2) a
+gate with enough chunks to resolve 0.5 %; (3) packed prefill in the shared pool with masked tiles skipped; (4) the
+32-row decode step.

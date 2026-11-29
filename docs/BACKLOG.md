@@ -134,6 +134,17 @@ time to first content or p95 streaming pauses on either seed. Keep the previous 
 and factual gates. The feed-forward gate/up projections remain a separate measured target
 even at short spans. [L40S measurement and retention comparison](LAB.md#2026-11-27-why-a-mixed-l40s-step-gets-slower-as-the-server-stays-busy)
 
+### L40S 32 clients: packed prefill on cuBLAS and a gate that can resolve 0.5 %
+
+Theory from the archived waves ([LAB, 2026-11-29](LAB.md#2026-11-29--l40s-at-32-clients-what-a-10--lead-over-vllm-needs-theory-cpu-only)):
+stock MMQ prompt work and the 54 ms decode step cap a 32-client wave at about 208 tok/s, so the 293 tok/s target
+needs a faster prompt GEMM on packed calls and a decode step near 30 ms. Steps, each measured on IronMule only
+against the archived vLLM reference: (a) per-layer MMQ against dequantise + cuBLAS at 448-7,168 rows (kill: cuBLAS
+not faster than MMQ at 2,048 rows); (b) a numeric gate with at least 48 chunks so an equivalent path is not
+rejected by sampling width (the 1.005 bound unchanged); (c) all waiting documents in one or two shared-pool prefill
+calls with fully masked tiles skipped (kill: matched HTTP throughput not above stock at 32 clients on both seeds, or
+first content worse than vLLM's 1.68 s); (d) the 32-row decode step.
+
 ### Can a standalone drafter pay for itself on one L40S?
 
 **Open question for the next agent. Start with the archived traces on CPU.** IronMule's
