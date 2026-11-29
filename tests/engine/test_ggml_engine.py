@@ -738,6 +738,17 @@ def test_st1_a_float32_kv_cache_ranks_first_only_well_ahead():
     assert rank_settings(clearly)[0]["kv_f32"] is True
 
 
+def test_the_gate_is_keyed_by_its_chunk_count(tmp_path, monkeypatch):
+    from ironmule import ggml_engine as ge
+    from ironmule import numeric_choice
+
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"GGUF weights")
+    wide = ge.gate_key(str(gguf), str(gguf))
+    monkeypatch.setattr(numeric_choice, "GGML_CHUNKS", 16)
+    assert ge.gate_key(str(gguf), str(gguf)) != wide
+
+
 def test_kg1_the_gate_is_keyed_by_the_kernel_library_it_ran_with(tmp_path, monkeypatch):
     from ironmule import ggml_engine as ge
 

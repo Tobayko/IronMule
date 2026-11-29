@@ -2908,7 +2908,7 @@ GATE_CANDIDATE = r"""
 import json, sys
 from ironmule.ggml_engine import GgmlEngine, SEQ_CTX
 from ironmule.ggml_gate_checkpoint import fixture_signature
-from ironmule.numeric_choice import CHUNKS, CHUNK_TOKENS, gate_lead
+from ironmule.numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, gate_lead
 from ironmule.factual_gate import ggml_scores
 from pathlib import Path
 data = json.loads(sys.stdin.read())
@@ -2918,7 +2918,7 @@ serving_ctx = fixture.get("seq_ctx", SEQ_CTX)
 # Gate2 scores 512 positions plus an optional BOS, in one native call.
 fixture["seq_ctx"] = max(serving_ctx, CHUNK_TOKENS + int(bos is not None))
 engine = GgmlEngine(sys.argv[1], speculate=False, shared=data["shared"], **fixture, **data["settings"])
-for index in range(CHUNKS):
+for index in range(GGML_CHUNKS):
     chunk = ids[index * CHUNK_TOKENS:(index + 1) * CHUNK_TOKENS + 1]
     if len(chunk) < CHUNK_TOKENS + 1:
         break
@@ -2964,7 +2964,7 @@ import json, os, sys
 from pathlib import Path
 from ironmule.ggml_gate_checkpoint import fixture_signature
 from ironmule.factual_gate import KG5_SHAPE
-from ironmule.numeric_choice import CHUNKS, CHUNK_TOKENS, _text_ids, gate_bos
+from ironmule.numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, _text_ids, gate_bos
 if sys.argv[1].lower().endswith(".gguf"):  # GG4: a GGUF served on its own tokenizes the gate's text itself
     from ironmule.gguf_tokenizer import GgufTokenizer
     tokenizer = GgufTokenizer(sys.argv[1])
@@ -2972,7 +2972,7 @@ else:
     from mlx_lm.tokenizer_utils import load
     tokenizer = load(Path(sys.argv[1]))
 shape = os.environ.get("IRONMULE_KG5_SHAPE") == KG5_SHAPE
-print(json.dumps({"ids": _text_ids(tokenizer)[:CHUNKS * CHUNK_TOKENS + 1], "bos": gate_bos(tokenizer),
+print(json.dumps({"ids": _text_ids(tokenizer)[:GGML_CHUNKS * CHUNK_TOKENS + 1], "bos": gate_bos(tokenizer),
                   "facts_sha256": fixture_signature(tokenizer, shape)}))
 """
 DEFAULT_SETTINGS = {"flash_attn": False, "kv_unified": False, "kv_f32": False}
@@ -3006,7 +3006,7 @@ def gate_key(snapshot: str, gguf: str) -> str:
     """The gate's cache key: the GGUF, the snapshot (or the GGUF itself, GG4), the gate rule, the engine, the machine,
     and the generated kernel library the gate ran with (KG1: IRONMULE_KG_LIB), so that a new library is gated anew."""
     from .factual_gate import VERSION as FACT_VERSION
-    from .numeric_choice import GATE_VERSION
+    from .numeric_choice import GATE_VERSION, GGML_CHUNKS
 
     kg5 = None
     if os.environ.get("IRONMULE_KG5") == "1":
@@ -3017,6 +3017,7 @@ def gate_key(snapshot: str, gguf: str) -> str:
                                      ENGINE_VERSION, OPTION_BOUND, machine_key(), SEQS, SEQ_CTX, kg5, os.environ.get("IRONMULE_KG5_SHAPE"),
                                      _kernel_digest()]
     shape_key.append(ggml_profiles.cache_key())
+    shape_key.append(["gate-chunks", GGML_CHUNKS])
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "1":
         shape_key.append("grouped-split-kv-prefill-v1")
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "long-444":
@@ -3036,7 +3037,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     from .factual_gate import KG5_SHAPE, VERSION as FACT_VERSION, _protocol, compare, reference_tallies
     from . import ggml_gate_checkpoint as checkpoint
     from . import ggml_gate_diagnostics as diag
-    from .numeric_choice import CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
+    from .numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
 
     root = root or Path(__file__).resolve().parents[1]
     def model_identity():
@@ -3127,7 +3128,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
                 and all(settings in SETTINGS for settings in output["order"]))
 
     fact_keys = {case.key for case in _protocol(0, shape)}
-    chunks = min(CHUNKS, (len(text["ids"]) - 1) // CHUNK_TOKENS)
+    chunks = min(GGML_CHUNKS, (len(text["ids"]) - 1) // CHUNK_TOKENS)
 
     def measure(settings: dict[str, bool], *, reference: bool = False, shared: bool = False):
         check_batch = prefill_batch and not reference and not shared and not settings.get("kv_unified")
