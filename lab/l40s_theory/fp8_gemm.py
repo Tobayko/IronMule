@@ -37,7 +37,7 @@ def main():
             sw = w.abs().amax(dim=1, keepdim=True).float() / 448.0
             a8 = (a.float() / sa).to(torch.float8_e4m3fn)
             w8 = (w.float() / sw).to(torch.float8_e4m3fn)
-            f8 = lambda: torch._scaled_mm(a8, w8.t(), scale_a=sa, scale_b=sw.t(), out_dtype=torch.float16)
+            f8 = lambda: torch._scaled_mm(a8, w8.t(), scale_a=sa, scale_b=sw.t(), out_dtype=torch.bfloat16)
             t8 = timed(f8)
             ref = (a @ w.t()).float()
             err = float((f8().float() - ref).norm() / ref.norm())
