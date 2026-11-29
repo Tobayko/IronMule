@@ -14,6 +14,7 @@
 // shape and token count is measured on the GPU itself (ironmule/w4_kernels.py) and set at run time.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <cublas_v2.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -2199,13 +2201,46 @@ void launch_repack(int type, const uint8_t *w, uint8_t *dst, long N, long K, cud
         repack_q6k<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>(w, dst, (int)N, (int)(K / 256));
 }
 
+// IP1 (2026-11-29, L40S): IRONMULE_W4_INPLACE=1 repacks a Q4_K matrix into its own buffer instead of a second copy.
+// W4R's Q4_K tile order holds the same bytes as the GGUF blocks (16 rows x 144 bytes a tile and super-block), so the
+// weights need no second copy and W4R fits beside the KV cache on a 46 GB card. From then on llama.cpp's own kernels
+// would read tile order as GGUF blocks, so every matmul of that matrix stays in this library: 1-32 rows through the
+// tuned W4R variant, anything else (prompt rows, untuned widths) through ip_gemm (tile order -> fp16, then cuBLAS with
+// fp32 accumulation, the numerics of PK2). A matmul it cannot serve aborts instead of computing on reordered bytes.
+static bool inplace_on() {
+    static const bool on = getenv("IRONMULE_W4_INPLACE") != nullptr && atoi(getenv("IRONMULE_W4_INPLACE")) != 0;
+    return on;
+}
+std::set<std::pair<int, const void *>> inplace_set;
+void *ip_tmp = nullptr;
+size_t ip_tmpcap = 0;
+
+bool is_inplace(int dev, const void *w) {
+    std::lock_guard<std::mutex> guard(lock_);
+    return inplace_set.count({dev, w}) != 0;
+}
+
 // the tile-order copy of w, made the first time (call that first time outside CUDA graph capture)
 uint8_t *repack(int dev, int type, const void *w, long N, long K, cudaStream_t s, int pre = 0) {
     std::lock_guard<std::mutex> guard(lock_);
     auto it = repacked.find({dev, w, pre});
     if (it != repacked.end()) return it->second;
+    if (inplace_set.count({dev, w})) return nullptr;  // IP1: w already holds tile order (no PS copy from it)
     uint8_t *dst = nullptr;
     const size_t bytes = repacked_bytes(type, N, K, pre);
+    if (inplace_on() && type == TYPE_Q4_K && !pre && N % 16 == 0 && (size_t)N * (K / 256) * BS4 == bytes) {
+        cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+        cudaStreamIsCapturing(s, &capture);
+        if (capture != cudaStreamCaptureStatusNone) return nullptr;
+        if (grow(&ip_tmp, &ip_tmpcap, bytes)) return nullptr;
+        launch_repack(type, (const uint8_t *)w, (uint8_t *)ip_tmp, N, K, s, 0);
+        if (cudaGetLastError() != cudaSuccess) return nullptr;
+        if (cudaMemcpyAsync((void *)w, ip_tmp, bytes, cudaMemcpyDeviceToDevice, s) != cudaSuccess) return nullptr;
+        if (cudaStreamSynchronize(s) != cudaSuccess) return nullptr;  // ip_tmp is reused by the next matrix
+        repacked[{dev, w, pre}] = (uint8_t *)w;
+        inplace_set.insert({dev, w});
+        return (uint8_t *)w;
+    }
     if (cudaMalloc(&dst, bytes) != cudaSuccess) return nullptr;
     launch_repack(type, (const uint8_t *)w, dst, N, K, s, pre);
     if (cudaGetLastError() != cudaSuccess) { cudaFree(dst); return nullptr; }
@@ -2494,9 +2529,138 @@ void *ironmule_kg_prepare(const void *node, unsigned long long epoch, const floa
     return sc.x;
 }
 
+}  // extern "C" (IP1 definitions follow)
+
+// IP1: tile-order Q4_K -> fp16 [N][K], one thread per (tile, super-block, lane): the inverse of repack_q4k's indexing
+__global__ void ip_dequant(const uint8_t *__restrict__ wr, half *__restrict__ out, int N, int nb) {
+    const size_t id = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int tiles = N / 16;
+    if (id >= (size_t)tiles * nb * 32) return;
+    const int lane = (int)(id % 32), sb = (int)((id / 32) % nb), tile = (int)(id / 32 / nb);
+    const int g = lane / 4, c = lane % 4;
+    const long K = (long)nb * 256;
+    const uint8_t *in = wr + ((size_t)tile * nb + sb) * T4;
+    uint32_t words[16];
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        const uint4 v = *reinterpret_cast<const uint4 *>(in + (i * 32 + lane) * 16);
+        words[4 * i] = v.x; words[4 * i + 1] = v.y; words[4 * i + 2] = v.z; words[4 * i + 3] = v.w;
+    }
+#pragma unroll
+    for (int h = 0; h < 2; h++) {
+        const int r = g + 8 * h, row = tile * 16 + r;
+        const uint8_t *hd = in + 2048 + r * 16;
+        const float d = __half2float(*reinterpret_cast<const half *>(hd));
+        const float dmin = __half2float(*reinterpret_cast<const half *>(hd + 2));
+        const uint8_t *q = hd + 4;
+        half *o = out + (size_t)row * K + (size_t)sb * 256;
+#pragma unroll
+        for (int j = 0; j < 8; j++) {
+            int scv, mv;
+            if (j < 4) {
+                scv = q[j] & 63;
+                mv = q[j + 4] & 63;
+            } else {
+                scv = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4);
+                mv = (q[j + 4] >> 4) | ((q[j] >> 6) << 4);
+            }
+            const float dl = d * scv, ml = dmin * mv;
+            const uint32_t wd = words[2 * j + h];
+            const int base = 64 * (j / 2) + 32 * (j & 1) + 8 * c;
+#pragma unroll
+            for (int b = 0; b < 4; b++) {
+                const uint32_t byte = (wd >> (8 * b)) & 0xFF;
+                o[base + b] = __float2half(dl * (float)(byte & 0xF) - ml);
+                o[base + 4 + b] = __float2half(dl * (float)(byte >> 4) - ml);
+            }
+        }
+    }
+}
+
+__global__ void ip_to_half(const float *__restrict__ x, half *__restrict__ out, size_t n) {
+    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = __float2half(x[i]);
+}
+
+struct IpScratch {
+    void *w = nullptr, *x = nullptr;
+    size_t wcap = 0, xcap = 0;
+    cublasHandle_t h = nullptr;
+};
+std::map<cudaStream_t, IpScratch> ip_scratch;
+std::atomic<unsigned long long> ip_calls{0};
+
+// y[B][N] = w[N][K] x[B][K]^T for a Q4_K matrix that holds tile order in place
+int ip_gemm(const void *w, const float *x, float *y, long N, long K, long B, cudaStream_t s) {
+    cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+    cudaStreamIsCapturing(s, &capture);
+    const size_t wneed = (size_t)N * K * sizeof(half), xneed = (size_t)B * K * sizeof(half);
+    IpScratch *sc;
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        sc = &ip_scratch[s];  // std::map: the element stays where it is
+        if (capture != cudaStreamCaptureStatusNone) {
+            if (sc->h == nullptr || sc->wcap < wneed || sc->xcap < xneed) return 9;
+        } else {
+            if (grow(&sc->w, &sc->wcap, wneed) || grow(&sc->x, &sc->xcap, xneed)) return 10;
+            if (sc->h == nullptr && cublasCreate(&sc->h) != CUBLAS_STATUS_SUCCESS) { sc->h = nullptr; return 11; }
+        }
+    }
+    if (cublasSetStream(sc->h, s) != CUBLAS_STATUS_SUCCESS) return 12;
+    const size_t threads = (size_t)(N / 16) * (K / 256) * 32;
+    ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)sc->w, (int)N, (int)(K / 256));
+    const size_t n = (size_t)B * K;
+    ip_to_half<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(x, (half *)sc->x, n);
+    if (cudaGetLastError() != cudaSuccess) return 13;
+    const float one = 1.0f, zero = 0.0f;
+    if (cublasGemmEx(sc->h, CUBLAS_OP_T, CUBLAS_OP_N, (int)N, (int)B, (int)K, &one, sc->w, CUDA_R_16F, (int)K, sc->x,
+                     CUDA_R_16F, (int)K, &zero, y, CUDA_R_32F, (int)N, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT)
+        != CUBLAS_STATUS_SUCCESS)
+        return 14;
+    ip_calls++;
+    return 0;
+}
+
 // llama.cpp's kg1 hook: 0 when this library computed y = w x, non-zero for llama.cpp's own kernels
-int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
-                        cudaStream_t s) {
+extern "C" {
+static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
+                            cudaStream_t s);
+}
+extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
+                                   cudaStream_t s) {
+    if (inplace_on() && type == TYPE_Q4_K && B >= 1 && B <= 32 && K % 256 == 0) {
+        // IP1: size this stream's W4R scratch for 32 rows and an 8-way K split before any CUDA graph captures a smaller
+        // width; inside a capture an in-place matrix has no fallback but to abort
+        cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+        cudaStreamIsCapturing(s, &capture);
+        if (capture == cudaStreamCaptureStatusNone) {
+            std::lock_guard<std::mutex> guard(lock_);
+            Scratch &sc = scratches[s];
+            const size_t xb = ((size_t)32 * K * sizeof(half) + 255) / 256 * 256 + (size_t)K / 16 * 32 * sizeof(float) * 3 / 2;
+            grow((void **)&sc.x, &sc.xcap, xb);
+            grow((void **)&sc.part, &sc.pcap, (size_t)8 * 32 * N * sizeof(float));
+        }
+    }
+    int rc = kg_mul_mat_inner(type, w, x, y, N, K, B, s);
+    if (rc == 0 || !inplace_on() || type != TYPE_Q4_K) return rc;
+    int dev = 0;
+    cudaGetDevice(&dev);
+    if (!is_inplace(dev, w)) return rc;
+    rc = ip_gemm(w, x, y, N, K, B, s);
+    if (rc != 0) {
+        fprintf(stderr, "IP1: no kernel for an in-place W4R matrix (N %ld, K %ld, B %ld, code %d)\n", (long)N, (long)K,
+                (long)B, rc);
+        abort();
+    }
+    return 0;
+}
+
+extern "C" unsigned long long ironmule_ip_calls() { return ip_calls.load(); }
+
+extern "C" {
+
+static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
+                            cudaStream_t s) {
     load_table_once();
     if (B > 32 && B <= 64 && std::getenv("IRONMULE_W4_SPLIT64")) {  // SD1 (experiment): 33-64 rows as two calls
         const int64_t first = 32;
@@ -2504,12 +2668,13 @@ int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64
         return ironmule_kg_mul_mat(type, w, x + first * K, y + first * N, N, K, B - first, s);
     }
     if ((type != TYPE_Q4_K && type != TYPE_Q6_K) || K % 256 != 0 || B < 1 || B > 32) return 1;
-    if (!(((type == TYPE_Q6_K ? mask6 : mask4) >> (B - 1)) & 1u)) return 1;
+    int dev = 0;
+    cudaGetDevice(&dev);
+    // IP1: an in-place matrix has no llama.cpp path left, whatever the engine's measured mask says
+    if (!(((type == TYPE_Q6_K ? mask6 : mask4) >> (B - 1)) & 1u) && !(type == TYPE_Q4_K && is_inplace(dev, w))) return 1;
     std::pair<int, int> pick;
     cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
     cudaStreamIsCapturing(s, &capture);
-    int dev = 0;
-    cudaGetDevice(&dev);
     {
         std::lock_guard<std::mutex> guard(lock_);
         auto it = choice.find({type, (long)N, (long)K, (int)B});

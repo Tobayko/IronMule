@@ -22,15 +22,22 @@ ARMS = {
     "A1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "1", "IRONMULE_LAB_SEQ_CTX": "2048", "IRONMULE_KG_LIB": ""},
     "B1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": ""},
     "C1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
+    # P: in-place W4R (IP1, no second weight copy), PS1's packed prefill on separate KV streams (prompt rows through
+    # IP1's dequantise + cuBLAS), 32 x 1,024 cells
+    "P1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_LAB_SEQ_CTX": "1024", "IRONMULE_GGML_KEEP": "1", "IRONMULE_KG_LIB": None,
+           "IRONMULE_W4_INPLACE": "1", "IRONMULE_PS1": "1", "IRONMULE_PK6": "0", "IRONMULE_GGML_UBATCH": "8192",
+           "IRONMULE_CUBLAS_MIN_ROWS": "0"},
     "C2": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
 }
+ARMS["P2"] = ARMS["P1"]
+ARM_KEYS = sorted({key for env in ARMS.values() for key in env})
 
 
 def main():
     p = argparse.ArgumentParser()
     for flag in ("models", "state", "out"):
         p.add_argument("--" + flag, required=True, type=Path)
-    p.add_argument("--arms", nargs="+", default=list(ARMS))
+    p.add_argument("--arms", nargs="+", default=["A1", "B1", "C1", "C2"])
     args = p.parse_args()
     board = trial.board()
     ProductStore(args.state).setup("server")
@@ -44,6 +51,9 @@ def main():
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+        for key in ARM_KEYS:  # nothing of an earlier arm's settings leaks into the next
+            if key not in FLAGS:
+                os.environ.pop(key, None)
         for key, value in ARMS[arm].items():
             if value is None:
                 os.environ.pop(key, None)

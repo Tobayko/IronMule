@@ -96,7 +96,7 @@ def build(out: Path, arch: str | None = None) -> Path:
         raise RuntimeError("W4MMA needs an Ampere or newer NVIDIA GPU (sm_80+)")
     lib = out / f"w4mma_sm{arch}_v{VERSION}_{source_digest()[:12]}.so"
     if not lib.exists():
-        compile_cuda(SOURCE.read_text(), lib, arch, include=SOURCE.parent)
+        compile_cuda(SOURCE.read_text(), lib, arch, include=SOURCE.parent, libs=("-lcublas",))  # IP1: cuBLAS
     return lib
 
 

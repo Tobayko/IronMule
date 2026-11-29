@@ -973,7 +973,7 @@ def fingerprint() -> dict[str, Any]:
             "nvcc": version([nvcc, "--version"]) if nvcc else "", "kg": KG_VERSION}
 
 
-def compile_cuda(source: str, out: Path, arch: str, include: Path | None = None) -> None:
+def compile_cuda(source: str, out: Path, arch: str, include: Path | None = None, libs: tuple[str, ...] = ()) -> None:
     nvcc = cuda_compiler_for([arch])
     if nvcc is None:
         raise RuntimeError(f"no installed nvcc generates native code for sm_{arch}")
@@ -985,7 +985,7 @@ def compile_cuda(source: str, out: Path, arch: str, include: Path | None = None)
         # MQ1: the vendored headers next to the source; vLLM builds them with relaxed constexpr
         extra = ["-I", str(include), "--expt-relaxed-constexpr"] if include is not None else []
         done = subprocess.run([nvcc, "-O3", "-std=c++17", f"-arch=sm_{arch}", "-shared", "-Xcompiler", "-fPIC",
-                               "--cudart", "shared", *extra, "-o", str(binary), str(src)], capture_output=True, text=True)
+                               "--cudart", "shared", *extra, "-o", str(binary), str(src), *libs], capture_output=True, text=True)
         if done.returncode:
             raise RuntimeError(f"nvcc failed: {done.stderr[-2000:]}")
         src.replace(out.with_suffix(".cu"))
