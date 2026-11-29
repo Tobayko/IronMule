@@ -5007,3 +5007,29 @@ Maintainer analysis (Claude), no GPU time. Inputs: the six archived stock 32-cli
 Next: (1) measure MMQ against dequantise + cuBLAS per layer at 448 to 7,168 rows on an L40S (IronMule only); (2) a
 gate with enough chunks to resolve 0.5 %; (3) packed prefill in the shared pool with masked tiles skipped; (4) the
 32-row decode step.
+
+## 2026-11-29 — L40S: MMQ against cuBLAS by rows in one call, and cuBLAS through the 48-chunk gate
+
+Maintainer run (Claude), one RunPod L40S (46,068 MiB, driver 595.112.07, EUR-IS-2, secure, 1.09 USD/h, about 13
+minutes, about 0.25 USD), Qwen3-32B Q4_K_M, commit 61e8fee, IronMule only. Raw data: `lab/l40s_theory/results/`.
+
+| one native call (separate KV streams, PK1/PS1 packing, ubatch 8192) | MMQ | dequantise + cuBLAS | cuBLAS / MMQ |
+| --- | ---: | ---: | ---: |
+| 1 document, 448 rows | 188 ms | 289 ms | 1.54 |
+| 2 documents, 896 rows | 362 ms | 435 ms | 1.20 |
+| 4 documents, 1,792 rows | 739 ms | 774 ms | 1.05 |
+| 8 documents, 3,584 rows | 1,553 ms | 1,518 ms | 0.98 |
+| 16 documents, 7,168 rows | 3,382 ms | 3,008 ms | 0.89 |
+
+- A 32-row decode step over 32 sequences of 448 tokens: 51.0 ms (stock kernels).
+- The 48-chunk gate (2c8b7e7) passed cuBLAS from 128 rows: ratio 0.9993, 95 % interval 0.9964-1.0022 (the 16-chunk
+  gate gave 0.9926-1.0078 on the other L40S), QG1 facts 18/18 against 18/18; 273 s.
+- Theory corrected: cuBLAS overtakes MMQ only from about 3,500 rows and saves 11 % at 7,168; its per-row cost
+  (0.42 ms) is far from the 60-75 % tensor-core efficiency assumed in the CPU model. The archived vLLM waves
+  (`l40s-native-dispatch/http/primary/waves-vllm.jsonl`) finish all 7,632 prompt tokens within 2.84-2.91 s while
+  decoding, at a median 30.8 ms between tokens; IronMule's R1 took 59-64 ms. The per-row prompt cost is within about
+  15 % of vLLM's; the decode step (51 against about 31 ms) and the per-call and attention-span overheads are the
+  larger gaps.
+- Next: the decode step at 32 rows on Ada (W4 kernels within the L40S memory budget), packed shared-pool prefill
+  with the retention cap, and an FP8 prompt GEMM (Ada's FP8 tensor cores, dequantised per call) as the route to a
+  prompt path clearly faster than vLLM's.
