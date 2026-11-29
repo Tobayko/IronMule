@@ -410,6 +410,23 @@ def em1_overrides(L: Any, gguf: str) -> Any:
     return overrides
 
 
+def _kg_forget_weights() -> None:
+    """IP1: tell the kernel library (IRONMULE_KG_LIB) that the model's weights were freed, so that its tile-order copies
+    are released and no record of the old addresses applies to the next model. Libraries without the call are left as
+    they are."""
+    import ctypes
+
+    path = os.environ.get("IRONMULE_KG_LIB", "")
+    if not path:
+        return
+    try:
+        fn = ctypes.CDLL(path).ironmule_kg_forget_weights
+    except (OSError, AttributeError):
+        return
+    fn.argtypes, fn.restype = [], None
+    fn()
+
+
 def pk2_set_min_rows(rows: int) -> int | None:
     """PK2: route quantized matmuls with at least `rows` prompt rows through dequantization + cuBLAS (0 = llama.cpp's
     own kernels). Returns the previous threshold, or None where the loaded CUDA library lacks the PK2 patch."""
@@ -2414,6 +2431,7 @@ class GgmlEngine:
         if getattr(self, "model", None):
             if getattr(self, "_owns_model", True):
                 self.L.llama_model_free(self.model)
+                _kg_forget_weights()
             self.model = None
 
     def close_context(self) -> None:

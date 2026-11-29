@@ -2657,6 +2657,23 @@ extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, floa
 
 extern "C" unsigned long long ironmule_ip_calls() { return ip_calls.load(); }
 
+// IP1 (2026-11-29): the served model was freed. Its weight addresses may be reused by the next model loaded in this
+// process (the quality gate's tuning child opens and closes one engine per setting), so every tile-order copy and every
+// in-place record of the old weights is dropped here: copies were never freed before, and on a 46 GB L40S the second
+// engine's copies ran out of memory. Captured graphs of the freed context are gone with it.
+extern "C" void ironmule_kg_forget_weights() {
+    cudaDeviceSynchronize();
+    std::lock_guard<std::mutex> guard(lock_);
+    for (auto &kv : repacked)
+        if (!inplace_set.count({std::get<0>(kv.first), std::get<1>(kv.first)})) cudaFree(kv.second);
+    repacked.clear();
+    repacked_total = 0;
+    inplace_set.clear();
+    for (auto &kv : mq1_prepared) mq1::release(kv.second);
+    mq1_prepared.clear();
+    prepared.clear();
+}
+
 extern "C" {
 
 static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,

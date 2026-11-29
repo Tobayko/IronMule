@@ -1,0 +1,7 @@
+{"gguf_model": "gguf/Qwen3-32B-Q4_K_M"}
+ggml_cuda_init: GGML_CUDA_FORCE_MMQ:    no
+ggml_cuda_init: GGML_CUDA_FORCE_CUBLAS: no
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: NVIDIA L40S, compute capability 8.9, VMM: yes
+{"ggml_kernels": "/work/state/kernels/w4/be811d8d4960942c95387578/kernel.so"}
+{"ggml_gate": {"kernel_mode": "generated", "passes": false, "diagnostic": {"schema": "ironmule.gguf-gate-diagnostic.v1", "stage": "tuning", "code": "out_of_memory", "exit_code": 1, "exception_class": "ValueError", "candidates": []}, "ratio": null, "interval": null}}
