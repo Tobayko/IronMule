@@ -5033,3 +5033,25 @@ minutes, about 0.25 USD), Qwen3-32B Q4_K_M, commit 61e8fee, IronMule only. Raw d
 - Next: the decode step at 32 rows on Ada (W4 kernels within the L40S memory budget), packed shared-pool prefill
   with the retention cap, and an FP8 prompt GEMM (Ada's FP8 tensor cores, dequantised per call) as the route to a
   prompt path clearly faster than vLLM's.
+
+## 2026-11-29 — L40S decode step: W4R fits beside a 4 GB KV cache and cuts the 32-row step by 20 %
+
+Maintainer run (Claude), one RunPod L40S (46,068 MiB, driver 595.112.07, 1.09 USD/h, about 47 minutes including
+a 31-minute setup), Qwen3-32B Q4_K_M, commit e450504, IronMule only, one engine process per arm, 32 sequences x
+512 cells (4 GB KV), prompts of up to 400 tokens, median of 20 greedy steps. Raw data:
+`lab/l40s_theory/results/decode/`.
+
+| decode step | stock MMQ | W4R (tuned on the card, 6.4 min) | KG4 (native layout, 6.5 min) |
+| --- | ---: | ---: | ---: |
+| 32 rows | 49.2 ms | **39.1 ms** | 49.2 ms (not served at 32) |
+| 16 rows | 46.2 ms | **33.5 ms** | 43.9 ms |
+| 8 rows | 53.9 ms | **31.8 ms** | 40.9 ms |
+
+- W4R's second copy of the weights fitted beside a 4 GB KV cache; the earlier L40S failure was the serving
+  configuration's 16 GB pool. The product's 32-client workload holds about 15,000 live cells, so a pool of about
+  16-20k cells with the retention cap leaves room for W4R.
+- Greedy tokens against stock over 25 steps: W4R 731/800 at 32 rows (25 of 32 sequences identical), 347/400 at 16,
+  200/200 at 8; KG4 800/800, 347/400, 200/200. Different summation order; quality is for the gate to decide.
+- Projected effect on the archived 32-client wave: about 30 decode steps x 10-14 ms, about 0.35 s of 5.75-7.2 s
+  (+5-7 %). Together with a packed prefill at MMQ's 0.41 ms a row the wave would be about 4.2 s (about 0.92 x vLLM):
+  the 10 % lead still needs a prompt path about 25 % faster than MMQ and cuBLAS fp16, i.e. FP8 on Ada's tensor cores.
