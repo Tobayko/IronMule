@@ -16,6 +16,7 @@ the built library in `LLAMA_CPP_LIB_PATH`; nothing here installs anything.
 from __future__ import annotations
 
 import hashlib
+import contextlib
 import json
 import math
 import os
@@ -3120,6 +3121,11 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         if model_identity() != original:
             return None, diag.make("model_changed", "model_changed")
         if done.returncode != 0:
+            keep = os.environ.get("IRONMULE_GATE_STDERR_DIR")  # lab diagnostics: the failed child's own stderr
+            if keep:
+                with contextlib.suppress(OSError):
+                    Path(keep).mkdir(parents=True, exist_ok=True)
+                    (Path(keep) / f"{stage}-{time.time_ns()}.log").write_text(done.stderr[-20000:])
             return None, diag.failed_child(stage, done.stderr, done.returncode)
         try:
             output = json.loads(done.stdout.strip().splitlines()[-1])
