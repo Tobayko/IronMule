@@ -5055,3 +5055,26 @@ a 31-minute setup), Qwen3-32B Q4_K_M, commit e450504, IronMule only, one engine 
 - Projected effect on the archived 32-client wave: about 30 decode steps x 10-14 ms, about 0.35 s of 5.75-7.2 s
   (+5-7 %). Together with a packed prefill at MMQ's 0.41 ms a row the wave would be about 4.2 s (about 0.92 x vLLM):
   the 10 % lead still needs a prompt path about 25 % faster than MMQ and cuBLAS fp16, i.e. FP8 on Ada's tensor cores.
+
+## 2026-11-29 — L40S: FP8 against fp16 GEMM on Qwen3-32B shapes (torch, random data)
+
+Maintainer run (Claude), one RunPod L40S, torch 2.8.0.dev20250319+cu128 (`torch.matmul` fp16 against
+`torch._scaled_mm` e4m3 with row-wise scales and bf16 output), about 10 minutes. Raw data:
+`lab/l40s_theory/results/fp8/` (the first attempt failed: row-wise scaling needs bf16 output).
+
+| prompt rows | fp16 GEMMs of the model | FP8 GEMMs | fp16 / FP8 |
+| ---: | ---: | ---: | ---: |
+| 448 | 152 ms | 98 ms | 1.55 |
+| 1,792 | 548 ms | 389 ms | 1.41 |
+| 3,584 | 1,152 ms | 878 ms | 1.31 |
+| 7,168 | 2,399 ms | 1,834 ms | 1.31 |
+
+- cuBLAS fp16 reaches 135-231 TFLOP/s, FP8 118-345; FP8 is 1.3-1.55x, not 2x. Relative error of FP8 against fp16
+  on random data 3.7 % per matmul (e4m3's three mantissa bits); whether real weights and activations pass the gate is
+  open.
+- Pure fp16 GEMMs at 448 rows take 152 ms; IronMule's whole 448-row MMQ call took 188 ms, so MMQ itself is not far
+  from cuBLAS's GEMM speed at that size.
+- Projection for the archived 32-client wave with every lever (one packed prefill with FP8 GEMMs, about 2.45 s;
+  W4R decode tail, 30 x 37 ms): about 3.55 s, about 1.08 x vLLM; without FP8 about 0.94 x. A quality-preserving
+  alternative to FP8 is an int8 tensor-core kernel on the exact Q4_K quants (MMQ's own numerics) that reaches more
+  than MMQ's measured 150 TOPS of the card's 733.
