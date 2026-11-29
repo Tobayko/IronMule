@@ -2685,6 +2685,9 @@ static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, i
         return ironmule_kg_mul_mat(type, w, x + first * K, y + first * N, N, K, B - first, s);
     }
     if ((type != TYPE_Q4_K && type != TYPE_Q6_K) || K % 256 != 0 || B < 1 || B > 32) return 1;
+    // IP1: Q6_K's tile order is larger than its GGUF blocks, so it cannot be repacked in place; in in-place mode it
+    // stays on llama.cpp's kernels and costs no second copy (about 4.3 GB on Qwen3-32B Q4_K_M)
+    if (type == TYPE_Q6_K && inplace_on()) return 1;
     int dev = 0;
     cudaGetDevice(&dev);
     // IP1: an in-place matrix has no llama.cpp path left, whatever the engine's measured mask says
