@@ -1,0 +1,28 @@
+{"gguf_model": "gguf/Qwen3-32B-Q4_K_M"}
+ggml_cuda_init: GGML_CUDA_FORCE_MMQ:    no
+ggml_cuda_init: GGML_CUDA_FORCE_CUBLAS: no
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: NVIDIA L40S, compute capability 8.9, VMM: yes
+{"ggml_kernels": "/work/state/kernels/w4/5bf33113da55c858ce6ab524/kernel.so"}
+{"ggml_gate": {"kernel_mode": "generated", "passes": false, "diagnostic": {"schema": "ironmule.gguf-gate-diagnostic.v1", "stage": "reference", "code": "invalid_argument", "exit_code": -6, "exception_class": null, "candidates": []}, "ratio": null, "interval": null}}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/work/IronMule/ironmule_product/pinned_ggml.py", line 74, in <module>
+    main()
+  File "/work/IronMule/ironmule_product/pinned_ggml.py", line 68, in main
+    options = qualify(Namespace(**payload["options"]), ModelSpec.from_dict(payload["spec"]),
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/IronMule/ironmule_product/pinned_ggml.py", line 31, in qualify
+    result = _local_ggml_options(options, spec, store, pinned=pinned)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/IronMule/ironmule_product/cli.py", line 268, in _local_ggml_options
+    result = _measure_ggml_options(args, spec, store, pinned=pinned)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/IronMule/ironmule_product/cli.py", line 396, in _measure_ggml_options
+    checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, Path(store.root) / "ggml-gate")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/IronMule/ironmule_product/cli.py", line 318, in _qualify_ggml_kernels
+    raise InvalidRequest("--engine ggml: the GGUF did not pass the quality gate on this machine "
+ironmule_product.errors.InvalidRequest: --engine ggml: the GGUF did not pass the quality gate on this machine (reference: invalid_argument)
+ironmule: GGUF qualification failed on worker local
