@@ -1,0 +1,14 @@
+{"device": "NVIDIA L40S", "torch": "2.8.0.dev20250319+cu128"}
+Traceback (most recent call last):
+  File "/work/IronMule/lab/l40s_theory/fp8_gemm.py", line 59, in <module>
+    main()
+  File "/work/IronMule/lab/l40s_theory/fp8_gemm.py", line 41, in main
+    t8 = timed(f8)
+         ^^^^^^^^^
+  File "/work/IronMule/lab/l40s_theory/fp8_gemm.py", line 15, in timed
+    fn()
+  File "/work/IronMule/lab/l40s_theory/fp8_gemm.py", line 40, in <lambda>
+    f8 = lambda: torch._scaled_mm(a8, w8.t(), scale_a=sa, scale_b=sw.t(), out_dtype=torch.float16)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Only bf16 high precision output types are supported for row-wise scaling.
+ALL-DONE
