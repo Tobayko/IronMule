@@ -3,6 +3,8 @@
 import os
 import subprocess
 
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"  # Kaggle's "T4 x2": W4R tunes and serves on exactly one visible device
+
 SHA = "__SHA__"
 W = "/kaggle/working"
 R = "/tmp/IronMule"  # outside /kaggle/working: the output listing stays a handful of files
