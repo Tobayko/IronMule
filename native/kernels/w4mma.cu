@@ -48,7 +48,10 @@ constexpr int TYPE_Q4_K = 12, TYPE_Q6_K = 14;
 constexpr int BS4 = 144, BS6 = 210;
 constexpr int T4 = 2304;  // bytes per (tile, super-block), Q4_K: 2048 quants + 16 rows x 16-byte headers
 constexpr int T4P = 2560;  // PS (v12): 2048 quants + 16 rows x (8 fp16 sub-block scales + 8 fp16 negated minimums)
-constexpr int T6 = 3584;  // Q6_K: 32 lanes x 96 bytes (16 nibble words + 8 two-bit words) + 16 rows x 32-byte headers
+constexpr int T6 = 3360;  // Q6_K: 32 lanes x 96 bytes (16 nibble words + 8 two-bit words) + 16 rows x 16 int8 scales
+                          // + 16 rows x fp16 d (IP1, 2026-11-30: 16 x 210 bytes, the GGUF size, so it repacks in place;
+                          // was 3,584 with 32-byte row headers)
+constexpr int T6D = 3328;  // offset of the 16 fp16 d values
 
 __device__ __forceinline__ void mma16816(float (&c)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                          uint32_t b0, uint32_t b1) {
@@ -272,7 +275,8 @@ __global__ void repack_q6k(const uint8_t *__restrict__ src, uint8_t *__restrict_
             memcpy(hd, src + ((size_t)row * nb + sb) * BS6 + 192, 16);      // 16 int8 scales
             memcpy(hd + 16, src + ((size_t)row * nb + sb) * BS6 + 208, 2);  // d
         }
-        memcpy(out + 3072 + lane * 32, hd, 32);
+        memcpy(out + 3072 + lane * 16, hd, 16);   // scales
+        memcpy(out + T6D + lane * 2, hd + 16, 2);  // d
     }
 }
 
@@ -385,8 +389,8 @@ w4r(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             for (int i = 0; i < 6; i++) q[i] = ldg_stream(p + (i * 32 + lane) * 16);
 #pragma unroll
             for (int h = 0; h < 2; h++) {
-                hd[2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32));
-                hd[2 * h + 1] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32 + 16));
+                hd[2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 16));
+                hd[2 * h + 1] = make_uint4(__ldg(reinterpret_cast<const unsigned short *>(p + T6D + (g + 8 * h) * 2)), 0, 0, 0);
             }
         }
     };
@@ -1636,8 +1640,8 @@ w4f6(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *_
             for (int i = 0; i < 6; i++) b.q[m][i] = ldg_stream(p + (i * 32 + lane) * 16);
 #pragma unroll
             for (int h = 0; h < 2; h++) {
-                b.h[m][2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32));
-                b.h[m][2 * h + 1] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32 + 16));
+                b.h[m][2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 16));
+                b.h[m][2 * h + 1] = make_uint4(__ldg(reinterpret_cast<const unsigned short *>(p + T6D + (g + 8 * h) * 2)), 0, 0, 0);
             }
         }
     };
@@ -1794,8 +1798,8 @@ w4d6(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *_
             for (int i = 0; i < 6; i++) b.q[m][i] = ldg_stream(p + (i * 32 + lane) * 16);
 #pragma unroll
             for (int h = 0; h < 2; h++) {
-                b.h[m][2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32));
-                b.h[m][2 * h + 1] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 32 + 16));
+                b.h[m][2 * h] = __ldg(reinterpret_cast<const uint4 *>(p + 3072 + (g + 8 * h) * 16));
+                b.h[m][2 * h + 1] = make_uint4(__ldg(reinterpret_cast<const unsigned short *>(p + T6D + (g + 8 * h) * 2)), 0, 0, 0);
             }
         }
     };
@@ -2229,7 +2233,8 @@ uint8_t *repack(int dev, int type, const void *w, long N, long K, cudaStream_t s
     if (inplace_set.count({dev, w})) return nullptr;  // IP1: w already holds tile order (no PS copy from it)
     uint8_t *dst = nullptr;
     const size_t bytes = repacked_bytes(type, N, K, pre);
-    if (inplace_on() && type == TYPE_Q4_K && !pre && N % 16 == 0 && (size_t)N * (K / 256) * BS4 == bytes) {
+    if (inplace_on() && !pre && N % 16 == 0 &&
+        (size_t)N * (K / 256) * (type == TYPE_Q4_K ? BS4 : BS6) == bytes) {
         cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
         cudaStreamIsCapturing(s, &capture);
         if (capture != cudaStreamCaptureStatusNone) return nullptr;
@@ -2532,49 +2537,71 @@ void *ironmule_kg_prepare(const void *node, unsigned long long epoch, const floa
 
 }  // extern "C" (IP1 definitions follow)
 
-// IP1: tile-order Q4_K -> fp16 [N][K], one thread per (tile, super-block, lane): the inverse of repack_q4k's indexing
+// IP1: tile-order Q4_K -> fp16 [N][K]. One thread per (row, super-block, sub-block j, quarter c): the 8 consecutive
+// weights at column 256 sb + 64 (j / 2) + 32 (j & 1) + 8 c come from one 32-bit word of lane 4 (row % 8) + c (word 2 j +
+// (row / 8) % 2, the inverse of repack_q4k), and leave in one 16-byte store, so a warp writes a row's 512 contiguous
+// bytes (2026-11-30: the first version's two-byte stores took 263 ms of a 3.1 s L40S prefill).
 __global__ void ip_dequant(const uint8_t *__restrict__ wr, half *__restrict__ out, int N, int nb) {
     const size_t id = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    const int tiles = N / 16;
-    if (id >= (size_t)tiles * nb * 32) return;
-    const int lane = (int)(id % 32), sb = (int)((id / 32) % nb), tile = (int)(id / 32 / nb);
-    const int g = lane / 4, c = lane % 4;
-    const long K = (long)nb * 256;
+    if (id >= (size_t)N * nb * 32) return;
+    const int c = (int)(id % 4), j = (int)((id / 4) % 8), sb = (int)((id / 32) % nb);
+    const int row = (int)(id / 32 / nb);
+    const int tile = row / 16, r = row % 16, g = r % 8, h = r / 8;
+    const int lane = 4 * g + c, wi = 2 * j + h;
     const uint8_t *in = wr + ((size_t)tile * nb + sb) * T4;
-    uint32_t words[16];
-#pragma unroll
-    for (int i = 0; i < 4; i++) {
-        const uint4 v = *reinterpret_cast<const uint4 *>(in + (i * 32 + lane) * 16);
-        words[4 * i] = v.x; words[4 * i + 1] = v.y; words[4 * i + 2] = v.z; words[4 * i + 3] = v.w;
+    const uint32_t wd = *reinterpret_cast<const uint32_t *>(in + ((wi / 4) * 32 + lane) * 16 + 4 * (wi % 4));
+    const uint8_t *hd = in + 2048 + r * 16;
+    const float d = __half2float(*reinterpret_cast<const half *>(hd));
+    const float dmin = __half2float(*reinterpret_cast<const half *>(hd + 2));
+    const uint8_t *q = hd + 4;
+    int scv, mv;
+    if (j < 4) {
+        scv = q[j] & 63;
+        mv = q[j + 4] & 63;
+    } else {
+        scv = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4);
+        mv = (q[j + 4] >> 4) | ((q[j] >> 6) << 4);
     }
+    const float dl = d * scv, ml = dmin * mv;
+    half v[8];
 #pragma unroll
-    for (int h = 0; h < 2; h++) {
-        const int r = g + 8 * h, row = tile * 16 + r;
-        const uint8_t *hd = in + 2048 + r * 16;
-        const float d = __half2float(*reinterpret_cast<const half *>(hd));
-        const float dmin = __half2float(*reinterpret_cast<const half *>(hd + 2));
-        const uint8_t *q = hd + 4;
-        half *o = out + (size_t)row * K + (size_t)sb * 256;
+    for (int b = 0; b < 4; b++) {
+        const uint32_t byte = (wd >> (8 * b)) & 0xFF;
+        v[b] = __float2half(dl * (float)(byte & 0xF) - ml);
+        v[4 + b] = __float2half(dl * (float)(byte >> 4) - ml);
+    }
+    const long K = (long)nb * 256;
+    *reinterpret_cast<uint4 *>(out + (size_t)row * K + (size_t)sb * 256 + 64 * (j / 2) + 32 * (j & 1) + 8 * c) =
+        *reinterpret_cast<const uint4 *>(v);
+}
+
+// IP1: tile-order Q6_K -> fp16 [N][K], the inverse of repack_q6k: one thread per (row, super-block, j = 4 half + quarter,
+// c); weights 128 half + 32 quarter + 16 t + 4 c + b (t, b) = d * scale[8 half + 2 quarter + t] * (q - 32)
+__global__ void ip_dequant6(const uint8_t *__restrict__ wr, half *__restrict__ out, int N, int nb) {
+    const size_t id = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (id >= (size_t)N * nb * 32) return;
+    const int c = (int)(id % 4), j = (int)((id / 4) % 8), sb = (int)((id / 32) % nb);
+    const int row = (int)(id / 32 / nb);
+    const int tile = row / 16, r = row % 16, g = r % 8, h = r / 8;
+    const int lane = 4 * g + c, half_ = j / 4, quarter = j % 4;
+    const uint8_t *in = wr + ((size_t)tile * nb + sb) * T6;
+    const int wl = 2 * j + h, whi = 16 + j;
+    const uint32_t lo = *reinterpret_cast<const uint32_t *>(in + ((wl / 4) * 32 + lane) * 16 + 4 * (wl % 4));
+    const uint32_t hw = *reinterpret_cast<const uint32_t *>(in + ((whi / 4) * 32 + lane) * 16 + 4 * (whi % 4));
+    const int8_t *sc = reinterpret_cast<const int8_t *>(in + 3072 + r * 16);
+    const float d = __half2float(*reinterpret_cast<const half *>(in + T6D + r * 2));
+    const long K = (long)nb * 256;
+    half *o = out + (size_t)row * K + (size_t)sb * 256 + 128 * half_ + 32 * quarter + 4 * c;
 #pragma unroll
-        for (int j = 0; j < 8; j++) {
-            int scv, mv;
-            if (j < 4) {
-                scv = q[j] & 63;
-                mv = q[j + 4] & 63;
-            } else {
-                scv = (q[j + 4] & 0xF) | ((q[j - 4] >> 6) << 4);
-                mv = (q[j + 4] >> 4) | ((q[j] >> 6) << 4);
-            }
-            const float dl = d * scv, ml = dmin * mv;
-            const uint32_t wd = words[2 * j + h];
-            const int base = 64 * (j / 2) + 32 * (j & 1) + 8 * c;
+    for (int t = 0; t < 2; t++) {
+        const float dl = d * (float)sc[8 * half_ + 2 * quarter + t];
+        half v[4];
 #pragma unroll
-            for (int b = 0; b < 4; b++) {
-                const uint32_t byte = (wd >> (8 * b)) & 0xFF;
-                o[base + b] = __float2half(dl * (float)(byte & 0xF) - ml);
-                o[base + 4 + b] = __float2half(dl * (float)(byte >> 4) - ml);
-            }
+        for (int b = 0; b < 4; b++) {
+            const int q = (int)((lo >> (8 * b + 4 * t)) & 0xF) | (int)(((hw >> (8 * b + 2 * (2 * h + t))) & 3) << 4);
+            v[b] = __float2half(dl * (float)(q - 32));
         }
+        *reinterpret_cast<uint2 *>(o + 16 * t) = *reinterpret_cast<const uint2 *>(v);
     }
 }
 
@@ -2592,7 +2619,7 @@ std::map<cudaStream_t, IpScratch> ip_scratch;
 std::atomic<unsigned long long> ip_calls{0};
 
 // y[B][N] = w[N][K] x[B][K]^T for a Q4_K matrix that holds tile order in place
-int ip_gemm(const void *w, const float *x, float *y, long N, long K, long B, cudaStream_t s) {
+int ip_gemm(int type, const void *w, const float *x, float *y, long N, long K, long B, cudaStream_t s) {
     cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
     cudaStreamIsCapturing(s, &capture);
     const size_t wneed = (size_t)N * K * sizeof(half), xneed = (size_t)B * K * sizeof(half);
@@ -2608,8 +2635,11 @@ int ip_gemm(const void *w, const float *x, float *y, long N, long K, long B, cud
         }
     }
     if (cublasSetStream(sc->h, s) != CUBLAS_STATUS_SUCCESS) return 12;
-    const size_t threads = (size_t)(N / 16) * (K / 256) * 32;
-    ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)sc->w, (int)N, (int)(K / 256));
+    const size_t threads = (size_t)N * (K / 256) * 32;
+    if (type == TYPE_Q6_K)
+        ip_dequant6<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)sc->w, (int)N, (int)(K / 256));
+    else
+        ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)sc->w, (int)N, (int)(K / 256));
     const size_t n = (size_t)B * K;
     ip_to_half<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(x, (half *)sc->x, n);
     if (cudaGetLastError() != cudaSuccess) return 13;
@@ -2647,9 +2677,12 @@ extern "C" int ironmule_kg_inplace(const void *w) {
 extern "C" int ironmule_kg_dequant_f16(int type, const void *w, void *dst, int64_t N, int64_t K, cudaStream_t s) {
     int dev = 0;
     cudaGetDevice(&dev);
-    if (type != TYPE_Q4_K || N % 16 != 0 || K % 256 != 0 || !is_inplace(dev, w)) return 1;
-    const size_t threads = (size_t)(N / 16) * (K / 256) * 32;
-    ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)dst, (int)N, (int)(K / 256));
+    if ((type != TYPE_Q4_K && type != TYPE_Q6_K) || N % 16 != 0 || K % 256 != 0 || !is_inplace(dev, w)) return 1;
+    const size_t threads = (size_t)N * (K / 256) * 32;
+    if (type == TYPE_Q6_K)
+        ip_dequant6<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)dst, (int)N, (int)(K / 256));
+    else
+        ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)dst, (int)N, (int)(K / 256));
     return cudaGetLastError() == cudaSuccess ? 0 : 2;
 }
 
@@ -2661,7 +2694,7 @@ static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, i
 static bool ggml_has_ip1();
 extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
                                    cudaStream_t s) {
-    if (inplace_on() && type == TYPE_Q4_K && B >= 1 && B <= 32 && K % 256 == 0) {
+    if (inplace_on() && (type == TYPE_Q4_K || type == TYPE_Q6_K) && B >= 1 && B <= 32 && K % 256 == 0) {
         // IP1: size this stream's W4R scratch for 32 rows and an 8-way K split before any CUDA graph captures a smaller
         // width; inside a capture an in-place matrix has no fallback but to abort
         cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
@@ -2675,14 +2708,14 @@ extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, floa
         }
     }
     int rc = kg_mul_mat_inner(type, w, x, y, N, K, B, s);
-    if (rc == 0 || !inplace_on() || type != TYPE_Q4_K) return rc;
+    if (rc == 0 || !inplace_on() || (type != TYPE_Q4_K && type != TYPE_Q6_K)) return rc;
     int dev = 0;
     cudaGetDevice(&dev);
     if (!is_inplace(dev, w)) return rc;
     // IP1 (ggml patch ip1): llama.cpp's own PK2 cuBLAS path takes more rows, with this library's dequantisation and
     // PK3-PK6's shared fp16 activations; without the patch this library's ip_gemm serves them
     if (B > 32 && ggml_has_ip1() && getenv("IRONMULE_IP1_GEMM") == nullptr) return 1;
-    rc = ip_gemm(w, x, y, N, K, B, s);
+    rc = ip_gemm(type, w, x, y, N, K, B, s);
     if (rc != 0) {
         fprintf(stderr, "IP1: no kernel for an in-place W4R matrix (N %ld, K %ld, B %ld, code %d)\n", (long)N, (long)K,
                 (long)B, rc);
@@ -2721,13 +2754,10 @@ static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, i
         return ironmule_kg_mul_mat(type, w, x + first * K, y + first * N, N, K, B - first, s);
     }
     if ((type != TYPE_Q4_K && type != TYPE_Q6_K) || K % 256 != 0 || B < 1 || B > 32) return 1;
-    // IP1: Q6_K's tile order is larger than its GGUF blocks, so it cannot be repacked in place; in in-place mode it
-    // stays on llama.cpp's kernels and costs no second copy (about 4.3 GB on Qwen3-32B Q4_K_M)
-    if (type == TYPE_Q6_K && inplace_on()) return 1;
     int dev = 0;
     cudaGetDevice(&dev);
     // IP1: an in-place matrix has no llama.cpp path left, whatever the engine's measured mask says
-    if (!(((type == TYPE_Q6_K ? mask6 : mask4) >> (B - 1)) & 1u) && !(type == TYPE_Q4_K && is_inplace(dev, w))) return 1;
+    if (!(((type == TYPE_Q6_K ? mask6 : mask4) >> (B - 1)) & 1u) && !is_inplace(dev, w)) return 1;
     std::pair<int, int> pick;
     cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
     cudaStreamIsCapturing(s, &capture);
