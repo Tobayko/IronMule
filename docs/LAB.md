@@ -5115,3 +5115,34 @@ Same setup as above, commit ad9cd10, PK6 on. Raw data: `lab/l40s_theory/results/
 decode 37.6 ms. Moving prompt rows from IP1's own conversion to llama.cpp's shared fp16 activations saved about 80 ms a
 wave: the prefill's remaining 0.7-0.8 s above the pure fp16 GEMMs (about 2.5 s) is elementwise traffic on f32
 intermediates (gate/up outputs, SwiGLU, norms; about 0.1 s each per pass at 864 GB/s), not the matmul input path.
+
+## 2026-11-30 — L40S: what vLLM does differently, measured; IronMule's prefill and decode kernel by kernel
+
+Maintainer study (Claude). Code read in vLLM 0.11.0 (`awq_marlin.py`, `marlin_utils.py`, `gptq_marlin.cu`,
+`qwen2.py`/`qwen3.py`, `layernorm`/`activation` kernels, `arg_utils.py`, `compilation.py`): AWQ-Marlin serves every
+batch size including prefill (4-bit weights dequantised in registers, 64-row tiles sharing weights through L2);
+activations and the residual stream in fp16; q/k/v and gate/up each one merged GEMM; SiLU-mul and add+RMSNorm fused
+kernels; chunked prefill with a 2,048-token budget on cards under 70 GB; full CUDA graphs for decode.
+
+GEMM on one L40S (vLLM's own Marlin op against cuBLAS fp16, Qwen3-32B shapes x 64 layers, random weights;
+`lab/l40s_theory/results/marlin/`): 32 rows cuBLAS 89.7 ms, Marlin 19.9 ms; 448 rows 174 / 129 ms; 2,048 rows
+669 / 713 ms; 7,168 rows 2,371 / 2,709 ms. cuBLAS with IronMule's fp32 accumulation is not half rate on this card
+(up to 229 TFLOP/s). Marlin's small-batch figures for matrices under the 96 MB L2 are cached and overstate it.
+So vLLM's prefill advantage is not its GEMM: its 7,632-token prefill (about 2.85 s) leaves about 0.2 s outside the
+Marlin GEMMs, IronMule's about 0.8 s.
+
+IronMule's packed prefill of the same 7,632 rows (IP1 + PS1 + PK6 + ip1, torch profiler in the engine;
+`lab/l40s_theory/results/profile/`): 3.10 s of kernels, 3.20 s wall. cuBLAS GEMMs 2,309 ms; IP1's tile-order
+dequantisation 263 ms (about 3.4x its bandwidth floor: two-byte stores, not coalesced); SwiGLU on f32 176 ms;
+add + RMSNorm 96 ms; flash attention 74 ms; RoPE 52 ms; q/k RMSNorm 49 ms; f32 -> f16 conversions 36 ms; Q6_K
+dequantisation 16 ms.
+
+Its 32-row decode step (eight steps, 39.9 ms of kernels, 42.4 ms wall without multi-row graphs): W4R Q4_K 22.8 ms;
+Q6_K on llama.cpp's MMQ 9.1 ms (in place, W4R does not serve Q6_K; its copy measured about 6.5 ms); flash attention
+5.0 ms; norms, RoPE, SiLU, prep_x, reduce_split together about 2.6 ms. vLLM's step on this card is about 30.8 ms;
+its GEMMs read AWQ's 4.25 bits a weight against Q4_K_M's 4.85.
+
+What follows (estimates): dequantisation with coalesced stores (-0.18 s a wave); gate/up written as fp16 for SwiGLU
+(-0.1 to -0.15 s); Q6_K served by W4R in place, which fits if its headers are packed to 18 bytes a row (3,360 bytes =
+16 x 210 a tile: -2.6 ms a decode step). Together about 2.85 s + 31 x 35 ms = 3.9 s a wave, about parity with vLLM;
+the 4.85-bit file is the handicap that remains for decode on this 864 GB/s card.
