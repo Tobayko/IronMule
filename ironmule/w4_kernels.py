@@ -90,13 +90,20 @@ def dequant(raw: Any, kind: str, n_rows: int, k: int):
     raise ValueError(kind)
 
 
+def turing_lab() -> bool:
+    """T4W: IRONMULE_W4_TURING=1 lets a Turing GPU (sm_75, Kaggle's T4) build and serve W4R through its m16n8k8 and
+    plain-copy fallbacks, for correctness checks on a small model; not a performance configuration."""
+    return os.environ.get("IRONMULE_W4_TURING") == "1"
+
+
 def build(out: Path, arch: str | None = None) -> Path:
     arch = arch or compute_capability()
-    if arch is None or int(arch) < 80:
+    if arch is None or int(arch) < 80 and not (int(arch) >= 75 and turing_lab()):
         raise RuntimeError("W4MMA needs an Ampere or newer NVIDIA GPU (sm_80+)")
     lib = out / f"w4mma_sm{arch}_v{VERSION}_{source_digest()[:12]}.so"
     if not lib.exists():
-        compile_cuda(SOURCE.read_text(), lib, arch, include=SOURCE.parent, libs=("-lcublas",))  # IP1: cuBLAS
+        extra = ("-DIRONMULE_NO_MQ1",) if int(arch) < 80 else ()  # T4W: Marlin (MQ1) needs sm_80
+        compile_cuda(SOURCE.read_text(), lib, arch, include=SOURCE.parent, libs=("-lcublas", *extra))  # IP1: cuBLAS
     return lib
 
 
@@ -231,7 +238,7 @@ def ensure(gguf: str, cache: Path, log=print) -> tuple[Path, Path] | None:
     if nvcc_path() is None:
         return None
     arch = compute_capability()
-    if arch is None or int(arch) < 80:
+    if arch is None or int(arch) < 80 and not (int(arch) >= 75 and turing_lab()):
         return None
     fp = fingerprint()
     if not fp.get("driver") or not fp.get("nvcc") or len(fp.get("devices", [])) != 1:
