@@ -1,4 +1,4 @@
-# Kaggle script kernel (GPU T4): correctness of IP1 (in-place W4R for Q4_K and Q6_K, the ip1 ggml patch, tile-order
+# Kaggle script kernel (GPU T4): correctness of IP1 and PK7 (in-place W4R for Q4_K and Q6_K, the ip1 ggml patch, tile-order
 # dequantisation) on Qwen3-4B Q4_K_M through T4W (Turing fallbacks). Pinned to a commit. Not a performance run.
 import os
 import subprocess
@@ -19,8 +19,8 @@ import atexit
 
 
 def dump():
-    for name in ("build.log", "w4_tune.log", "decode.jsonl", "gate_inplace.json", "gate_inplace.log", "gate_ipgemm.json",
-                 "gate_ipgemm.log"):
+    for name in ("build.log", "w4_tune.log", "decode.jsonl", "gate_inplace.json", "gate_inplace.log", "gate_pk7.json",
+                 "gate_pk7.log"):
         path = f"{W}/{name}"
         if os.path.exists(path):
             print(f"===== {name} (tail)", flush=True)
@@ -53,12 +53,12 @@ kg = os.environ["IRONMULE_KG_LIB"]
 base = "IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_GGML_UBATCH=8192 IRONMULE_CUBLAS_MIN_ROWS=33"
 sh(f"IRONMULE_KG_LIB= {base} python lab/l40s_theory/decode_step.py {G} stock {W}/decode.jsonl 2>&1 | grep '^{{' | tail -1", check=False)
 sh(f"IRONMULE_W4_INPLACE=1 {base} python lab/l40s_theory/decode_step.py {G} inplace {W}/decode.jsonl 2>&1 | grep -v '^llama\\|^print_info\\|^load' | tail -5", check=False)
-sh(f"IRONMULE_W4_INPLACE=1 IRONMULE_IP1_GEMM=1 {base} python lab/l40s_theory/decode_step.py {G} inplace_ipgemm {W}/decode.jsonl 2>&1 | grep -v '^llama\\|^print_info\\|^load' | tail -5", check=False)
+sh(f"IRONMULE_W4_INPLACE=1 IRONMULE_PK7=1 {base} python lab/l40s_theory/decode_step.py {G} inplace_pk7 {W}/decode.jsonl 2>&1 | grep -v '^llama\\|^print_info\\|^load' | tail -5", check=False)
 sh(f"python lab/l40s_theory/compare_tokens.py {W}/decode.jsonl", check=False)
 gate = ("import json,sys; from pathlib import Path; from ironmule.ggml_engine import gate; "
         "r = gate(sys.argv[1], sys.argv[1], cache=Path(sys.argv[2])); "
         "print(json.dumps({k: r.get(k) for k in ('passes', 'ratio', 'interval', 'chunks', 'streams', 'shared', 'diagnostic')}, default=str))")
-for label, extra in (("gate_inplace", f"IRONMULE_W4_INPLACE=1 {base}"), ("gate_ipgemm", f"IRONMULE_W4_INPLACE=1 IRONMULE_IP1_GEMM=1 {base}")):
+for label, extra in (("gate_inplace", f"IRONMULE_W4_INPLACE=1 {base}"), ("gate_pk7", f"IRONMULE_W4_INPLACE=1 IRONMULE_PK7=1 {base}")):
     sh(f"{extra} IRONMULE_GATE_STDERR_DIR={W}/{label}-stderr python -c \"{gate}\" {G} {W}/{label}-cache > {W}/{label}.json 2> {W}/{label}.log; "
        f"tail -c 3000 {W}/{label}.json; ls {W}/{label}-stderr 2>/dev/null && tail -n 30 {W}/{label}-stderr/* ", check=False)
 print("ALL-DONE", flush=True)
