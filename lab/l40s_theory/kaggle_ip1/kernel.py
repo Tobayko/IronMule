@@ -5,7 +5,7 @@ import subprocess
 
 SHA = "__SHA__"
 W = "/kaggle/working"
-R = f"{W}/IronMule"
+R = "/tmp/IronMule"  # outside /kaggle/working: the output listing stays a handful of files
 
 
 def sh(cmd, check=True):
@@ -13,6 +13,19 @@ def sh(cmd, check=True):
     return subprocess.run(cmd, shell=True, check=check)
 
 
+import atexit
+
+
+def dump():
+    for name in ("build.log", "w4_tune.log", "decode.jsonl", "gate_inplace.json", "gate_inplace.log", "gate_ipgemm.json",
+                 "gate_ipgemm.log"):
+        path = f"{W}/{name}"
+        if os.path.exists(path):
+            print(f"===== {name} (tail)", flush=True)
+            print(open(path, errors="replace").read()[-4000:], flush=True)
+
+
+atexit.register(dump)
 sh(f"git clone -q https://github.com/Tobayko/IronMule.git {R} && cd {R} && git checkout -q {SHA} && git log --oneline -1")
 os.chdir(R)
 sh("nvidia-smi --query-gpu=name,memory.total,compute_cap --format=csv,noheader; nproc; nvcc --version | tail -1")
