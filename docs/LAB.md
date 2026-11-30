@@ -5106,3 +5106,12 @@ Raw data: `lab/l40s_theory/results/ip1-run4/` (earlier attempts in `stack-run1`,
 - What is left at 32 clients (3.49 s a wave for 1.10 x): prefill 3.38 s against about 2.5 s of pure fp16 GEMMs
   (IP1 converts activations and dequantises per matmul, bypassing PK3-PK6), and 31 decode steps of 37.4 ms against
   vLLM's 30.8 ms between tokens.
+
+### 2026-11-30 — L40S: the ip1 ggml patch (prompt rows on llama.cpp's PK2/PK3-PK6 path): +1-2 %
+
+Same setup as above, commit ad9cd10, PK6 on. Raw data: `lab/l40s_theory/results/ip1-run5/`. Gate unchanged (0.9993
+[0.9964, 1.0022]); factual waves 32/32 on both seeds. 32 clients 221.8 / 218.5 tok/s (run 4: 216.8 / 217.7), 8 clients
+131.6 / 124.7, one client 34.2 / 35.1; packed prefill of 7,400-7,600 rows 3.23-3.36 s (run 4: 3.31-3.43 s); 32-row
+decode 37.6 ms. Moving prompt rows from IP1's own conversion to llama.cpp's shared fp16 activations saved about 80 ms a
+wave: the prefill's remaining 0.7-0.8 s above the pure fp16 GEMMs (about 2.5 s) is elementwise traffic on f32
+intermediates (gate/up outputs, SwiGLU, norms; about 0.1 s each per pass at 864 GB/s), not the matmul input path.
