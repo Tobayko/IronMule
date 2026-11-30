@@ -25,7 +25,7 @@ ARMS = {
     # P: in-place W4R (IP1, no second weight copy), PS1's packed prefill on separate KV streams (prompt rows through
     # IP1's dequantise + cuBLAS), 32 x 1,024 cells
     "P1": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_LAB_SEQ_CTX": "1024", "IRONMULE_GGML_KEEP": "1", "IRONMULE_KG_LIB": None,
-           "IRONMULE_W4_INPLACE": "1", "IRONMULE_PS1": "1", "IRONMULE_PK6": "0", "IRONMULE_GGML_UBATCH": "8192",
+           "IRONMULE_W4_INPLACE": "1", "IRONMULE_PS1": "1", "IRONMULE_PK6": "1", "IRONMULE_GGML_UBATCH": "8192",
            "IRONMULE_CUBLAS_MIN_ROWS": "33", "IRONMULE_GATE_STDERR_DIR": "/work/out/gate-stderr"},
     "C2": {"IRONMULE_GGML_SEQS": "32", "IRONMULE_GGML_KEEP": "0.125", "IRONMULE_LAB_SEQ_CTX": "512", "IRONMULE_KG_LIB": None},
 }

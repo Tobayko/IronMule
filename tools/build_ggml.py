@@ -106,6 +106,9 @@ PATCH_SETS = {
     # PK6 (2026-11-25): in a cuBLAS prompt step, SwiGLU and FU1's add + RMS norm skip the f32 writes only matmuls
     # taking PK3's fp16 copy would read; IRONMULE_PK6=1 (read at every graph) turns it on
     "pk6": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after tl2c
+    # IP1: tile-order (in-place W4R) Q4_K matrices never reach MMQ / MMVQ; PK2's cuBLAS path asks the kernel library
+    # to dequantise them. Inert without IRONMULE_W4_INPLACE.
+    "ip1": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk6
 }
 
 
@@ -243,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         names = ["fa1", "row1", "am1", "tk1", "tl1", "ps1", "tl2", "ps1a"]
         if cuda:
             names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5", "em1", "gr4", "qk1", "pd1",
-                      "tl2c", "pk6"]
+                      "tl2c", "pk6", "ip1"]
         try:
             applied = [] if args.no_patches else patch(tree, names)
             lib = build(tree, cuda, args.jobs, rocm)

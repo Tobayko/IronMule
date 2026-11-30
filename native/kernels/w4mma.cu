@@ -15,6 +15,7 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
+#include <dlfcn.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -2621,11 +2622,43 @@ int ip_gemm(const void *w, const float *x, float *y, long N, long K, long B, cud
     return 0;
 }
 
+// IP1: whether the loaded libggml-cuda carries the ip1 patch (it then never runs MMQ / MMVQ on a tile-order matrix)
+static bool ggml_has_ip1() {
+    static const bool has = [] {
+        const char *dir = getenv("LLAMA_CPP_LIB_PATH");
+        if (dir == nullptr || *dir == 0) return false;
+        const std::string path = std::string(dir) + "/libggml-cuda.so";
+        void *handle = dlopen(path.c_str(), RTLD_NOW | RTLD_NOLOAD);
+        if (handle == nullptr) return false;
+        typedef int (*fn_t)(void);
+        fn_t fn = (fn_t)dlsym(handle, "ironmule_ip1_ggml");
+        return fn != nullptr && fn() == 1;
+    }();
+    return has;
+}
+
+extern "C" int ironmule_kg_inplace(const void *w) {
+    int dev = 0;
+    cudaGetDevice(&dev);
+    return is_inplace(dev, w) ? 1 : 0;
+}
+
+// fp16 [n_rows][k] of an in-place Q4_K matrix (tile order), for llama.cpp's PK2 cuBLAS path: 0 on success
+extern "C" int ironmule_kg_dequant_f16(int type, const void *w, void *dst, int64_t N, int64_t K, cudaStream_t s) {
+    int dev = 0;
+    cudaGetDevice(&dev);
+    if (type != TYPE_Q4_K || N % 16 != 0 || K % 256 != 0 || !is_inplace(dev, w)) return 1;
+    const size_t threads = (size_t)(N / 16) * (K / 256) * 32;
+    ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)dst, (int)N, (int)(K / 256));
+    return cudaGetLastError() == cudaSuccess ? 0 : 2;
+}
+
 // llama.cpp's kg1 hook: 0 when this library computed y = w x, non-zero for llama.cpp's own kernels
 extern "C" {
 static int kg_mul_mat_inner(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
                             cudaStream_t s);
 }
+static bool ggml_has_ip1();
 extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64_t N, int64_t K, int64_t B,
                                    cudaStream_t s) {
     if (inplace_on() && type == TYPE_Q4_K && B >= 1 && B <= 32 && K % 256 == 0) {
@@ -2646,6 +2679,9 @@ extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, floa
     int dev = 0;
     cudaGetDevice(&dev);
     if (!is_inplace(dev, w)) return rc;
+    // IP1 (ggml patch ip1): llama.cpp's own PK2 cuBLAS path takes more rows, with this library's dequantisation and
+    // PK3-PK6's shared fp16 activations; without the patch this library's ip_gemm serves them
+    if (B > 32 && ggml_has_ip1() && getenv("IRONMULE_IP1_GEMM") == nullptr) return 1;
     rc = ip_gemm(w, x, y, N, K, B, s);
     if (rc != 0) {
         fprintf(stderr, "IP1: no kernel for an in-place W4R matrix (N %ld, K %ld, B %ld, code %d)\n", (long)N, (long)K,
