@@ -2715,7 +2715,10 @@ extern "C" int ironmule_kg_mul_mat(int type, const void *w, const float *x, floa
     // IP1 (ggml patch ip1): llama.cpp's own PK2 cuBLAS path takes more rows, with this library's dequantisation and
     // PK3-PK6's shared fp16 activations; without the patch this library's ip_gemm serves them
     if (B > 32 && ggml_has_ip1() && getenv("IRONMULE_IP1_GEMM") == nullptr) return 1;
-    rc = ip_gemm(type, w, x, y, N, K, B, s);
+    // PK6 skips the f32 writes of activations whose readers take llama.cpp's cuBLAS path; ip_gemm reads f32, so it
+    // cannot serve under PK6 (Kaggle T4, 2026-11-30: every token differed with IRONMULE_IP1_GEMM=1 and PK6 on)
+    static const bool pk6 = getenv("IRONMULE_PK6") != nullptr && atoi(getenv("IRONMULE_PK6")) != 0;
+    rc = pk6 ? 15 : ip_gemm(type, w, x, y, N, K, B, s);
     if (rc != 0) {
         fprintf(stderr, "IP1: no kernel for an in-place W4R matrix (N %ld, K %ld, B %ld, code %d)\n", (long)N, (long)K,
                 (long)B, rc);

@@ -5146,3 +5146,16 @@ What follows (estimates): dequantisation with coalesced stores (-0.18 s a wave);
 (-0.1 to -0.15 s); Q6_K served by W4R in place, which fits if its headers are packed to 18 bytes a row (3,360 bytes =
 16 x 210 a tile: -2.6 ms a decode step). Together about 2.85 s + 31 x 35 ms = 3.9 s a wave, about parity with vLLM;
 the 4.85-bit file is the handicap that remains for decode on this 864 GB/s card.
+
+### 2026-11-30 — IP1 correctness on a Kaggle T4 (Qwen3-4B Q4_K_M, T4W), Q4_K and Q6_K in place
+
+Kaggle "GPU T4 x2" (one device visible), CUDA 13.0, commit 8fdc860, every patch including ip1 built for sm_75;
+W4R through T4W (`IRONMULE_W4_TURING=1`). Log: `lab/l40s_theory/results/kaggle_ip1_run2/kernel.log`. Correctness, not
+an L40S performance figure.
+- In place with the ip1 patch (prompt rows on llama.cpp's PK2 cuBLAS with IP1's coalesced Q4_K / Q6_K tile-order
+  dequantisation; 1-32 rows on W4R, Q6_K included): greedy tokens against stock 796/800 at 32 rows, 400/400 at 16,
+  200/200 at 8; first tokens after the packed prefill 32/32. 48-chunk gate passed: ratio 1.0014 [0.9994, 1.0035],
+  separate streams and the shared pool, facts 17/18 as the reference (17/18).
+- Decode step on this T4: 32 rows 43.5 -> 34.5 ms, 16 rows 30.9 -> 23.4 ms, 8 rows 56.6 -> 18.7 ms.
+- The fallback without the patch (`IRONMULE_IP1_GEMM=1`) produced wrong tokens (0/800) and an invalid gate result:
+  under PK6 the producers skip the f32 activations that ip_gemm reads. The library now refuses that combination.
