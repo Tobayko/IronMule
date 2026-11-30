@@ -5078,3 +5078,31 @@ Maintainer run (Claude), one RunPod L40S, torch 2.8.0.dev20250319+cu128 (`torch.
   W4R decode tail, 30 x 37 ms): about 3.55 s, about 1.08 x vLLM; without FP8 about 0.94 x. A quality-preserving
   alternative to FP8 is an int8 tensor-core kernel on the exact Q4_K quants (MMQ's own numerics) that reaches more
   than MMQ's measured 150 TOPS of the card's 733.
+
+## 2026-11-29/30 — L40S: in-place W4R (IP1) with PS1's packed prefill: 155 -> 217 tok/s at 32 clients
+
+Maintainer runs (Claude), RunPod L40S (46,068 MiB, driver 595.112.07, 1.09 USD/h), Qwen3-32B Q4_K_M, IronMule only;
+vLLM from the archive (0.34.0 AWQ-Marlin, another L40S, `l40s-native-dispatch/http/primary/waves-vllm.jsonl`).
+Raw data: `lab/l40s_theory/results/ip1-run4/` (earlier attempts in `stack-run1`, `stack`, `ip1-run1`, `ip1`).
+
+- IP1 (`native/kernels/w4mma.cu`, `IRONMULE_W4_INPLACE=1`): Q4_K matrices repacked into W4R tile order in their own
+  buffers (no second weight copy); 1-32 rows through W4R, more rows dequantised from tile order to fp16 + cuBLAS (fp32
+  accumulation); Q6_K stays on llama.cpp, with PK2 cuBLAS from 33 rows. Two bugs found on the way: W4R never freed its
+  copies when a model closed (every W4R start on the L40S ran out of memory in the gate's tuning child; fixed:
+  `ironmule_kg_forget_weights`), and Q6_K prompt rows on MMQ put the gate's upper bounds at 1.0052-1.0060.
+- Gate (48 chunks): ratio 0.9993 [0.9964, 1.0022] on separate streams and on the shared pool, facts 18/18.
+- Engine: 32-row decode 47.6 -> 40.4 ms (preflight), 37.4 ms median in the server; a 7,400-7,600-row packed prefill
+  3.31-3.43 s.
+
+| HTTP, median of 3 waves, two seeds (P1 / P2) | 1 client | 8 clients | 32 clients | TTFT p50 at 32 |
+| --- | ---: | ---: | ---: | ---: |
+| IronMule stock (archive R1/R2) | 43.3 | about 113 | 155.2 / 153.9 | 0.56 s |
+| IronMule IP1 + PS1 | 34.3 / 35.4 | 129.9 / 126.7 | **216.8 / 217.7** | 3.35-3.49 s |
+| vLLM 0.34.0 (archive) | 37.4 | 164.0 | 266.5 | 1.71 s |
+
+- 32 clients +40 % over stock, 0.82 x vLLM; 8 clients 0.78 x; factual waves 32/32 on both seeds. One client is
+  slower than stock's archived 43.3 (the widths alternate short and document prompts; not analysed). First token at
+  32 clients is worse: everything waits for the one packed prefill.
+- What is left at 32 clients (3.49 s a wave for 1.10 x): prefill 3.38 s against about 2.5 s of pure fp16 GEMMs
+  (IP1 converts activations and dequantises per matmul, bypassing PK3-PK6), and 31 decode steps of 37.4 ms against
+  vLLM's 30.8 ms between tokens.
