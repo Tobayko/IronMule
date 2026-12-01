@@ -5159,3 +5159,11 @@ an L40S performance figure.
 - Decode step on this T4: 32 rows 43.5 -> 34.5 ms, 16 rows 30.9 -> 23.4 ms, 8 rows 56.6 -> 18.7 ms.
 - The fallback without the patch (`IRONMULE_IP1_GEMM=1`) produced wrong tokens (0/800) and an invalid gate result:
   under PK6 the producers skip the f32 activations that ip_gemm reads. The library now refuses that combination.
+
+### 2026-11-30 — PK7 correctness on the Kaggle T4 (Qwen3-4B Q4_K_M)
+
+Commit b49781d, same kernel as above with PK7 added (`lab/l40s_theory/results/kaggle_ip1_run3/kernel.log`). In place
+with PK7 (gate and up written as fp16 for SWIGLU in prompt steps): greedy tokens against stock 796/800, 400/400,
+200/200 and the first tokens after the packed prefill 32/32, the same as in place without PK7; 48-chunk gate passed,
+ratio 1.00137 [0.99935, 1.00349] (without PK7 1.00139), facts 17/18 as the reference. The slightly different ratio
+shows the fp16 path ran. Its prefill effect is an L40S measurement still to be made.
