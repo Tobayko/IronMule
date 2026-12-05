@@ -5197,3 +5197,18 @@ N(0, 1) with 1.2 % outliers x20.
   it is expected near parity. Neither is measured. The library now leaves N < 2048 to cuBLAS.
 - Next: A8 in the engine on the T4 (Qwen3-4B, tokens against IP1 without A8, the 48-chunk gate), then one L40S
   measurement after the owner's approval.
+
+### 2026-12-05 — A8 in the engine on the Kaggle T4 (Qwen3-4B Q4_K_M): same tokens, gate passed on separate streams, no prefill gain there
+
+Commit 52c4860, every patch including a8 built for sm_75, W4R through T4W. IP1 in place with PS1, PK6, PK7 and PK2 from 33
+rows, without and with `IRONMULE_A8=1`; 32 prompts truncated to 400 tokens in one packed prefill (6,928 rows), then 16
+greedy steps (`lab/a8/prefill_step.py`). Log: `lab/a8/results/kaggle_engine_run1/kernel.log`.
+- A8 ran (6,080 library calls a process) and the greedy tokens equal IP1 without A8: 32/32 after the prefill, 544/544
+  over all steps, in both repeats.
+- Prefill, median of three after a warm-up: 3,638 and 3,728 ms without A8, 3,753 and 3,608 ms with it, so no difference
+  beyond the repeat noise on this card and model (K = 2,560 is ten super-blocks; the kernel bench used 32B shapes).
+- 48-chunk gate with A8: passed through separate KV streams, ratio 1.0014 [0.9989, 1.0040] (the same as IP1 without
+  A8 on this card); the shared pool did not pass, 1.0035 [1.0008, 1.0062] against the 1.005 bound; facts 17/18 as the
+  reference everywhere. So A8 is qualified on this card for separate streams only.
+- Next: the library's own A8-against-cuBLAS measurement (A8T) and the Qwen3-0.6B drafter on the IP1 stack, at 1, 8
+  and 32 clients, in one T4 run.
