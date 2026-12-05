@@ -1,0 +1,130 @@
+$ git clone -q https://github.com/Tobayko/IronMule.git /tmp/IronMule && cd /tmp/IronMule && git checkout -q d7c5d4a0b9c9418000bb02700109514f137ae1f7 && git log --oneline -1
+d7c5d4a0 A8 lab kernel: Q4_K in W4R tile order times q8_1 activations on int8 tensor cores
+$ nvidia-smi --query-gpu=name,memory.total,compute_cap,clocks.max.sm --format=csv,noheader; nvcc --version | tail -1
+Tesla T4, 15360 MiB, 7.5, 1590 MHz
+Tesla T4, 15360 MiB, 7.5, 1590 MHz
+Build cuda_13.0.r13.0/compiler.36424714_0
+$ nvcc -O3 -std=c++17 -arch=sm_75 -Xptxas -v lab/a8/a8.cu -lcublas -o /tmp/a8 2>&1 | grep -E 'error|a8_q4k|registers|spill' | head -60
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi2ELi2ELi8ELi3EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi2ELi2ELi8ELi3EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi8ELi2ELi1ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi8ELi2ELi1ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 408 bytes cmem[0]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi2ELi1ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi2ELi1ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 408 bytes cmem[0]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi2ELi4ELi2ELi4ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi2ELi4ELi2ELi4ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 242 registers, used 1 barriers, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi2ELi2ELi4ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi2ELi2ELi4ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi1ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi1ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 250 registers, used 1 barriers, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi8ELi1ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi8ELi1ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 250 registers, used 1 barriers, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi2ELi2ELi8ELi1EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi2ELi2ELi8ELi1EEvPKhPKaPKfPK6__halfPfiiii
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 8 bytes cumulative stack size, 408 bytes cmem[0], 8 bytes cmem[2]
+ptxas info    : Compiling entry function '_Z6a8_q4kILi4ELi2ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii' for 'sm_75'
+ptxas info    : Function properties for _Z6a8_q4kILi4ELi2ELi2ELi8ELi2EEvPKhPKaPKfPK6__halfPfiiii
+    16 bytes stack frame, 12 bytes spill stores, 12 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 16 bytes cumulative stack size, 408 bytes cmem[0], 8 bytes cmem[2]
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 0 barriers, 376 bytes cmem[0]
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 64 registers, used 0 barriers, 376 bytes cmem[0]
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 22 registers, used 0 barriers, 396 bytes cmem[0]
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 34 registers, used 0 barriers, 376 bytes cmem[0]
+$ /tmp/a8 25600 5120 512 10
+# Tesla T4 sm_75  N=25600 K=5120 B=512
+cublas_fp16   gemm    6.475 ms    20.7 TOPS | +dequant  17.125 +x->fp16   0.086 | err vs exact rms 2.79e-04 max 1.54e-03
+quant_q8         0.109 ms
+a8<4,2,2,8,1>      gemm    5.287 ms    25.4 TOPS  x1.22 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<8,1,2,8,2>      gemm    5.668 ms    23.7 TOPS  x1.14 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,1,2,8,2>      gemm    8.220 ms    16.3 TOPS  x0.79 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,2,2,4,2>      gemm    6.728 ms    20.0 TOPS  x0.96 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+$ /tmp/a8 25600 5120 2048 10
+# Tesla T4 sm_75  N=25600 K=5120 B=2048
+cublas_fp16   gemm   25.581 ms    21.0 TOPS | +dequant   8.545 +x->fp16   0.245 | err vs exact rms 2.79e-04 max 1.54e-03
+quant_q8         0.419 ms
+a8<4,2,2,8,1>      gemm   24.115 ms    22.3 TOPS  x1.06 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<8,1,2,8,2>      gemm   24.495 ms    21.9 TOPS  x1.04 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,1,2,8,2>      gemm   35.179 ms    15.3 TOPS  x0.73 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,2,2,4,2>      gemm   29.736 ms    18.1 TOPS  x0.86 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+$ /tmp/a8 25600 5120 7168 10
+# Tesla T4 sm_75  N=25600 K=5120 B=7168
+cublas_fp16   gemm  103.759 ms    18.1 TOPS | +dequant   8.648 +x->fp16   0.850 | err vs exact rms 2.79e-04 max 1.54e-03
+quant_q8         1.512 ms
+a8<4,2,2,8,1>      gemm   94.752 ms    19.8 TOPS  x1.10 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<8,1,2,8,2>      gemm   87.905 ms    21.4 TOPS  x1.18 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,1,2,8,2>      gemm  129.734 ms    14.5 TOPS  x0.80 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+a8<4,2,2,4,2>      gemm  110.235 ms    17.0 TOPS  x0.94 vs cublas gemm | err vs exact rms 1.05e-02 max 5.47e-02 | vs q8 numerics rms 3.7e-07 max 3.7e-06
+$ /tmp/a8 5120 25600 512 10
+# Tesla T4 sm_75  N=5120 K=25600 B=512
+cublas_fp16   gemm    6.490 ms    20.7 TOPS | +dequant  14.551 +x->fp16   0.306 | err vs exact rms 3.56e-04 max 1.67e-03
+quant_q8         0.546 ms
+a8<4,2,2,8,1>      gemm    5.503 ms    24.4 TOPS  x1.18 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<8,1,2,8,2>      gemm    5.897 ms    22.8 TOPS  x1.10 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,1,2,8,2>      gemm    8.291 ms    16.2 TOPS  x0.78 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,2,2,4,2>      gemm    6.948 ms    19.3 TOPS  x0.93 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+$ /tmp/a8 5120 25600 2048 10
+# Tesla T4 sm_75  N=5120 K=25600 B=2048
+cublas_fp16   gemm   26.614 ms    20.2 TOPS | +dequant   8.857 +x->fp16   1.214 | err vs exact rms 3.56e-04 max 1.67e-03
+quant_q8         2.370 ms
+a8<4,2,2,8,1>      gemm   23.557 ms    22.8 TOPS  x1.13 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<8,1,2,8,2>      gemm   25.582 ms    21.0 TOPS  x1.04 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,1,2,8,2>      gemm   37.013 ms    14.5 TOPS  x0.72 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,2,2,4,2>      gemm   30.635 ms    17.5 TOPS  x0.87 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+$ /tmp/a8 5120 25600 7168 10
+# Tesla T4 sm_75  N=5120 K=25600 B=7168
+cublas_fp16   gemm  102.701 ms    18.3 TOPS | +dequant   9.107 +x->fp16   4.302 | err vs exact rms 3.56e-04 max 1.67e-03
+quant_q8        11.189 ms
+a8<4,2,2,8,1>      gemm   97.068 ms    19.4 TOPS  x1.06 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<8,1,2,8,2>      gemm   91.195 ms    20.6 TOPS  x1.13 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,1,2,8,2>      gemm  133.943 ms    14.0 TOPS  x0.77 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+a8<4,2,2,4,2>      gemm  115.795 ms    16.2 TOPS  x0.89 vs cublas gemm | err vs exact rms 1.39e-02 max 5.95e-02 | vs q8 numerics rms 1.7e-06 max 1.1e-05
+$ /tmp/a8 8192 5120 2048 10
+# Tesla T4 sm_75  N=8192 K=5120 B=2048
+cublas_fp16   gemm    8.899 ms    19.3 TOPS | +dequant   5.006 +x->fp16   0.261 | err vs exact rms 2.97e-04 max 1.54e-03
+quant_q8         0.496 ms
+a8<4,2,2,8,1>      gemm    8.130 ms    21.1 TOPS  x1.09 vs cublas gemm | err vs exact rms 1.14e-02 max 5.27e-02 | vs q8 numerics rms 3.6e-07 max 3.3e-06
+a8<8,1,2,8,2>      gemm    8.599 ms    20.0 TOPS  x1.03 vs cublas gemm | err vs exact rms 1.14e-02 max 5.27e-02 | vs q8 numerics rms 3.6e-07 max 3.3e-06
+a8<4,1,2,8,2>      gemm   12.346 ms    13.9 TOPS  x0.72 vs cublas gemm | err vs exact rms 1.14e-02 max 5.27e-02 | vs q8 numerics rms 3.6e-07 max 3.3e-06
+a8<4,2,2,4,2>      gemm   10.498 ms    16.4 TOPS  x0.85 vs cublas gemm | err vs exact rms 1.14e-02 max 5.27e-02 | vs q8 numerics rms 3.6e-07 max 3.3e-06
+$ /tmp/a8 1024 5120 2048 10
+# Tesla T4 sm_75  N=1024 K=5120 B=2048
+cublas_fp16   gemm    0.669 ms    32.1 TOPS | +dequant   0.265 +x->fp16   0.247 | err vs exact rms 2.81e-04 max 1.40e-03
+quant_q8         0.352 ms
+a8<4,2,2,8,1>      gemm    1.064 ms    20.2 TOPS  x0.63 vs cublas gemm | err vs exact rms 1.16e-02 max 4.82e-02 | vs q8 numerics rms 3.9e-07 max 2.7e-06
+a8<8,1,2,8,2>      gemm    1.328 ms    16.2 TOPS  x0.50 vs cublas gemm | err vs exact rms 1.16e-02 max 4.82e-02 | vs q8 numerics rms 3.9e-07 max 2.7e-06
+a8<4,1,2,8,2>      gemm    2.054 ms    10.5 TOPS  x0.33 vs cublas gemm | err vs exact rms 1.16e-02 max 4.82e-02 | vs q8 numerics rms 3.9e-07 max 2.7e-06
+a8<4,2,2,4,2>      gemm    1.280 ms    16.8 TOPS  x0.52 vs cublas gemm | err vs exact rms 1.16e-02 max 4.82e-02 | vs q8 numerics rms 3.9e-07 max 2.7e-06
+$ /tmp/a8 5120 8192 2048 10
+# Tesla T4 sm_75  N=5120 K=8192 B=2048
+cublas_fp16   gemm    8.459 ms    20.3 TOPS | +dequant   4.378 +x->fp16   0.466 | err vs exact rms 2.43e-04 max 1.09e-03
+quant_q8         0.972 ms
+a8<4,2,2,8,1>      gemm    8.677 ms    19.8 TOPS  x0.97 vs cublas gemm | err vs exact rms 1.04e-02 max 4.41e-02 | vs q8 numerics rms 4.9e-07 max 4.0e-06
+a8<8,1,2,8,2>      gemm    8.458 ms    20.3 TOPS  x1.00 vs cublas gemm | err vs exact rms 1.04e-02 max 4.41e-02 | vs q8 numerics rms 4.9e-07 max 4.0e-06
+a8<4,1,2,8,2>      gemm   12.242 ms    14.0 TOPS  x0.69 vs cublas gemm | err vs exact rms 1.04e-02 max 4.41e-02 | vs q8 numerics rms 4.9e-07 max 4.0e-06
+a8<4,2,2,4,2>      gemm   10.263 ms    16.7 TOPS  x0.82 vs cublas gemm | err vs exact rms 1.04e-02 max 4.41e-02 | vs q8 numerics rms 4.9e-07 max 4.0e-06
+ALL-DONE
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __script__.ipynb to html
+[NbConvertApp] Writing 278041 bytes to __results__.html

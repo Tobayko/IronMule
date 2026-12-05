@@ -5167,3 +5167,33 @@ with PK7 (gate and up written as fp16 for SWIGLU in prompt steps): greedy tokens
 200/200 and the first tokens after the packed prefill 32/32, the same as in place without PK7; 48-chunk gate passed,
 ratio 1.00137 [0.99935, 1.00349] (without PK7 1.00139), facts 17/18 as the reference. The slightly different ratio
 shows the fp16 path ran. Its prefill effect is an L40S measurement still to be made.
+
+### 2026-12-05 — A8 on a Kaggle T4: Q4_K x q8_1 on int8 tensor cores, correct, 1.04-1.22x cuBLAS on large matrices
+
+Maintainer kernel (Claude), `native/kernels/a8.cuh`, benchmark `lab/a8/a8.cu`, Kaggle T4 (sm_75, CUDA 13.0), commit
+d7c5d4a. Log: `lab/a8/results/kaggle_t4_run1/kernel.log`. Random Q4_K blocks in Qwen3-32B's shapes, activations
+N(0, 1) with 1.2 % outliers x20.
+- What it is: prompt rows of a Q4_K matrix in W4R's tile order (IP1's in-place layout) times activations quantised to
+  q8_1. The weights go straight from global memory into int8 mma fragments. The scaling per 32-weight sub-block runs on
+  the fp32 units, and the minimum term is one K = 8 fp16 mma per super-block. The vLLM study found the Ada int8 path
+  unused by AWQ-Marlin; this is the lever that could put the L40S prompt GEMM below the fp16 floor.
+- Correct: against a float64 evaluation of llama.cpp's MMQ numerics (q8_1 activations, half products d·sc and dmin·m)
+  the relative rms error is 3.7e-7 to 1.7e-6. Against the exact float64 product it is 1.0-1.4e-2, as MMQ's own numerics
+  on these outlier-heavy activations; cuBLAS fp16 has 2.4-3.6e-4.
+- Speed on the T4 (kernel only, best of four configurations, against cuBLAS fp16 with fp32 accumulation on
+  dequantised weights):
+
+| N x K (rows) | 512 | 2,048 | 7,168 |
+| --- | ---: | ---: | ---: |
+| 25600 x 5120 (gate, up) | 1.22x | 1.06x | 1.18x |
+| 5120 x 25600 (down) | 1.18x | 1.13x | 1.13x |
+| 8192 x 5120 (q) | | 1.09x | |
+| 5120 x 8192 (o) | | 1.00x | |
+| 1024 x 5120 (k, v) | | 0.63x | |
+
+- Read: the T4 has 64 fp32 lanes an SM against 2,048 int8 tensor operations a clock, so the three fp32 operations a
+  sub-block's output costs bind it; both paths also reach only 18-25 TOPS of a power-capped card. On Ada (128 fp32 lanes
+  an SM) the same work is balanced with the tensor cores, so the L40S ratio is expected higher, and on an A100 (64 lanes)
+  it is expected near parity. Neither is measured. The library now leaves N < 2048 to cuBLAS.
+- Next: A8 in the engine on the T4 (Qwen3-4B, tokens against IP1 without A8, the 48-chunk gate), then one L40S
+  measurement after the owner's approval.
