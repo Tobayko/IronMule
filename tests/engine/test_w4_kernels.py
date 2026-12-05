@@ -106,3 +106,76 @@ def test_w4_receipt_serialization_failure_leaves_no_partial_generation(tmp_path,
     monkeypatch.setattr(wk, "tune", lambda *a, **k: {"entries": entries})
     lib, table = wk.ensure(str(gguf), cache)
     assert lib.is_file() and table.is_file() and table.with_name("measurement.json").is_file()
+
+
+def test_a8_rows_cover_each_range_the_library_keys_on():
+    # native/kernels/w4mma.cu a8_range: <= 1024, <= 4096, more
+    assert [wk.a8_range(b) for b in (1, 1024, 1025, 4096, 4097)] == [0, 0, 1, 1, 2]
+    assert sorted({wk.a8_range(b) for b in wk.A8_ROWS}) == [0, 1, 2]
+
+
+def test_a8_choices_reach_the_table_and_a_failed_measurement_chooses_cublas(tmp_path, monkeypatch):
+    import ctypes
+    import json
+
+    import numpy as np
+
+    K, N, rows = 256, 2048, 4
+    raw = np.zeros(N * (K // 256) * 144, np.uint8)
+    seen = []
+
+    class Kernel:
+        def im_a8_bench(self, w, nbytes, n, k, x, bx, b, f16, rounds, reps, a8_ms, cublas_ms, out):
+            seen.append((n, k, bx, b, f16))
+            if b == 2048 and f16:
+                return 10  # native allocator failure: no output, no timing
+            ctypes.cast(a8_ms, ctypes.POINTER(ctypes.c_double))[0] = 1.0 if b == 512 else 0.99
+            ctypes.cast(cublas_ms, ctypes.POINTER(ctypes.c_double))[0] = 1.0 if b != 512 else 2.0
+            dest = np.ctypeslib.as_array(ctypes.cast(out, ctypes.POINTER(ctypes.c_float)), shape=(bx * n,))
+            dest.fill(1.0 if b == 6144 and f16 else 0.0)  # the weights are zero: 1.0 everywhere is a wrong answer
+            return 0
+
+    monkeypatch.setattr(wk, "_a8_lib", lambda _: Kernel())
+    monkeypatch.setattr(wk, "q4k_tensors", lambda gguf, kind: {
+        (K, N): {"data": raw}, (K, 1024): {"data": raw[:1024 * 144]}})  # k, v: too narrow, left to cuBLAS
+    result = wk.tune_a8("fixture", tmp_path / "kernel.so", check_rows=rows, log=lambda *a, **k: None)
+    parsed = json.loads(json.dumps(result, allow_nan=False))
+    assert {s[0] for s in seen} == {N} and {s[2] for s in seen} == {rows}
+    got = {(r["B"], r["f16"]): (r["a8"], r["rejection"]) for r in parsed["measured"]}
+    assert got == {(512, 0): (True, None), (512, 1): (True, None),  # 2x faster
+                   (2048, 0): (False, None), (2048, 1): (False, "native_error"),  # 1 % is inside the 3 % margin
+                   (6144, 0): (False, None), (6144, 1): (False, "output_error_bound")}
+    lines = wk.table_lines({"entries": [], "a8": parsed}).split("\n")
+    assert sorted(line for line in lines if line) == sorted(
+        f"{wk.TYPE_A8} {N} {K} {wk.a8_range(b)} {f16} {int(a8)}" for (b, f16), (a8, _) in got.items())
+
+
+def test_a8_tuning_runs_only_when_asked_and_has_its_own_cache_entry(tmp_path, monkeypatch):
+    gguf = tmp_path / "model"
+    gguf.write_bytes(b"model")
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(wk, "nvcc_path", lambda: "nvcc")
+    monkeypatch.setattr(wk, "compute_capability", lambda: "89")
+    monkeypatch.setattr(wk, "fingerprint", lambda: {"driver": "d", "nvcc": "toolkit", "devices": ["GPU"]})
+
+    def build(work, arch):
+        path = work / "compiled.so"
+        path.write_bytes(b"binary")
+        return path
+
+    entries = [{"type": 12, "N": 16, "K": 256, "B": 1, "variant": 4, "ksplit": 1}]
+    a8_calls = []
+    monkeypatch.setattr(wk, "build", build)
+    monkeypatch.setattr(wk, "tune", lambda *a, **k: {"entries": entries})
+    monkeypatch.setattr(wk, "tune_a8", lambda *a, **k: a8_calls.append(1) or {"measured": [
+        {"N": 25600, "K": 5120, "B": 512, "range": 0, "f16": 1, "a8": True}]})
+    monkeypatch.delenv("IRONMULE_A8", raising=False)
+    plain = wk.ensure(str(gguf), cache)
+    assert not a8_calls and f"{wk.TYPE_A8} " not in plain[1].read_text()
+    monkeypatch.setenv("IRONMULE_A8", "1")
+    tuned = wk.ensure(str(gguf), cache)
+    assert a8_calls == [1] and tuned[1] != plain[1]
+    assert f"{wk.TYPE_A8} 25600 5120 0 1 1" in tuned[1].read_text().splitlines()
+    assert wk.ensure(str(gguf), cache) == tuned and a8_calls == [1]  # reused, not measured again
+    monkeypatch.setenv("IRONMULE_A8", "0")
+    assert wk.ensure(str(gguf), cache) == plain

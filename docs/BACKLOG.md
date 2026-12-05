@@ -191,6 +191,10 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
    - **(a) Tuning memory** (NEXT, item 4):
      - It records the winners and the losers for each GPU, kernel shape, runtime, model and workload.
      - A new machine starts from that record but still qualifies on itself.
+     - First piece (2026-12-05): with `IRONMULE_A8=1` the W4R tuner measures A8 against dequantise + cuBLAS for each
+       Q4_K matrix, prompt-row range and output type before serving (`tune_a8`). Every measurement goes to the
+       receipt, chosen or not, and the choice goes to the table. The library measures live only a shape the table
+       lacks, so no request pays for the measurement.
    - **(b) QG1**, the correctness check, so the gate tests facts and not only perplexity.
    - **(c) A measured definition of "the most".** For each step the agent records the share of the machine's memory
      bandwidth and compute it reached. The distance to the limit is then a number, not a claim.

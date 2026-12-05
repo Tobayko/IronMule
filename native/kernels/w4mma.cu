@@ -2453,6 +2453,11 @@ void ironmule_kg_set_mask6(uint32_t m) { mask6 = m; }
 uint32_t ironmule_kg_get_mask6() { return mask6; }
 const char *ironmule_kg_table() { return table_json.c_str(); }
 
+// A8T at tuning time (HX2): the tuner's A8-or-cuBLAS choice per (N, K, prompt-row range, fp16 output), from table
+// lines "112 N K range f16 a8" (ironmule/w4_kernels.py tune_a8); a shape without a line is measured when first served
+static constexpr int A8_TABLE_TYPE = 112;
+static std::map<std::tuple<int64_t, int64_t, int, int>, int> a8_table;
+
 // IRONMULE_W4_TABLE: the tuner's choices, one "type N K B variant ksplit" line each (ironmule/w4_kernels.py)
 static void load_table_once() {
     static std::once_flag once;
@@ -2465,7 +2470,8 @@ static void load_table_once() {
         long n, kk;
         std::lock_guard<std::mutex> guard(lock_);
         while (fscanf(f, "%d %ld %ld %d %d %d", &t, &n, &kk, &b, &v, &k) == 6)
-            if (v >= 0 && v < NV && k >= 1) choice[{t, n, kk, b}] = {v, k};
+            if (t == A8_TABLE_TYPE) a8_table[std::make_tuple((int64_t)n, (int64_t)kk, b, v)] = k != 0;
+            else if (v >= 0 && v < NV && k >= 1) choice[{t, n, kk, b}] = {v, k};
         fclose(f);
         std::string list = "[";
         for (size_t i = 0; i < choice.size(); i++) list += i ? ",0" : "0";
@@ -2708,6 +2714,27 @@ struct A8Measured {
 static std::map<std::tuple<int, int64_t, int64_t, int, int>, int> a8_verdict;  // (dev, N, K, row range, fp16 out) -> A8?
 static std::vector<A8Measured> a8_log;
 
+// Kaggle T4 (2026-12-05, lab/a8): 128-token tiles in one stage led up to 2048 rows, 64-token tiles in two stages above.
+// The same two configurations run on Ampere and Ada (cp.async there) until they are measured on such a card.
+using A8Wide = a8::Cfg<4, 2, 2, 8, 1>;  // 128 rows x 128 tokens, one stage (43 KB of shared memory)
+using A8Deep = a8::Cfg<8, 1, 2, 8, 2>;  // 256 rows x 64 tokens, two stages (43 KB)
+static bool a8_deep(int64_t B) { return B > 4096 && A8Deep::fits(); }
+static int64_t a8_padded(int64_t B) {
+    const int tok = a8_deep(B) ? A8Deep::TOK : A8Wide::TOK;
+    return (B + tok - 1) / tok * tok;
+}
+static int a8_range(int64_t B) { return B <= 1024 ? 0 : B <= 4096 ? 1 : 2; }  // the rows a measured choice covers
+// x16 [B][K] fp16 -> q8_1 in the scratch (Bp rows), then y [B][N] = w x on the int8 tensor cores
+static cudaError_t a8_launch(const uint8_t *w, const half *x16, void *y, int y_f16, int N, int K, int B, int Bp,
+                             int8_t *xq, float *xd, half *xs, cudaStream_t s) {
+    a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(x16, xq, xd, xs, B, Bp, K);
+    if (a8_deep(B))
+        return y_f16 ? A8Deep::run(w, xq, xd, xs, (half *)y, N, K, B, Bp, s)
+                     : A8Deep::run(w, xq, xd, xs, (float *)y, N, K, B, Bp, s);
+    return y_f16 ? A8Wide::run(w, xq, xd, xs, (half *)y, N, K, B, Bp, s)
+                 : A8Wide::run(w, xq, xd, xs, (float *)y, N, K, B, Bp, s);
+}
+
 static int a8_grow(void **p, size_t *cap, size_t need, cudaStream_t s) {  // prompt steps are never captured: free, then grow
     if (*cap >= need) return 0;
     if (*p) {
@@ -2732,15 +2759,9 @@ extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y
     cudaStreamIsCapturing(s, &capture);
     if (capture != cudaStreamCaptureStatusNone) return 3;
     // Kaggle T4 (2026-12-05, lab/a8): 1.04-1.22x cuBLAS fp16 on 25600 x 5120, 5120 x 25600 and 8192 x 5120 at 512-7168
-    // rows, 0.63x on 1024 x 5120 (k, v), so narrow matrices stay on dequantise + cuBLAS. 128-token tiles in one stage
-    // led up to 2048 rows, 64-token tiles in two stages above. The same two configurations run on Ampere and Ada
-    // (cp.async there) until they are measured on such a card.
+    // rows, 0.63x on 1024 x 5120 (k, v), so narrow matrices stay on dequantise + cuBLAS.
     if (N < 2048) return 6;
-    using Wide = a8::Cfg<4, 2, 2, 8, 1>;  // 128 rows x 128 tokens, one stage (43 KB of shared memory)
-    using Deep = a8::Cfg<8, 1, 2, 8, 2>;  // 256 rows x 64 tokens, two stages (43 KB)
-    const bool deep = B > 4096 && Deep::fits();
-    const int tok = deep ? Deep::TOK : Wide::TOK;
-    const int64_t Bp = (B + tok - 1) / tok * tok;
+    const int64_t Bp = a8_padded(B);
     A8Scratch *sc;
     {
         std::lock_guard<std::mutex> guard(lock_);
@@ -2753,24 +2774,22 @@ extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y
     float *xd = (float *)sc->d;
     half *xs = (half *)sc->s;
     auto a8_path = [&]() -> cudaError_t {
-        a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(
-            (const half *)x16, xq, xd, xs, (int)B, (int)Bp, (int)K);
-        if (deep)
-            return y_f16 ? Deep::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                         : Deep::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
-        return y_f16 ? Wide::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                     : Wide::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+        return a8_launch((const uint8_t *)w, (const half *)x16, y, y_f16, (int)N, (int)K, (int)B, (int)Bp, xq, xd, xs, s);
     };
     // A8T: which path is faster is measured on this GPU, once per (N, K, row range): A8 against IP1's dequantise +
     // cuBLAS (the path llama.cpp takes when this call declines), each run twice, the second timed. A8 serves only where
-    // it was at least 3 % faster; the measurement's own output is A8's, so the call is correct either way.
-    const int range = B <= 1024 ? 0 : B <= 4096 ? 1 : 2;
+    // it was at least 3 % faster; the measurement's own output is A8's, so the call is correct either way. A shape the
+    // tuner's table covers is not measured here (HX2: measured once per GPU and model before serving).
+    const int range = a8_range(B);
     const auto key = std::make_tuple(dev, N, K, range, y_f16);
     int verdict = -1;
+    load_table_once();
     {
         std::lock_guard<std::mutex> guard(lock_);
         auto it = a8_verdict.find(key);
         if (it != a8_verdict.end()) verdict = it->second;
+        auto tuned = a8_table.find(std::make_tuple(N, K, range, y_f16));
+        if (verdict < 0 && tuned != a8_table.end()) verdict = tuned->second;
     }
     if (verdict == 0) return 7;
     if (verdict < 0 && getenv("IRONMULE_A8_ALWAYS") == nullptr) {
@@ -3036,6 +3055,97 @@ int im_w4_bench(int i, const void *w_host, size_t wbytes, long N, long K, const 
     cudaEventDestroy(e0);
     cudaEventDestroy(e1);
     cudaFree(w); cudaFree(wr); cudaFree(x); cudaFree(y);
+    return rc;
+}
+
+__global__ void a8_tile_x(const float *__restrict__ src, half *__restrict__ dst, long Bx, long B, long K) {
+    const size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < (size_t)B * K) dst[i] = __float2half_rn(src[(i / K) % Bx * K + i % K]);
+}
+
+// A8T at tuning time (HX2): a Q4_K matrix (GGUF blocks) repacked into IP1's tile order, B prompt rows (x_host's Bx rows
+// repeated), through A8 and through the path it replaces (tile order -> fp16, then cuBLAS with fp32 accumulation), as
+// a served prompt step issues them: one warm-up each, then `rounds` alternating rounds of `reps` calls a path; the best
+// round of each in milliseconds a call. y_host: A8's first Bx rows as float, for the tuner's correctness check.
+int im_a8_bench(const void *w_host, size_t wbytes, long N, long K, const float *x_host, long Bx, long B, int y_f16,
+                int rounds, int reps, double *ms_a8, double *ms_cublas, float *y_host) {
+    if (N % 16 || K % 256 || N > INT32_MAX || K > INT32_MAX || B < 1 || Bx < 1 || Bx > B || rounds < 1 || reps < 1 ||
+        wbytes != (size_t)N * (K / 256) * BS4)
+        return 1;
+    const int64_t Bp = a8_padded(B);
+    const size_t ybytes = (size_t)B * N * (y_f16 ? sizeof(half) : sizeof(float));
+    uint8_t *w = nullptr, *wr = nullptr;
+    half *wt = nullptr, *x16 = nullptr;
+    float *x = nullptr, *xd = nullptr;
+    int8_t *xq = nullptr;
+    half *xs = nullptr;
+    void *y = nullptr;
+    cublasHandle_t h = nullptr;
+    cudaEvent_t e0 = nullptr, e1 = nullptr;
+    int rc = 0;
+    cudaGetLastError();
+    if (cudaMalloc(&w, wbytes) != cudaSuccess || cudaMalloc(&wr, wbytes) != cudaSuccess ||
+        cudaMalloc(&wt, (size_t)N * K * sizeof(half)) != cudaSuccess || cudaMalloc(&x, sizeof(float) * Bx * K) != cudaSuccess ||
+        cudaMalloc(&x16, (size_t)B * K * sizeof(half)) != cudaSuccess || cudaMalloc(&xq, (size_t)Bp * K) != cudaSuccess ||
+        cudaMalloc(&xd, (size_t)Bp * (K / 32) * 4) != cudaSuccess || cudaMalloc(&xs, (size_t)Bp * (K / 32) * 2) != cudaSuccess ||
+        cudaMalloc(&y, ybytes) != cudaSuccess)
+        rc = 10;
+    if (rc == 0 && (cublasCreate(&h) != CUBLAS_STATUS_SUCCESS || cudaEventCreate(&e0) != cudaSuccess ||
+                    cudaEventCreate(&e1) != cudaSuccess))
+        rc = 11;
+    if (rc == 0) {
+        cudaMemcpy(w, w_host, wbytes, cudaMemcpyHostToDevice);
+        cudaMemcpy(x, x_host, sizeof(float) * Bx * K, cudaMemcpyHostToDevice);
+        launch_repack(TYPE_Q4_K, w, wr, N, K, 0, 0);
+        a8_tile_x<<<(unsigned)(((size_t)B * K + 255) / 256), 256>>>(x, x16, Bx, B, K);
+        if (cudaDeviceSynchronize() != cudaSuccess) rc = 12;
+    }
+    const float one = 1.0f, zero = 0.0f;
+    const size_t threads = (size_t)N * (K / 256) * 32;
+    auto cublas_path = [&]() -> bool {
+        ip_dequant<<<(unsigned)((threads + 255) / 256), 256>>>(wr, wt, (int)N, (int)(K / 256));
+        return cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int)N, (int)B, (int)K, &one, wt, CUDA_R_16F, (int)K, x16,
+                            CUDA_R_16F, (int)K, &zero, y, y_f16 ? CUDA_R_16F : CUDA_R_32F, (int)N, CUBLAS_COMPUTE_32F,
+                            CUBLAS_GEMM_DEFAULT) == CUBLAS_STATUS_SUCCESS;
+    };
+    auto a8_path = [&]() -> bool {
+        return a8_launch(wr, x16, y, y_f16, (int)N, (int)K, (int)B, (int)Bp, xq, xd, xs, 0) == cudaSuccess;
+    };
+    double best_a8 = 0.0, best_cublas = 0.0;
+    if (rc == 0 && !(cublas_path() && a8_path() && cudaDeviceSynchronize() == cudaSuccess)) rc = 13;
+    for (int round = 0; rc == 0 && round < rounds; round++) {
+        for (int path = 0; rc == 0 && path < 2; path++) {
+            bool ok = cudaEventRecord(e0, 0) == cudaSuccess;
+            for (int r = 0; ok && r < reps; r++) ok = path ? a8_path() : cublas_path();
+            float ms = 0.f;
+            ok = ok && cudaEventRecord(e1, 0) == cudaSuccess && cudaEventSynchronize(e1) == cudaSuccess &&
+                 cudaEventElapsedTime(&ms, e0, e1) == cudaSuccess;
+            if (!ok) { rc = 14; break; }
+            double &best = path ? best_a8 : best_cublas;
+            const double per = (double)ms / reps;
+            if (best == 0.0 || per < best) best = per;
+        }
+    }
+    if (rc == 0 && !(a8_path() && cudaDeviceSynchronize() == cudaSuccess)) rc = 15;  // the checked output is A8's
+    if (rc == 0) {
+        if (y_f16) {
+            std::vector<half> tmp((size_t)Bx * N);
+            cudaMemcpy(tmp.data(), y, tmp.size() * sizeof(half), cudaMemcpyDeviceToHost);
+            for (size_t i = 0; i < tmp.size(); i++) y_host[i] = __half2float(tmp[i]);
+        } else {
+            cudaMemcpy(y_host, y, (size_t)Bx * N * sizeof(float), cudaMemcpyDeviceToHost);
+        }
+        if (cudaGetLastError() != cudaSuccess) rc = 16;
+    }
+    if (rc == 0) {
+        *ms_a8 = best_a8;
+        *ms_cublas = best_cublas;
+    }
+    if (e0) cudaEventDestroy(e0);
+    if (e1) cudaEventDestroy(e1);
+    if (h) cublasDestroy(h);
+    cudaFree(w); cudaFree(wr); cudaFree(wt); cudaFree(x); cudaFree(x16); cudaFree(xq); cudaFree(xd); cudaFree(xs);
+    cudaFree(y);
     return rc;
 }
 
