@@ -29,6 +29,11 @@ def counts():
         if fn is not None:
             fn.restype = ctypes.c_ulonglong
             out[name] = fn()
+    fn = getattr(lib, "ironmule_a8_measurements", None)
+    if fn is not None:  # A8T: the library's own A8 / cuBLAS measurements per shape
+        buf = ctypes.create_string_buffer(1 << 16)
+        fn(buf, len(buf))
+        out["a8_measured"] = [json.loads(x) for x in buf.value.decode().splitlines() if x]
     return out
 
 

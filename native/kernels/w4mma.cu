@@ -2701,6 +2701,12 @@ struct A8Scratch {
 };
 static std::map<cudaStream_t, A8Scratch> a8_scratch;
 static std::atomic<unsigned long long> a8_calls{0};
+struct A8Measured {
+    int64_t n, k, b;
+    float a8, cublas;
+};
+static std::map<std::tuple<int, int64_t, int64_t, int, int>, int> a8_verdict;  // (dev, N, K, row range, fp16 out) -> A8?
+static std::vector<A8Measured> a8_log;
 
 static int a8_grow(void **p, size_t *cap, size_t need, cudaStream_t s) {  // prompt steps are never captured: free, then grow
     if (*cap >= need) return 0;
@@ -2746,18 +2752,96 @@ extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y
     int8_t *xq = (int8_t *)sc->q;
     float *xd = (float *)sc->d;
     half *xs = (half *)sc->s;
-    a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(
-        (const half *)x16, xq, xd, xs, (int)B, (int)Bp, (int)K);
-    cudaError_t e;
-    if (deep)
-        e = y_f16 ? Deep::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                  : Deep::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
-    else
-        e = y_f16 ? Wide::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                  : Wide::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
-    if (e != cudaSuccess) return 5;
+    auto a8_path = [&]() -> cudaError_t {
+        a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(
+            (const half *)x16, xq, xd, xs, (int)B, (int)Bp, (int)K);
+        if (deep)
+            return y_f16 ? Deep::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                         : Deep::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+        return y_f16 ? Wide::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                     : Wide::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+    };
+    // A8T: which path is faster is measured on this GPU, once per (N, K, row range): A8 against IP1's dequantise +
+    // cuBLAS (the path llama.cpp takes when this call declines), each run twice, the second timed. A8 serves only where
+    // it was at least 3 % faster; the measurement's own output is A8's, so the call is correct either way.
+    const int range = B <= 1024 ? 0 : B <= 4096 ? 1 : 2;
+    const auto key = std::make_tuple(dev, N, K, range, y_f16);
+    int verdict = -1;
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        auto it = a8_verdict.find(key);
+        if (it != a8_verdict.end()) verdict = it->second;
+    }
+    if (verdict == 0) return 7;
+    if (verdict < 0 && getenv("IRONMULE_A8_ALWAYS") == nullptr) {
+        half *wt = nullptr;
+        cublasHandle_t h = nullptr;
+        cudaEvent_t e0 = nullptr, e1 = nullptr;
+        float t_cublas = -1.f, t_a8 = -1.f;
+        const float one = 1.0f, zero = 0.0f;
+        if (cudaMalloc((void **)&wt, (size_t)N * K * sizeof(half)) == cudaSuccess &&
+            cublasCreate(&h) == CUBLAS_STATUS_SUCCESS && cublasSetStream(h, s) == CUBLAS_STATUS_SUCCESS &&
+            cudaEventCreate(&e0) == cudaSuccess && cudaEventCreate(&e1) == cudaSuccess) {
+            const size_t threads = (size_t)N * (K / 256) * 32;
+            auto cublas_path = [&]() -> bool {
+                ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, wt, (int)N, (int)(K / 256));
+                return cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int)N, (int)B, (int)K, &one, wt, CUDA_R_16F, (int)K, x16,
+                                    CUDA_R_16F, (int)K, &zero, y, y_f16 ? CUDA_R_16F : CUDA_R_32F, (int)N,
+                                    CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT) == CUBLAS_STATUS_SUCCESS;
+            };
+            bool ok = true;
+            for (int rep = 0; rep < 2 && ok; rep++) {
+                cudaEventRecord(e0, s);
+                ok = cublas_path();
+                cudaEventRecord(e1, s);
+                ok = ok && cudaEventSynchronize(e1) == cudaSuccess && cudaEventElapsedTime(&t_cublas, e0, e1) == cudaSuccess;
+            }
+            for (int rep = 0; rep < 2 && ok; rep++) {
+                cudaEventRecord(e0, s);
+                ok = a8_path() == cudaSuccess;
+                cudaEventRecord(e1, s);
+                ok = ok && cudaEventSynchronize(e1) == cudaSuccess && cudaEventElapsedTime(&t_a8, e0, e1) == cudaSuccess;
+            }
+            if (!ok) t_a8 = -1.f;
+        }
+        if (e0) cudaEventDestroy(e0);
+        if (e1) cudaEventDestroy(e1);
+        if (h) cublasDestroy(h);
+        if (wt) cudaFree(wt);
+        verdict = (t_a8 > 0.f && t_cublas > 0.f && t_a8 < 0.97f * t_cublas) ? 1 : 0;
+        {
+            std::lock_guard<std::mutex> guard(lock_);
+            a8_verdict[key] = verdict;
+            a8_log.push_back({N, K, B, t_a8, t_cublas});
+        }
+        if (getenv("IRONMULE_A8_LOG"))
+            fprintf(stderr, "A8T N %ld K %ld B %ld: a8 %.3f ms, dequantise + cuBLAS %.3f ms -> %s\n", (long)N, (long)K,
+                    (long)B, t_a8, t_cublas, verdict ? "a8" : "cublas");
+        if (t_a8 < 0.f) return 8;  // A8 failed: y may be partial, llama.cpp recomputes it on cuBLAS
+        a8_calls++;
+        return 0;  // y holds A8's result of the last timed run
+    }
+    if (a8_path() != cudaSuccess) return 5;
     a8_calls++;
     return 0;
+}
+
+// A8T: the measured choices, as JSON lines "N K B a8_ms cublas_ms" for the engine's records
+extern "C" int ironmule_a8_measurements(char *out, int cap) {
+    std::lock_guard<std::mutex> guard(lock_);
+    std::string text;
+    char line[160];
+    for (const auto &m : a8_log) {
+        snprintf(line, sizeof line, "{\"n\": %ld, \"k\": %ld, \"b\": %ld, \"a8_ms\": %.4f, \"cublas_ms\": %.4f}\n",
+                 (long)m.n, (long)m.k, (long)m.b, m.a8, m.cublas);
+        text += line;
+    }
+    if (out != nullptr && cap > 0) {
+        const size_t n = std::min(text.size(), (size_t)cap - 1);
+        memcpy(out, text.data(), n);
+        out[n] = 0;
+    }
+    return (int)text.size();
 }
 
 extern "C" unsigned long long ironmule_a8_calls() { return a8_calls.load(); }
