@@ -2725,16 +2725,15 @@ extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y
     cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
     cudaStreamIsCapturing(s, &capture);
     if (capture != cudaStreamCaptureStatusNone) return 3;
-    static int cc[64] = {0};
-    if (dev < 64 && cc[dev] == 0) {
-        cudaDeviceProp prop;
-        cudaGetDeviceProperties(&prop, dev);
-        cc[dev] = prop.major * 10 + prop.minor;
-    }
-    const bool ampere = dev >= 64 || cc[dev] >= 80;
-    using Big = a8::Cfg<4, 2, 2, 8, 2>;    // 128 rows x 128 tokens, two cp.async stages (86 KB shared)
-    using Small = a8::Cfg<4, 1, 2, 8, 2>;  // 128 rows x 64 tokens (43 KB: Turing's 64 KB limit)
-    const int tok = ampere ? Big::TOK : Small::TOK;
+    // Kaggle T4 (2026-12-05, lab/a8): 1.04-1.22x cuBLAS fp16 on 25600 x 5120, 5120 x 25600 and 8192 x 5120 at 512-7168
+    // rows, 0.63x on 1024 x 5120 (k, v), so narrow matrices stay on dequantise + cuBLAS. 128-token tiles in one stage
+    // led up to 2048 rows, 64-token tiles in two stages above. The same two configurations run on Ampere and Ada
+    // (cp.async there) until they are measured on such a card.
+    if (N < 2048) return 6;
+    using Wide = a8::Cfg<4, 2, 2, 8, 1>;  // 128 rows x 128 tokens, one stage (43 KB of shared memory)
+    using Deep = a8::Cfg<8, 1, 2, 8, 2>;  // 256 rows x 64 tokens, two stages (43 KB)
+    const bool deep = B > 4096 && Deep::fits();
+    const int tok = deep ? Deep::TOK : Wide::TOK;
     const int64_t Bp = (B + tok - 1) / tok * tok;
     A8Scratch *sc;
     {
@@ -2750,12 +2749,12 @@ extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y
     a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(
         (const half *)x16, xq, xd, xs, (int)B, (int)Bp, (int)K);
     cudaError_t e;
-    if (ampere)
-        e = y_f16 ? Big::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                  : Big::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+    if (deep)
+        e = y_f16 ? Deep::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                  : Deep::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
     else
-        e = y_f16 ? Small::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
-                  : Small::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+        e = y_f16 ? Wide::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                  : Wide::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
     if (e != cudaSuccess) return 5;
     a8_calls++;
     return 0;
