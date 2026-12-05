@@ -169,7 +169,7 @@ def projection_estimates(archive):
     estimates = {}
     for seed in target["seeds"]:
         groups = {}
-        for file in operators.glob(f"shape-{seed}-*.json"):
+        for file in sorted(operators.glob(f"shape-{seed}-*.json")):  # a fixed order: the float sum is order-dependent
             m = score.read(file)
             name = (
                 "ffn_gate_up"
