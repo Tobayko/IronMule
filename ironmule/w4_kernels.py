@@ -108,8 +108,12 @@ def build(out: Path, arch: str | None = None) -> Path:
 
 
 def source_digest() -> str:
-    """The kernel source and the MQ1 headers it includes (native/kernels/mq1)."""
+    """The kernel source and the headers it includes (A8's a8.cuh, MQ1's native/kernels/mq1)."""
     h = hashlib.sha256(SOURCE.read_bytes())
+    a8 = SOURCE.parent / "a8.cuh"
+    if a8.is_file():
+        h.update(b"a8.cuh")
+        h.update(a8.read_bytes())
     for path in sorted((SOURCE.parent / "mq1").rglob("*")):
         if path.is_file() and path.suffix in (".h", ".cuh", ".hpp"):
             h.update(path.relative_to(SOURCE.parent).as_posix().encode())

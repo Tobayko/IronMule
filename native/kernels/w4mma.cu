@@ -29,6 +29,7 @@
 #include <tuple>
 #include <vector>
 
+#include "a8.cuh"  // A8: Q4_K tile order x q8_1 activations on int8 tensor cores (prompt rows, IRONMULE_A8=1)
 #ifndef IRONMULE_NO_MQ1
 #include "mq1/mq1.cuh"  // MQ1: vLLM's Marlin for Q4_K (native/kernels/mq1)
 #else
@@ -2685,6 +2686,82 @@ extern "C" int ironmule_kg_dequant_f16(int type, const void *w, void *dst, int64
         ip_dequant<<<(unsigned)((threads + 255) / 256), 256, 0, s>>>((const uint8_t *)w, (half *)dst, (int)N, (int)(K / 256));
     return cudaGetLastError() == cudaSuccess ? 0 : 2;
 }
+
+// A8 (2026-12-05, IRONMULE_A8=1): prompt rows of an in-place Q4_K matrix on the int8 tensor cores (native/kernels/a8.cuh),
+// asked by llama.cpp's cuBLAS path (ggml patch a8) instead of dequantising the tile order for cuBLAS. x is the fp16
+// activation copy PK3 shares between the matmuls of one node, [B][K]; y is [B][N], float or (PK7) half. 0 on success;
+// anything else leaves the matmul to the dequantise + cuBLAS path.
+static bool a8_on() {
+    static const bool on = getenv("IRONMULE_A8") != nullptr && atoi(getenv("IRONMULE_A8")) != 0;
+    return on;
+}
+struct A8Scratch {
+    void *q = nullptr, *d = nullptr, *s = nullptr;
+    size_t qcap = 0, dcap = 0, scap = 0;
+};
+static std::map<cudaStream_t, A8Scratch> a8_scratch;
+static std::atomic<unsigned long long> a8_calls{0};
+
+static int a8_grow(void **p, size_t *cap, size_t need, cudaStream_t s) {  // prompt steps are never captured: free, then grow
+    if (*cap >= need) return 0;
+    if (*p) {
+        cudaStreamSynchronize(s);
+        cudaFree(*p);
+    }
+    *p = nullptr;
+    *cap = 0;
+    if (cudaMalloc(p, need) != cudaSuccess) return 1;
+    *cap = need;
+    return 0;
+}
+
+extern "C" int ironmule_a8_mul(int type, const void *w, const void *x16, void *y, int y_f16, int64_t N, int64_t K,
+                               int64_t B, cudaStream_t s) {
+    if (!a8_on() || type != TYPE_Q4_K || N % 16 != 0 || K % 256 != 0 || B < 1 || N > INT32_MAX || K > INT32_MAX)
+        return 1;
+    int dev = 0;
+    cudaGetDevice(&dev);
+    if (!is_inplace(dev, w)) return 2;
+    cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+    cudaStreamIsCapturing(s, &capture);
+    if (capture != cudaStreamCaptureStatusNone) return 3;
+    static int cc[64] = {0};
+    if (dev < 64 && cc[dev] == 0) {
+        cudaDeviceProp prop;
+        cudaGetDeviceProperties(&prop, dev);
+        cc[dev] = prop.major * 10 + prop.minor;
+    }
+    const bool ampere = dev >= 64 || cc[dev] >= 80;
+    using Big = a8::Cfg<4, 2, 2, 8, 2>;    // 128 rows x 128 tokens, two cp.async stages (86 KB shared)
+    using Small = a8::Cfg<4, 1, 2, 8, 2>;  // 128 rows x 64 tokens (43 KB: Turing's 64 KB limit)
+    const int tok = ampere ? Big::TOK : Small::TOK;
+    const int64_t Bp = (B + tok - 1) / tok * tok;
+    A8Scratch *sc;
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        sc = &a8_scratch[s];
+        if (a8_grow(&sc->q, &sc->qcap, (size_t)Bp * K, s) || a8_grow(&sc->d, &sc->dcap, (size_t)Bp * (K / 32) * 4, s) ||
+            a8_grow(&sc->s, &sc->scap, (size_t)Bp * (K / 32) * 2, s))
+            return 4;
+    }
+    int8_t *xq = (int8_t *)sc->q;
+    float *xd = (float *)sc->d;
+    half *xs = (half *)sc->s;
+    a8::quant_q8<half><<<(unsigned)(((size_t)Bp * (K / 32) * 32 + 255) / 256), 256, 0, s>>>(
+        (const half *)x16, xq, xd, xs, (int)B, (int)Bp, (int)K);
+    cudaError_t e;
+    if (ampere)
+        e = y_f16 ? Big::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                  : Big::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+    else
+        e = y_f16 ? Small::run((const uint8_t *)w, xq, xd, xs, (half *)y, (int)N, (int)K, (int)B, (int)Bp, s)
+                  : Small::run((const uint8_t *)w, xq, xd, xs, (float *)y, (int)N, (int)K, (int)B, (int)Bp, s);
+    if (e != cudaSuccess) return 5;
+    a8_calls++;
+    return 0;
+}
+
+extern "C" unsigned long long ironmule_a8_calls() { return a8_calls.load(); }
 
 // llama.cpp's kg1 hook: 0 when this library computed y = w x, non-zero for llama.cpp's own kernels
 extern "C" {

@@ -111,6 +111,9 @@ PATCH_SETS = {
     "ip1": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk6
     # PK7: gate / up written as fp16 for PK4's SWIGLU in prompt steps on PK2's cuBLAS path; off unless IRONMULE_PK7=1
     "pk7": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after ip1
+    # A8: prompt rows of in-place Q4_K matrices on the kernel library's int8 kernel (q8_1 activations from PK3's fp16
+    # copy) instead of dequantise + cuBLAS; off unless IRONMULE_A8=1
+    "a8": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk7
 }
 
 
@@ -248,7 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         names = ["fa1", "row1", "am1", "tk1", "tl1", "ps1", "tl2", "ps1a"]
         if cuda:
             names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5", "em1", "gr4", "qk1", "pd1",
-                      "tl2c", "pk6", "ip1", "pk7"]
+                      "tl2c", "pk6", "ip1", "pk7", "a8"]
         try:
             applied = [] if args.no_patches else patch(tree, names)
             lib = build(tree, cuda, args.jobs, rocm)

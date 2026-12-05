@@ -749,6 +749,23 @@ def test_the_gate_is_keyed_by_its_chunk_count(tmp_path, monkeypatch):
     assert ge.gate_key(str(gguf), str(gguf)) != wide
 
 
+def test_a_gate_without_a_numeric_flag_does_not_authorise_it(tmp_path, monkeypatch):
+    from ironmule import ggml_engine as ge
+
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"GGUF weights")
+    for flag in ("IRONMULE_W4_INPLACE", "IRONMULE_PK7", "IRONMULE_A8"):
+        monkeypatch.delenv(flag, raising=False)
+    plain = ge.gate_key(str(gguf), str(gguf))
+    monkeypatch.setenv("IRONMULE_A8", "")
+    assert ge.gate_key(str(gguf), str(gguf)) == plain  # unset or empty: the key as before
+    keys = {plain}
+    for flag in ("IRONMULE_W4_INPLACE", "IRONMULE_PK7", "IRONMULE_A8"):
+        monkeypatch.setenv(flag, "1")
+        keys.add(ge.gate_key(str(gguf), str(gguf)))
+    assert len(keys) == 4
+
+
 def test_kg1_the_gate_is_keyed_by_the_kernel_library_it_ran_with(tmp_path, monkeypatch):
     from ironmule import ggml_engine as ge
 

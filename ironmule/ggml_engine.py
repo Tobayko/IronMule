@@ -3037,6 +3037,11 @@ def gate_key(snapshot: str, gguf: str) -> str:
                                      _kernel_digest()]
     shape_key.append(ggml_profiles.cache_key())
     shape_key.append(["gate-chunks", GGML_CHUNKS])
+    # flags that change the candidate's numerics without changing the kernel library's bytes (IP1, PK7, A8): a gate
+    # passed without them does not authorise them; unset, the key is as before
+    numeric = {k: os.environ[k] for k in ("IRONMULE_W4_INPLACE", "IRONMULE_PK7", "IRONMULE_A8") if os.environ.get(k)}
+    if numeric:
+        shape_key.append(["numeric-env", numeric])
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "1":
         shape_key.append("grouped-split-kv-prefill-v1")
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "long-444":
