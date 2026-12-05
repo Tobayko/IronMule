@@ -141,27 +141,52 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
 **Stages, in this order.** All cost figures are estimates, not results.
 
 1. **HX1 — Today's NVIDIA GPUs (sm_75, sm_80, sm_89, sm_90) to at least 1.1x vLLM.**
-   - **Kernels and options to build:**
-     - fp16 activations through the whole prefill: norms, RoPE and q/k norm fused, add+RMSNorm in one kernel. Estimate
-       about -0.3 s for a 32-client wave on the L40S.
-     - Merged q/k/v and gate/up GEMMs.
-     - Multi-row CUDA graphs for decode. The L40S 32-row step runs 42.4 ms wall against 39.9 ms of kernels.
-     - A chunked-prefill budget that the agent chooses.
-     - The Qwen3-0.6B draft model at 1 and 8 clients, where its acceptance pays. At 32 clients the estimate is
-       0-0.1 s for each wave.
-   - **How the agent uses them:** each becomes an option the agent qualifies and picks for each machine, alongside
-     the built IP1, PS1, PK6 and PK7.
-   - **Measurements:**
-     - The L40S figure for IP1 with PK7 is still owed.
-     - On RunPod nothing runs until the owner allows it again.
-     - The Kaggle T4 checks correctness only.
+   - **Where the L40S time goes, as a vLLM engineer would read it (2026-12-05).** The figures come from the archived
+     waves and profiles ([LAB, 2026-11-29/30](LAB.md#2026-11-2930--l40s-in-place-w4r-ip1-with-ps1s-packed-prefill-155---217-toks-at-32-clients)).
+     The estimates are labelled as such.
+     - **32 clients.** vLLM's wave takes 3.84 s: about 2.89 s of chunked prefill for 7,632 prompt tokens, then 31
+       decode steps of 30.8 ms. IronMule's wave with IP1 and PS1 takes 4.70 s: 3.38 s prefill, 31 steps of 37.4 ms
+       and 0.16 s outside the engine.
+       - Already built, still unmeasured on the L40S: coalesced tile-order dequantisation (-0.18 s), PK7 (-0.10 to
+         -0.15 s) and Q6_K in place on W4R (-2.6 ms a step). Multi-row CUDA graphs already exist (gr2,
+         `IRONMULE_CUDA_GRAPHS_ROWS=32`) but were off in the P arms (-2.5 ms a step).
+       - Estimate with all of these: about 4.24 s, 0.91x.
+       - The prefill GEMM itself is not the gap: cuBLAS fp16 takes 2.31 s, against about 2.65 s for vLLM's Marlin.
+         The fp16 floor on this card is about 2.2 s.
+       - Decode carries the file's handicap: 4.85 bits a weight against AWQ's 4.25, so a step stays about 2-3 ms
+         slower even at the bandwidth vLLM reaches.
+       - So parity and +10 % at 32 clients need a prompt GEMM below the fp16 floor. That is **A8** (`lab/a8/`):
+         Q4_K in IP1's tile order times q8_1 activations on the int8 tensor cores, which run at twice the fp16 rate.
+         It uses llama.cpp's MMQ numerics, the quality gate's own reference path. At 1.4-1.7x cuBLAS it would take
+         0.6-0.9 s off a wave, for an estimated 1.07-1.13x vLLM.
+     - **First content at 32 clients.** The P arms took 3.35 s because every request waits for one packed prefill.
+       vLLM takes 1.68 s and stock IronMule 0.56 s. The lever is vLLM's chunked prefill: a 2,048-row budget a call,
+       with the running decode rows in the same call (S1, H1 and L1 in LAB tried it on stock kernels). With A8, a
+       2,048-row call is estimated at about 0.45 s.
+     - **8 clients.** IronMule reaches 0.78x vLLM (1.97 s against 1.56 s a wave).
+       - The wave is about 0.85 s of prefill (about 1,900 rows) plus 31 W4R steps at 8 rows. Before Q6_K in place
+         and graphs those steps measured 31.8 ms each.
+       - Levers: A8 on the prefill (estimate -0.25 s); graphs and Q6_K in place (about -0.12 s); the Qwen3-0.6B
+         drafter, whose 8 x 4 verify rows cost about one 32-row step.
+     - **1 client.** The P arms reach 34-35 tok/s against vLLM's 37.4; the kernels match stock on the same requests.
+       The lever is the drafter: its context-first policy O already reached 1.50x and 1.53x vLLM on the archived
+       requests.
+   - **Order of work:**
+     1. A8 correct and faster than cuBLAS on the T4, then in the engine for in-place Q4_K prompt rows (Q6_K stays on
+        cuBLAS), then the gate.
+     2. Graphs at 32 rows switched on with IP1.
+     3. A chunked-prefill budget with decode rows on the IP1 stack.
+     4. The drafter at 1 and 8 clients.
+     5. One L40S measurement of the whole stack against the archived vLLM waves, after the owner's approval.
+   - **How the agent uses them:** each is an option the agent qualifies and picks for each machine and load,
+     alongside IP1, PS1, PK6 and PK7.
    - **Done when:** on each GPU and at 1, 8 and 32 clients, throughput is at least 1.1x the archived vLLM figure and
-     time to first token is no worse.
-   - **Otherwise:** record the gap that remains, kernel by kernel.
-   - **Honest expectation:** about 1.0-1.05x on the L40S at 32 clients with the known levers, because with the model
-     unchanged the larger file is a decode handicap.
-   - **Cost:** several weeks of maintainer work and about 20-40 GPU hours on the L40S, A100 and H100. Every run needs
-     the owner's approval.
+     time to first token is no worse. Otherwise, record the gap that remains, kernel by kernel.
+   - **Cost:** several weeks of maintainer work and about 20-40 GPU hours on the L40S, A100 and H100. Every RunPod run
+     needs the owner's approval. The Kaggle T4 checks correctness.
+   - **A100 note:** an A100 has 64 fp32 lanes per SM against Ada's 128, and A8's per-sub-block scaling runs on them.
+     There A8 is expected to be bound by fp32 work and not to beat cuBLAS fp16. A8 is an Ada lever; on the A100 the
+     tuner keeps whichever path it measures faster.
 2. **HX2 — Every known machine, chosen on its own.**
    - **(a) Tuning memory** (NEXT, item 4):
      - It records the winners and the losers for each GPU, kernel shape, runtime, model and workload.
@@ -169,9 +194,10 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
    - **(b) QG1**, the correctness check, so the gate tests facts and not only perplexity.
    - **(c) A measured definition of "the most".** For each step the agent records the share of the machine's memory
      bandwidth and compute it reached. The distance to the limit is then a number, not a claim.
-   - **(d) Backends without a path today:**
-     - AMD through ROCm/HIP;
-     - Intel GPUs through SYCL;
+   - **(d) Backends that IronMule's own kernels do not cover yet:**
+     - AMD: llama.cpp's HIP build exists (`tools/build_ggml.py --rocm`, experimental), but W4R, IP1 and A8 are CUDA
+       only;
+     - Intel GPUs through SYCL: no build path;
      - Blackwell's FP4 on sm_100 and sm_120.
      - For each one, report backend detection, correct computation and measured serving speed separately.
    - **Cost:** months. Each device class needs its own kernels and its own hardware time.
