@@ -261,8 +261,10 @@ def _ggml_agent_plan(width: dict[str, Any], root: Any, flash_only: bool = False)
 def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
     # Qualification sets these inputs for its subprocesses. Keep the results on
     # their worker; a later server in this process must see the caller's settings.
-    tuned_env = ("IRONMULE_W4_TABLE", "IRONMULE_GGML_PACK", "IRONMULE_GGML_UBATCH", "IRONMULE_CUDA_GRAPHS_ROWS",
-                 "IRONMULE_CUBLAS_MIN_ROWS")
+    from ironmule.harnessing import knob_names
+
+    tuned_env = tuple(dict.fromkeys(("IRONMULE_W4_TABLE", "IRONMULE_GGML_PACK", "IRONMULE_GGML_UBATCH",
+                                     "IRONMULE_CUDA_GRAPHS_ROWS", "IRONMULE_CUBLAS_MIN_ROWS", *knob_names())))
     previous = {key: os.environ.get(key) for key in ("IRONMULE_KG_LIB", "IRONMULE_GGML_SEQS", *tuned_env)}
     try:
         result = _measure_ggml_options(args, spec, store, pinned=pinned)
@@ -276,6 +278,26 @@ def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def _agent_harness(args, store) -> dict[str, str] | None:
+    """H2 (2026-12-05): the execution harness this machine and model adopted for themselves
+    (`python -m ironmule.harnessing`, after Harness²) under the workload class IRONMULE_HARNESS_WORKLOAD (default
+    `serve`). The caller's own settings win; the quality gate below runs with what is applied."""
+    from ironmule.harnessing import Library, domain_and_binding, library_path
+
+    library = Library(library_path(Path(store.root)))
+    if not library.path.is_file():
+        return None
+    workload = os.environ.get("IRONMULE_HARNESS_WORKLOAD", "serve")
+    domain, binding = domain_and_binding(str(Path(args.gguf).resolve()), workload)
+    adopted = library.adopted(binding, workload)
+    if not adopted:
+        return None
+    applied = {key: value for key, value in adopted.items() if key not in os.environ}
+    os.environ.update(applied)
+    print(json.dumps({"harnessing": {"domain": domain, "adopted": adopted, "applied": applied}}), flush=True)
+    return applied
 
 
 def _qualify_ggml_kernels(snapshot, gguf, cache):
@@ -338,6 +360,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     cuda = bool(layers and cuda_kernel_device())
     if pinned and not cuda:
         raise InvalidRequest("--gpus needs one visible GGML CUDA device per worker; select ROCm GPUs with ROCR_VISIBLE_DEVICES")
+    harness = _agent_harness(args, store) if args.agent == "on" else None  # before the kernels: A8 is tuned with them
     if os.environ.get("IRONMULE_KG_LIB") and layers and not cuda:
         raise InvalidRequest("a generated CUDA kernel library needs exactly one GGML CUDA device")
     generation = None
@@ -456,6 +479,8 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         checked = {**checked, "admission_state_root": str(store.root)}
     # PI1: the worker loads the GGUF, measures this machine's step costs for the Pilot and, with a draft
     # model, its draft calls before it is ready; on a 4-vCPU Xeon that took about 105 s of the default 120
+    if harness:
+        checked = {**checked, "harness": harness}
     return {"ggml_kernel_library": os.environ.get("IRONMULE_KG_LIB", ""),
             "ggml_sequences": int(os.environ.get("IRONMULE_GGML_SEQS") or 0) or None,
             "engine_configuration": "ggml", "ggml_gguf": str(Path(args.gguf).resolve()),

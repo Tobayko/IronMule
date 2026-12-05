@@ -441,6 +441,59 @@ A CPU learner can train an additional thread-choice head from grouped, matched m
 
 A GGUF service can publish a coarse ticket after completed requests. On a separate evaluator, the measured world model ranks editable source locations, includes relevant prior failures and commissions a source-bound Codex order. Fresh paired hardware results determine whether a change enters its qualification PR. The CUDA path binds the model, GPU, native binaries, complete dispatch and measured source. Its coordinator checkpoints build, screen and serving results to the control host. Released variants can be withdrawn and the selected profile survives a restart. [Demand worker and CLI](../training/README.md) · [Native campaign and rollback](../lab/pk1/native-trial.md) · [Hardware coverage](../training/optimization-hardware.md)
 
+## Its own execution harness, after Harness² (H2, 2026-12-05)
+
+The owner asked to build [Harness²](https://github.com/google-research/harness2) (Google Research, Apache-2.0;
+"Recursive Agent Harnessing for an Open World") into the agent. Harness² improves the system around a model whose
+weights stay fixed, in two loops:
+- a task-level Propose-Probe-Compose step: propose edits, probe each one on the same task, and compose a refined
+  harness from the contrasts;
+- a persistent library of adopted harnesses and lessons per domain, which steers the next task's proposals.
+
+`ironmule/harnessing.py` applies that method to IronMule's own harness. That harness is the GGUF engine's
+process-level execution configuration (A8, PK7, the prompt budget, CUDA graphs, speculation, a draft model).
+Harness²'s cloud models, model-backed editors and benchmark executors are not used. IronMule stays local, and
+every probe is a real measurement on the machine.
+
+1. *Propose.* 2k single-knob edits of the current harness:
+   - k invariant edits (INV), which helped under more than one workload class anywhere in the library;
+   - k domain edits (DOM), which helped under this workload class, on the same device class first;
+   - edits not yet tried here (explore) fill the free slots.
+   An edit that failed here (a dead probe or a failed quality gate for this machine and model) is not proposed
+   again, nor is one that hurt twice in this domain.
+2. *Probe.* The base harness runs twice; its spread is the noise floor. Each candidate then runs once through a
+   probe command, which reports tokens per second, the first-token time and a digest of the generated tokens.
+3. *Compose.* The edits that helped (the best value per knob) are combined into up to k compositions of
+   decreasing size, each probed. Sequential mode instead runs k rounds of one INV and one DOM edit; each round
+   builds on the previous round's best.
+4. *Select.* The fastest harness is adopted only when all of these hold:
+   - it beat the base by more than 3 % and more than the base's spread;
+   - its mean first token came at most 2 % later;
+   - a confirmation pair (base, winner) repeats both;
+   - a harness whose tokens differ from the base's, or that changes a numeric knob, passed the quality gate.
+   Without a gate it is never adopted. Otherwise the base stays.
+5. *Reflect.* Into `harnessing/library.json` in the state directory go:
+   - every probed edit, with its verdict (helped, no effect, hurt, late, ungated, failed) and numbers;
+   - the adopted harness;
+   - a lesson (cue, lesson, evidence, confidence).
+   Each record is bound to the device class, workload class, machine and model. Another machine reads the
+   lessons only to order its proposals; it qualifies everything on itself.
+
+`ironmule serve --agent on --gguf MODEL.gguf` applies the harness adopted for this machine and model under the
+workload class `IRONMULE_HARNESS_WORKLOAD` (default `serve`). It does so before the kernels are built (A8 is tuned
+with them) and before the quality gate runs. Variables the caller set win, and the worker gets the applied values.
+The loop runs offline, between serving sessions, with a probe command. It starts from the harness adopted for this
+machine, model and workload class unless `--base` names another, so each adoption improves on what serves. A run that
+adopts nothing leaves that harness serving:
+
+```bash
+python -m ironmule.harnessing --gguf MODEL.gguf --workload serve --k 2 \
+  --probe-cmd 'python lab/pk1/engine_bench.py --gguf MODEL.gguf --widths 32 --repeats 1' \
+  --gate-cmd 'python -c "...ironmule.ggml_engine.gate(...)..."'
+```
+
+Not measured on hardware yet.
+
 ## What it knows about the hardware (AG3)
 
 The world model learns what this machine's work costs. The agent also knows the machine's architecture
@@ -483,6 +536,7 @@ learning. Learning lives in `agent/` in the state directory, one file per bindin
 | `native/ggml_patches/`, `tools/build_ggml.py` | FA1 and ROW1 kernels for llama.cpp, and the build that applies them |
 | `ironmule_product/length_model.py` | AG2's online answer-length model |
 | `ironmule/plan_choice.py` | AG4: the agent's own choice of numeric plan and stacked engine, once per machine and model |
+| `ironmule/harnessing.py` | H2: Harness²'s Propose-Probe-Compose loop and experience library on the GGUF engine's execution harness |
 | `ironmule_product/path_router.py` | AG4: routes each request between two paths on one card, learning their costs online; AG6: `PolicyRouter` dreams which serving mode to use |
 | `ironmule/dense_gemma.py` | KB2: up to eight 4-bit Gemma 3 requests stacked into one decode step |
 | `ironmule_product/hardware_profile.py` | AG3: the device, its bandwidth, the decode floor and how much of it is used |

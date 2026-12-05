@@ -195,6 +195,12 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
        Q4_K matrix, prompt-row range and output type before serving (`tune_a8`). Every measurement goes to the
        receipt, chosen or not, and the choice goes to the table. The library measures live only a shape the table
        lacks, so no request pays for the measurement.
+     - Second piece (2026-12-05, owner request): H2, Harness²'s method on the GGUF engine's execution harness
+       ([AGENT.md](AGENT.md#its-own-execution-harness-after-harness-h2-2026-12-05)). It proposes knob edits from
+       the library, probes them on the machine, composes the ones that helped, and adopts a harness only after a
+       confirmation pair and the quality gate. Every probed edit goes to the library with its verdict, bound to the
+       device class, workload class, machine and model; `serve --agent on` applies what was adopted. Not yet
+       measured on hardware.
    - **(b) QG1**, the correctness check, so the gate tests facts and not only perplexity.
    - **(c) A measured definition of "the most".** For each step the agent records the share of the machine's memory
      bandwidth and compute it reached. The distance to the limit is then a number, not a claim.
