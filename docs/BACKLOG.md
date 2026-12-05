@@ -122,6 +122,70 @@ correct it.
 
 ## Open: the GGUF engine and the Pilot
 
+### HX — The best a machine allows, on every machine, chosen by IronMule itself (owner request, 2026-12-05)
+
+**The question.** The owner asked how much is still missing before IronMule gets the most out of every machine,
+future ones included, on its own, and asked for the answer as a plan here. **The reading.** No one can guarantee a
+maximum on hardware that does not exist yet. What can be reached: on every machine the agent picks the fastest path
+that passed the quality gate there, and the paths it can pick from come close to the hardware's measured limit. The
+model stays as it is, and the quality rules above apply unchanged.
+
+**Why the kernels decide, measured.** The controller's own decisions moved no throughput where the engine
+offered nothing better: AG1 found no gain from order or width on the group engines. Its gains came when the engine
+had a faster mode to switch to, for example AG6-H's 1.51x from stacking. On the L40S at 32 clients IronMule
+reaches 218-222 tok/s against vLLM's 266.5 (0.83x). The kernel-by-kernel comparison puts that gap in the kernels,
+not in decisions: activations in f32 outside the GEMMs, separate q/k/v and gate/up matmuls, unfused norms, no
+multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measurements and sources:
+[LAB, what vLLM does differently](LAB.md#2026-11-30--l40s-what-vllm-does-differently-measured-ironmules-prefill-and-decode-kernel-by-kernel).
+
+**Stages, in this order.** All cost figures are estimates, not results.
+
+1. **HX1 — Today's NVIDIA GPUs (sm_75, sm_80, sm_89, sm_90) to at least 1.1x vLLM.**
+   - **Kernels and options to build:**
+     - fp16 activations through the whole prefill: norms, RoPE and q/k norm fused, add+RMSNorm in one kernel. Estimate
+       about -0.3 s for a 32-client wave on the L40S.
+     - Merged q/k/v and gate/up GEMMs.
+     - Multi-row CUDA graphs for decode. The L40S 32-row step runs 42.4 ms wall against 39.9 ms of kernels.
+     - A chunked-prefill budget that the agent chooses.
+     - The Qwen3-0.6B draft model at 1 and 8 clients, where its acceptance pays. At 32 clients the estimate is
+       0-0.1 s for each wave.
+   - **How the agent uses them:** each becomes an option the agent qualifies and picks for each machine, alongside
+     the built IP1, PS1, PK6 and PK7.
+   - **Measurements:**
+     - The L40S figure for IP1 with PK7 is still owed.
+     - On RunPod nothing runs until the owner allows it again.
+     - The Kaggle T4 checks correctness only.
+   - **Done when:** on each GPU and at 1, 8 and 32 clients, throughput is at least 1.1x the archived vLLM figure and
+     time to first token is no worse.
+   - **Otherwise:** record the gap that remains, kernel by kernel.
+   - **Honest expectation:** about 1.0-1.05x on the L40S at 32 clients with the known levers, because with the model
+     unchanged the larger file is a decode handicap.
+   - **Cost:** several weeks of maintainer work and about 20-40 GPU hours on the L40S, A100 and H100. Every run needs
+     the owner's approval.
+2. **HX2 — Every known machine, chosen on its own.**
+   - **(a) Tuning memory** (NEXT, item 4):
+     - It records the winners and the losers for each GPU, kernel shape, runtime, model and workload.
+     - A new machine starts from that record but still qualifies on itself.
+   - **(b) QG1**, the correctness check, so the gate tests facts and not only perplexity.
+   - **(c) A measured definition of "the most".** For each step the agent records the share of the machine's memory
+     bandwidth and compute it reached. The distance to the limit is then a number, not a claim.
+   - **(d) Backends without a path today:**
+     - AMD through ROCm/HIP;
+     - Intel GPUs through SYCL;
+     - Blackwell's FP4 on sm_100 and sm_120.
+     - For each one, report backend detection, correct computation and measured serving speed separately.
+   - **Cost:** months. Each device class needs its own kernels and its own hardware time.
+3. **HX3 — Future hardware without a maintainer.**
+   - **The loop:** the agent proposes variants of known kernel templates (tile shapes, layouts, precision) through
+     `kernel_gen`'s controlled worker. It compiles each variant, checks correctness and the gate, and keeps only a
+     variant that beats the current one on that machine, with rollback.
+   - **Realistic scope:** fitting known patterns to new hardware.
+   - **Open research:** writing peak kernels for new instructions with no maintainer. This stage is a direction,
+     not a promise: as close to the measured hardware limit as can be shown.
+
+**Priority.** HX1 first, because it decides the owner's +10 % goal. Then HX2 (a) and (b), then the rest of HX2,
+then HX3.
+
 ### L40S shared-KV attention in mixed document steps
 
 On the Qwen3-32B Q4_K_M L40S path a 449-row mixed step spends 9 ms in GPU attention at
