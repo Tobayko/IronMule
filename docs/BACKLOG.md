@@ -148,9 +148,9 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
        decode steps of 30.8 ms. IronMule's wave with IP1 and PS1 takes 4.70 s: 3.38 s prefill, 31 steps of 37.4 ms
        and 0.16 s outside the engine.
        - Already built, still unmeasured on the L40S: coalesced tile-order dequantisation (-0.18 s), PK7 (-0.10 to
-         -0.15 s) and Q6_K in place on W4R (-2.6 ms a step). Multi-row CUDA graphs already exist (gr2,
-         `IRONMULE_CUDA_GRAPHS_ROWS=32`) but were off in the P arms (-2.5 ms a step).
-       - Estimate with all of these: about 4.24 s, 0.91x.
+         -0.15 s) and Q6_K in place on W4R (-2.6 ms a step). Multi-row CUDA graphs were already on in the P arms
+         (`pod_stack.sh` sets `IRONMULE_CUDA_GRAPHS_ROWS=32`); the 37.4 ms step includes them (corrected 2026-12-05).
+       - Estimate with all of these: about 4.32 s, 0.89x.
        - The prefill GEMM itself is not the gap: cuBLAS fp16 takes 2.31 s, against about 2.65 s for vLLM's Marlin.
          The fp16 floor on this card is about 2.2 s.
        - Decode carries the file's handicap: 4.85 bits a weight against AWQ's 4.25, so a step stays about 2-3 ms
@@ -166,18 +166,18 @@ multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measuremen
      - **8 clients.** IronMule reaches 0.78x vLLM (1.97 s against 1.56 s a wave).
        - The wave is about 0.85 s of prefill (about 1,900 rows) plus 31 W4R steps at 8 rows. Before Q6_K in place
          and graphs those steps measured 31.8 ms each.
-       - Levers: A8 on the prefill (estimate -0.25 s); graphs and Q6_K in place (about -0.12 s); the Qwen3-0.6B
-         drafter, whose 8 x 4 verify rows cost about one 32-row step.
+       - Levers: A8 on the prefill (estimate -0.25 s); Q6_K in place (about -0.08 s); the Qwen3-0.6B drafter, whose
+         8 x 4 verify rows cost about one 32-row step.
      - **1 client.** The P arms reach 34-35 tok/s against vLLM's 37.4; the kernels match stock on the same requests.
        The lever is the drafter: its context-first policy O already reached 1.50x and 1.53x vLLM on the archived
        requests.
    - **Order of work:**
      1. A8 correct and faster than cuBLAS on the T4, then in the engine for in-place Q4_K prompt rows (Q6_K stays on
         cuBLAS), then the gate.
-     2. Graphs at 32 rows switched on with IP1.
-     3. A chunked-prefill budget with decode rows on the IP1 stack.
-     4. The drafter at 1 and 8 clients.
-     5. One L40S measurement of the whole stack against the archived vLLM waves, after the owner's approval.
+     2. A chunked-prefill budget with decode rows on the IP1 stack (`IRONMULE_GGML_PROMPT_BUDGET`, whole prompts a
+        step, running requests decode in the same call).
+     3. The drafter at 1 and 8 clients.
+     4. One L40S measurement of the whole stack against the archived vLLM waves, after the owner's approval.
    - **How the agent uses them:** each is an option the agent qualifies and picks for each machine and load,
      alongside IP1, PS1, PK6 and PK7.
    - **Done when:** on each GPU and at 1, 8 and 32 clients, throughput is at least 1.1x the archived vLLM figure and
