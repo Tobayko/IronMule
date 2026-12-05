@@ -370,6 +370,11 @@ requalification and a failed comparison withdraws the offset. After a restart, s
 Inspect `thread_learning` under the Pilot status for model updates, installed offsets and the last timing ratios.
 These results concern decode time. End-to-end throughput and first-token latency need a separate serving comparison.
 
+An optional scratch-trained Pilot thread head can propose an action for the idle comparison and choose a
+locally qualified action on real decode steps. The checkpoint is bound to the CPU, model, Pilot and engine
+geometry. The live status reports how often its choice was qualified and how often the reference served.
+[Collecting paired profiles, fitting and exercising the candidate](../training/README.md#fitting-the-pilot-thread-head-from-paired-cpu-decode)
+
 *Scope (owner goal 2026-11-16, BACKLOG PI3).* The Pilot runs on the CPU; the model it steers is to run perfectly on
 the GPU. Since PI3 (2026-11-16) an engine on a GPU takes the GPU weights: trained from scratch in dream world v7, built
 from a T4's measured costs (LAB.md, PI3 probe), they keep the running cap at its maximum and a prompt budget of 128
@@ -430,6 +435,65 @@ process, attached and detached in turn, 10.04 / 65.6 against 10.05 / 65.0 tokens
 240 s, 1,024 random machines) they make 12.5 % more tokens than the defaults with 45 % less waiting, and 1.8 % less
 waiting than the hand rule (reward -1408 against -1454; defaults -2547; the weights before -1434).
 
+### From Pilot experience to a measured code change on Linux
+
+A CPU learner can train an additional thread-choice head from grouped, matched measurements, publish its checkpoint atomically and let the running Pilot load it while idle. The incumbent remains selectable at every step. On four pinned EPYC 7742 cores a newly trained head used four locally qualified alternatives in 16 correct SmolLM2 requests. The all-four-thread rule tied it on the held-out decode cases. [Training and replay](../training/README.md) · [EPYC measurements](../lab/autonomous/results/runpod-epyc-pilot/)
+
+A GGUF service can publish a coarse ticket after completed requests. On a separate evaluator, the measured world model ranks editable source locations, includes relevant prior failures and commissions a source-bound Codex order. Fresh paired hardware results determine whether a change enters its qualification PR. The CUDA path binds the model, GPU, native binaries, complete dispatch and measured source. Its coordinator checkpoints build, screen and serving results to the control host. Released variants can be withdrawn and the selected profile survives a restart. [Demand worker and CLI](../training/README.md) · [Native campaign and rollback](../lab/pk1/native-trial.md) · [Hardware coverage](../training/optimization-hardware.md)
+
+## Its own execution harness, after Harness² (H2, 2026-12-05)
+
+The owner asked to build [Harness²](https://github.com/google-research/harness2) (Google Research, Apache-2.0;
+"Recursive Agent Harnessing for an Open World") into the agent. Harness² improves the system around a model whose
+weights stay fixed, in two loops:
+- a task-level Propose-Probe-Compose step: propose edits, probe each one on the same task, and compose a refined
+  harness from the contrasts;
+- a persistent library of adopted harnesses and lessons per domain, which steers the next task's proposals.
+
+`ironmule/harnessing.py` applies that method to IronMule's own harness. That harness is the GGUF engine's
+process-level execution configuration (A8, PK7, the prompt budget, CUDA graphs, speculation, a draft model).
+Harness²'s cloud models, model-backed editors and benchmark executors are not used. IronMule stays local, and
+every probe is a real measurement on the machine.
+
+1. *Propose.* 2k single-knob edits of the current harness:
+   - k invariant edits (INV), which helped under more than one workload class anywhere in the library;
+   - k domain edits (DOM), which helped under this workload class, on the same device class first;
+   - edits not yet tried here (explore) fill the free slots.
+   An edit that failed here (a dead probe or a failed quality gate for this machine and model) is not proposed
+   again, nor is one that hurt twice in this domain.
+2. *Probe.* The base harness runs twice; its spread is the noise floor. Each candidate then runs once through a
+   probe command, which reports tokens per second, the first-token time and a digest of the generated tokens.
+3. *Compose.* The edits that helped (the best value per knob) are combined into up to k compositions of
+   decreasing size, each probed. Sequential mode instead runs k rounds of one INV and one DOM edit; each round
+   builds on the previous round's best.
+4. *Select.* The fastest harness is adopted only when all of these hold:
+   - it beat the base by more than 3 % and more than the base's spread;
+   - its mean first token came at most 2 % later;
+   - a confirmation pair (base, winner) repeats both;
+   - a harness whose tokens differ from the base's, or that changes a numeric knob, passed the quality gate.
+   Without a gate it is never adopted. Otherwise the base stays.
+5. *Reflect.* Into `harnessing/library.json` in the state directory go:
+   - every probed edit, with its verdict (helped, no effect, hurt, late, ungated, failed) and numbers;
+   - the adopted harness;
+   - a lesson (cue, lesson, evidence, confidence).
+   Each record is bound to the device class, workload class, machine and model. Another machine reads the
+   lessons only to order its proposals; it qualifies everything on itself.
+
+`ironmule serve --agent on --gguf MODEL.gguf` applies the harness adopted for this machine and model under the
+workload class `IRONMULE_HARNESS_WORKLOAD` (default `serve`). It does so before the kernels are built (A8 is tuned
+with them) and before the quality gate runs. Variables the caller set win, and the worker gets the applied values.
+The loop runs offline, between serving sessions, with a probe command. It starts from the harness adopted for this
+machine, model and workload class unless `--base` names another, so each adoption improves on what serves. A run that
+adopts nothing leaves that harness serving:
+
+```bash
+python -m ironmule.harnessing --gguf MODEL.gguf --workload serve --k 2 \
+  --probe-cmd 'python lab/pk1/engine_bench.py --gguf MODEL.gguf --widths 32 --repeats 1' \
+  --gate-cmd 'python -c "...ironmule.ggml_engine.gate(...)..."'
+```
+
+Not measured on hardware yet.
+
 ## What it knows about the hardware (AG3)
 
 The world model learns what this machine's work costs. The agent also knows the machine's architecture
@@ -472,6 +536,7 @@ learning. Learning lives in `agent/` in the state directory, one file per bindin
 | `native/ggml_patches/`, `tools/build_ggml.py` | FA1 and ROW1 kernels for llama.cpp, and the build that applies them |
 | `ironmule_product/length_model.py` | AG2's online answer-length model |
 | `ironmule/plan_choice.py` | AG4: the agent's own choice of numeric plan and stacked engine, once per machine and model |
+| `ironmule/harnessing.py` | H2: Harness²'s Propose-Probe-Compose loop and experience library on the GGUF engine's execution harness |
 | `ironmule_product/path_router.py` | AG4: routes each request between two paths on one card, learning their costs online; AG6: `PolicyRouter` dreams which serving mode to use |
 | `ironmule/dense_gemma.py` | KB2: up to eight 4-bit Gemma 3 requests stacked into one decode step |
 | `ironmule_product/hardware_profile.py` | AG3: the device, its bandwidth, the decode floor and how much of it is used |

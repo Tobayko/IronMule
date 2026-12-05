@@ -1,0 +1,152 @@
+1320a1321,1333
+> // PK7 (IronMule, 2026-11-30): in a prompt step on PK2's cuBLAS path, a gate or up matmul whose only reader is the SWIGLU
+> // that PK4 computes writes its output as fp16 into one of two slots instead of f32, and that SWIGLU reads the fp16
+> // values: on an L40S (864 GB/s) the f32 write and read of gate and up cost about 1.8 ms a layer of a 7,600-row prefill.
+> // Off unless IRONMULE_PK7=1. A SWIGLU whose operand was routed here but is missing from the slots aborts.
+> struct ironmule_pk7_slot { const void * node = nullptr; unsigned long long epoch = ~0ull; half * buf = nullptr; size_t cap = 0; };
+> static ironmule_pk7_slot ironmule_pk7_slots[2];
+> static int ironmule_pk7_next = 0;
+> static const ggml_cgraph * ironmule_cur_graph = nullptr;  // PK7: the graph and node being computed
+> static int ironmule_cur_node = -1;
+> static bool ironmule_pk7_wants(const ggml_tensor * dst, int64_t nrows);
+> static half * ironmule_pk7_take(const ggml_tensor * dst, size_t ne, cudaStream_t stream);
+> static const half * ironmule_pk7_find(const ggml_tensor * t);
+> 
+1443a1457,1459
+>             half * dst16 = (row_low == 0 && row_diff == dst->ne[0] && src1_ncols == dst->ne[1] && ldc == row_diff &&
+>                             dst_dd_i == (float *) dst->data && ironmule_pk7_wants(dst, src1_ncols))
+>                 ? ironmule_pk7_take(dst, (size_t) row_diff*src1_ncols, stream) : nullptr;  // PK7
+1449c1465
+<                         &beta,   dst_dd_i, CUDA_R_32F, ldc,
+---
+>                         &beta,   dst16 ? (void *) dst16 : (void *) dst_dd_i, dst16 ? CUDA_R_16F : CUDA_R_32F, ldc,
+3367,3368c3383,3472
+< static bool ironmule_pk4_swiglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst, const ggml_cgraph * cgraph = nullptr,
+<         int i = -1) {
+---
+> static bool ironmule_pk7_on() {
+>     static const bool on = getenv("IRONMULE_PK7") != nullptr && atoi(getenv("IRONMULE_PK7")) != 0 &&
+>                            getenv("GGML_CUDA_DISABLE_FUSION") == nullptr && !ironmule_qk1_on();
+>     return on;
+> }
+> 
+> // PK7: the single reader of `dst` in the graph being computed is a split SWIGLU that reads it directly
+> static bool ironmule_pk7_wants(const ggml_tensor * dst, int64_t nrows) {
+>     if (!ironmule_pk7_on() || !ironmule_pk3_on() || ironmule_pk2_min_rows() <= 0 || nrows <= 64 ||
+>         nrows < ironmule_pk2_min_rows() || dst->type != GGML_TYPE_F32 || (dst->flags & GGML_TENSOR_FLAG_OUTPUT) ||
+>         dst->ne[2] != 1 || dst->ne[3] != 1 || ironmule_cur_graph == nullptr || ironmule_cur_node < 0 ||
+>         ironmule_cur_graph->nodes[ironmule_cur_node] != dst) {
+>         return false;
+>     }
+>     const ggml_cgraph * g = ironmule_cur_graph;
+>     int readers = 0;
+>     bool ok = true;
+>     for (int j = ironmule_cur_node + 1; j < g->n_nodes && ok; j++) {
+>         const ggml_tensor * n = g->nodes[j];
+>         for (int k = 0; k < GGML_MAX_SRC; k++) {
+>             const ggml_tensor * src = n->src[k];
+>             if (src == nullptr) {
+>                 continue;
+>             }
+>             const ggml_tensor * base = src->view_src != nullptr ? src->view_src : src;
+>             if (base != dst) {
+>                 continue;
+>             }
+>             if (src != dst || k > 1 || n->op != GGML_OP_GLU || ggml_get_glu_op(n) != GGML_GLU_OP_SWIGLU ||
+>                 n->src[1] == nullptr || n->type != GGML_TYPE_F32) {
+>                 ok = false;
+>                 break;
+>             }
+>             readers++;
+>         }
+>     }
+>     return ok && readers == 1;
+> }
+> 
+> static half * ironmule_pk7_take(const ggml_tensor * dst, size_t ne, cudaStream_t stream) {
+>     cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+>     CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
+>     if (capture != cudaStreamCaptureStatusNone) {
+>         return nullptr;
+>     }
+>     ironmule_pk7_slot & slot = ironmule_pk7_slots[ironmule_pk7_next];
+>     ironmule_pk7_next ^= 1;
+>     if (slot.cap < ne) {
+>         if (slot.buf != nullptr) {
+>             CUDA_CHECK(cudaStreamSynchronize(stream));
+>             CUDA_CHECK(cudaFree(slot.buf));
+>         }
+>         CUDA_CHECK(cudaMalloc((void **) &slot.buf, ne*sizeof(half)));
+>         slot.cap = ne;
+>     }
+>     slot.node = dst;
+>     slot.epoch = ironmule_graph_epoch.load(std::memory_order_relaxed);
+>     return slot.buf;
+> }
+> 
+> static const half * ironmule_pk7_find(const ggml_tensor * t) {
+>     const unsigned long long epoch = ironmule_graph_epoch.load(std::memory_order_relaxed);
+>     for (const ironmule_pk7_slot & slot : ironmule_pk7_slots) {
+>         if (slot.node == (const void *) t && slot.epoch == epoch) {
+>             return slot.buf;
+>         }
+>     }
+>     return nullptr;
+> }
+> 
+> // PK7: SWIGLU of gate and up from fp16 (either operand may be fp16 or f32)
+> template <typename TX, typename TG>
+> static __global__ void ironmule_swiglu_mixed(const TX * x, const TG * g, float * dst, half * dst16, const int64_t k,
+>         const int64_t n, const int64_t o0, const int64_t o1, const int sat16, const int skip32) {
+>     const int64_t i = int64_t(blockDim.x)*blockIdx.x + threadIdx.x;
+>     if (i >= k) {
+>         return;
+>     }
+>     const int64_t j0 = (i / n) * o0 + (i % n);
+>     const int64_t j1 = o0 == o1 ? j0 : (i / n) * o1 + (i % n);
+>     const float xv = (float) x[j0];
+>     const float v = (xv / (1.0f + expf(-xv))) * (float) g[j1];
+>     if (!skip32) {
+>         dst[i] = v;
+>     }
+>     dst16[i] = sat16 ? __float2half_rn(fminf(fmaxf(v, -65000.0f), 65000.0f)) : __float2half(v);
+> }
+> 
+> static bool ironmule_pk4_swiglu_inner(ggml_backend_cuda_context & ctx, ggml_tensor * dst, const ggml_cgraph * cgraph,
+>         int i) {
+3403a3508,3525
+>     const half * x16 = src1 ? ironmule_pk7_find(src0) : nullptr;  // PK7: gate / up written as fp16
+>     const half * g16 = src1 ? ironmule_pk7_find(src1) : nullptr;
+>     if (x16 || g16) {
+>         if (swapped) {
+>             GGML_ABORT("PK7: a swapped split SWIGLU");
+>         }
+>         if (x16 && g16) {
+>             ironmule_swiglu_mixed<<<blocks, CUDA_GLU_BLOCK_SIZE, 0, stream>>>(x16, g16, (float *) dst->data, dst16, k,
+>                                                                               nc, o0, o1, sat16, skip32);
+>         } else if (x16) {
+>             ironmule_swiglu_mixed<<<blocks, CUDA_GLU_BLOCK_SIZE, 0, stream>>>(x16, g, (float *) dst->data, dst16, k,
+>                                                                               nc, o0, o1, sat16, skip32);
+>         } else {
+>             ironmule_swiglu_mixed<<<blocks, CUDA_GLU_BLOCK_SIZE, 0, stream>>>(x, g16, (float *) dst->data, dst16, k,
+>                                                                               nc, o0, o1, sat16, skip32);
+>         }
+>         return true;
+>     }
+3408a3531,3543
+> static bool ironmule_pk4_swiglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst, const ggml_cgraph * cgraph = nullptr,
+>         int i = -1) {
+>     if (ironmule_pk4_swiglu_inner(ctx, dst, cgraph, i)) {
+>         return true;
+>     }
+>     // PK7: an operand written only as fp16 must not reach llama.cpp's own GLU, which reads its unwritten f32 values
+>     if (dst->op == GGML_OP_GLU && dst->src[1] != nullptr &&
+>         (ironmule_pk7_find(dst->src[0]) != nullptr || ironmule_pk7_find(dst->src[1]) != nullptr)) {
+>         GGML_ABORT("PK7: %s was written as fp16 only, but its SWIGLU cannot read it", dst->src[0]->name);
+>     }
+>     return false;
+> }
+> 
+3548a3684,3685
+>                 ironmule_cur_graph = cgraph;  // PK7
+>                 ironmule_cur_node = i;

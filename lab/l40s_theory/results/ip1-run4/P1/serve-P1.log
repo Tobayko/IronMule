@@ -1,0 +1,10 @@
+{"gguf_model": "gguf/Qwen3-32B-Q4_K_M"}
+ggml_cuda_init: GGML_CUDA_FORCE_MMQ:    no
+ggml_cuda_init: GGML_CUDA_FORCE_CUBLAS: no
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: NVIDIA L40S, compute capability 8.9, VMM: yes
+{"ggml_kernels": "/work/state/kernels/w4/bd78fc21458e556ab08a7bad/kernel.so"}
+{"ggml_gate": {"kernel_mode": "generated", "passes": true, "diagnostic": null, "ratio": 0.9992682199808446, "interval": [0.9963617499028936, 1.002206501495015]}}
+{"draft_model_suggestion": {"repo": "Qwen/Qwen3-0.6B-GGUF", "file": "Qwen3-0.6B-Q8_0.gguf", "download": "curl -L -o Qwen3-0.6B-Q8_0.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "use": "--draft-gguf Qwen3-0.6B-Q8_0.gguf"}}
+{"agent": {"serving": "the ggml engine's measured width (SEQ1)", "configurations": []}}
+{"service": "ironmule", "host": "127.0.0.1", "port": 8002, "ready": true}

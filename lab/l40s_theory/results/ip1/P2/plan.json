@@ -1,0 +1,21 @@
+{
+  "arm": "P2",
+  "env": {
+    "IRONMULE_CUBLAS_MIN_ROWS": "0",
+    "IRONMULE_GGML_KEEP": "1",
+    "IRONMULE_GGML_SEQS": "32",
+    "IRONMULE_GGML_UBATCH": "8192",
+    "IRONMULE_KG_LIB": null,
+    "IRONMULE_LAB_SEQ_CTX": "1024",
+    "IRONMULE_PK6": "0",
+    "IRONMULE_PS1": "1",
+    "IRONMULE_W4_INPLACE": "1"
+  },
+  "hardware": {
+    "device_sha256": "cd9934273e8dce685923ad83b6868fbcc52e05bfd791e2e501e712b3cdfdb187",
+    "driver": "595.112.07",
+    "memory_mib": 46068,
+    "name": "NVIDIA L40S"
+  },
+  "seed": 943819
+}

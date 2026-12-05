@@ -1,0 +1,244 @@
+{
+ "prefill_wall_s": 3.196346228942275,
+ "prefill_rows": 7632,
+ "prefill": [
+  {
+   "symbol": "void cutlass::Kernel2<cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_tn_align8>(cutlass_80_tensorop_s16816gemm_f16_256x128_32x3_tn_align8::Params)",
+   "device_s": 2.308865299,
+   "calls": 445
+  },
+  {
+   "symbol": "ip_dequant(unsigned char const*, __half*, int, int)",
+   "device_s": 0.263299166999997,
+   "calls": 382
+  },
+  {
+   "symbol": "ironmule_swiglu_f32(float const*, float const*, float*, __half*, long, long, long, long, int, int)",
+   "device_s": 0.17633223099999956,
+   "calls": 63
+  },
+  {
+   "symbol": "void ironmule_add_rms_norm_mul_f32<1024>(float const*, float const*, float*, float*, float const*, int, int, float, __half*, int, int)",
+   "device_s": 0.09635424700000324,
+   "calls": 128
+  },
+  {
+   "symbol": "void flash_attn_ext_f16<128, 128, 8, 8, 4, 2, false, false>(char const*, char const*, char const*, char const*, char const*, int const*, float*, float2*, float, float, float, float, unsigned int, float, int, int, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)",
+   "device_s": 0.07433374300000123,
+   "calls": 128
+  },
+  {
+   "symbol": "void rope_neox<true, false, float>(float const*, float*, int, int, int, int, int, int const*, float, float, float, rope_corr_dims, float, float const*)",
+   "device_s": 0.05233986099999955,
+   "calls": 128
+  },
+  {
+   "symbol": "void rms_norm_f32<32, true>(float const*, float*, int, long, long, long, float, float const*, long, long, long, int, int, int, int)",
+   "device_s": 0.049194525999998844,
+   "calls": 128
+  },
+  {
+   "symbol": "void convert_unary<float, __half>(void const*, __half*, long, long, long, long, long, long)",
+   "device_s": 0.03555473499999897,
+   "calls": 65
+  },
+  {
+   "symbol": "void dequantize_block_q6_K<__half>(void const*, __half*)",
+   "device_s": 0.015826663000000556,
+   "calls": 63
+  },
+  {
+   "symbol": "void k_set_rows<float, __half>(float const*, long const*, __half*, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",
+   "device_s": 0.01153613100000023,
+   "calls": 128
+  },
+  {
+   "symbol": "Memcpy HtoD (Pinned -> Device)",
+   "device_s": 0.007507967000000003,
+   "calls": 7
+  },
+  {
+   "symbol": "void flash_attn_stream_k_fixup<128, 8, 8>(float*, float2 const*, int, int, int, int)",
+   "device_s": 0.0029251490000013723,
+   "calls": 128
+  },
+  {
+   "symbol": "void mul_mat_q<(ggml_type)14, 32, false>(char const*, int const*, int const*, int const*, float*, float*, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int)",
+   "device_s": 0.0013698670000000857,
+   "calls": 2
+  },
+  {
+   "symbol": "void flash_attn_mask_to_KV_max<8>(__half2 const*, int*, int, int, int)",
+   "device_s": 0.0009671390000014803,
+   "calls": 128
+  },
+  {
+   "symbol": "void rms_norm_f32<1024, true>(float const*, float*, int, long, long, long, float, float const*, long, long, long, int, int, int, int)",
+   "device_s": 0.0004345309999999881,
+   "calls": 1
+  },
+  {
+   "symbol": "void (anonymous namespace)::w4d<8, 2, 4, 1, 1>(unsigned char const*, __half const*, float const*, float*, int, int, int, int)",
+   "device_s": 0.0002399700000002049,
+   "calls": 2
+  },
+  {
+   "symbol": "argmax_f32(float const*, int*, long)",
+   "device_s": 5.203299999982119e-05,
+   "calls": 1
+  },
+  {
+   "symbol": "void cpy_flt<&(void _INTERNAL_8db1dfbb_6_cpy_cu_843ac19f::cpy_1_flt<float, __half>(char const*, char*))>(char const*, char*, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, char**, int)",
+   "device_s": 4.630499999999301e-05,
+   "calls": 2
+  },
+  {
+   "symbol": "void mul_mat_q_stream_k_fixup<(ggml_type)14, 32, false>(int const*, int const*, float*, float const*, int, int, int, int, int, int, int, int)",
+   "device_s": 1.5743000000249595e-05,
+   "calls": 2
+  },
+  {
+   "symbol": "void k_get_rows_float<float, float>(float const*, int const*, float*, long, long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",
+   "device_s": 7.521000000182539e-06,
+   "calls": 2
+  },
+  {
+   "symbol": "void quantize_mmq_q8_1<(mmq_q8_1_ds_layout)0>(float const*, int const*, void*, long, long, long, long, long, int, int)",
+   "device_s": 5.4080000002868474e-06,
+   "calls": 2
+  },
+  {
+   "symbol": "void unary_gated_op_kernel<&_INTERNAL_fe259106_8_unary_cu_eb6d5366::op_silu, float>(float const*, float const*, float*, long, long, long, long)",
+   "device_s": 5.376000000163913e-06,
+   "calls": 1
+  },
+  {
+   "symbol": "(anonymous namespace)::prep_x(float const*, __half*, float*, int, int, int)",
+   "device_s": 2.592000000178814e-06,
+   "calls": 1
+  },
+  {
+   "symbol": "Memcpy DtoH (Device -> Pageable)",
+   "device_s": 1.8240000000223517e-06,
+   "calls": 1
+  }
+ ],
+ "decode8_wall_s": 0.338708727969788,
+ "decode8": [
+  {
+   "symbol": "void (anonymous namespace)::w4d<8, 2, 4, 1, 1>(unsigned char const*, __half const*, float const*, float*, int, int, int, int)",
+   "device_s": 0.13075357700000048,
+   "calls": 1536
+  },
+  {
+   "symbol": "void mul_mat_q<(ggml_type)14, 32, false>(char const*, int const*, int const*, int const*, float*, float*, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int)",
+   "device_s": 0.0678151159999995,
+   "calls": 520
+  },
+  {
+   "symbol": "void flash_attn_ext_f16<128, 128, 1, 8, 4, 1, false, false>(char const*, char const*, char const*, char const*, char const*, int const*, float*, float2*, float, float, float, float, unsigned int, float, int, int, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, int, long)",
+   "device_s": 0.03992430999999976,
+   "calls": 512
+  },
+  {
+   "symbol": "void (anonymous namespace)::w4d<4, 2, 4, 2, 1>(unsigned char const*, __half const*, float const*, float*, int, int, int, int)",
+   "device_s": 0.027382346000000054,
+   "calls": 256
+  },
+  {
+   "symbol": "void (anonymous namespace)::w4d<4, 1, 4, 1, 1>(unsigned char const*, __half const*, float const*, float*, int, int, int, int)",
+   "device_s": 0.018002618999999907,
+   "calls": 512
+  },
+  {
+   "symbol": "void (anonymous namespace)::w4d<8, 4, 4, 2, 1>(unsigned char const*, __half const*, float const*, float*, int, int, int, int)",
+   "device_s": 0.006342144000000051,
+   "calls": 768
+  },
+  {
+   "symbol": "void ironmule_add_rms_norm_mul_f32<1024>(float const*, float const*, float*, float*, float const*, int, int, float, __half*, int, int)",
+   "device_s": 0.004331432999999874,
+   "calls": 1024
+  },
+  {
+   "symbol": "void mul_mat_q_stream_k_fixup<(ggml_type)14, 32, false>(int const*, int const*, float*, float const*, int, int, int, int, int, int, int, int)",
+   "device_s": 0.004217811000000494,
+   "calls": 520
+  },
+  {
+   "symbol": "(anonymous namespace)::prep_x(float const*, __half*, float*, int, int, int)",
+   "device_s": 0.004127133000000839,
+   "calls": 1792
+  },
+  {
+   "symbol": "void rms_norm_f32<32, true>(float const*, float*, int, long, long, long, float, float const*, long, long, long, int, int, int, int)",
+   "device_s": 0.003109679000000583,
+   "calls": 1024
+  },
+  {
+   "symbol": "Memcpy HtoD (Pinned -> Device)",
+   "device_s": 0.002352498000000002,
+   "calls": 48
+  },
+  {
+   "symbol": "void rope_neox<true, false, float>(float const*, float*, int, int, int, int, int, int const*, float, float, float, rope_corr_dims, float, float const*)",
+   "device_s": 0.0020128340000002158,
+   "calls": 1024
+  },
+  {
+   "symbol": "void unary_gated_op_kernel<&_INTERNAL_fe259106_8_unary_cu_eb6d5366::op_silu, float>(float const*, float const*, float*, long, long, long, long)",
+   "device_s": 0.0019170099999998831,
+   "calls": 512
+  },
+  {
+   "symbol": "void k_set_rows<float, __half>(float const*, long const*, __half*, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",
+   "device_s": 0.0017379790000004191,
+   "calls": 1024
+  },
+  {
+   "symbol": "void flash_attn_stream_k_fixup<128, 1, 8>(float*, float2 const*, int, int, int, int)",
+   "device_s": 0.0016285609999998698,
+   "calls": 512
+  },
+  {
+   "symbol": "(anonymous namespace)::reduce_split(float const*, float*, unsigned long, int)",
+   "device_s": 0.0012980340000003472,
+   "calls": 768
+  },
+  {
+   "symbol": "void quantize_mmq_q8_1<(mmq_q8_1_ds_layout)0>(float const*, int const*, void*, long, long, long, long, long, int, int)",
+   "device_s": 0.0009894759999992343,
+   "calls": 520
+  },
+  {
+   "symbol": "void flash_attn_mask_to_KV_max<1>(__half2 const*, int*, int, int, int)",
+   "device_s": 0.0008412560000005047,
+   "calls": 512
+  },
+  {
+   "symbol": "argmax_f32(float const*, int*, long)",
+   "device_s": 0.0003332520000000223,
+   "calls": 8
+  },
+  {
+   "symbol": "void cpy_flt<&(void _INTERNAL_8db1dfbb_6_cpy_cu_843ac19f::cpy_1_flt<float, __half>(char const*, char*))>(char const*, char*, int, int, int, int, int, int, int, int, int, int, int, int, int, int, int, char**, int)",
+   "device_s": 8.732799999999905e-05,
+   "calls": 8
+  },
+  {
+   "symbol": "void rms_norm_f32<1024, true>(float const*, float*, int, long, long, long, float, float const*, long, long, long, int, int, int, int)",
+   "device_s": 3.4944000000064994e-05,
+   "calls": 8
+  },
+  {
+   "symbol": "void k_get_rows_float<float, float>(float const*, int const*, float*, long, long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",
+   "device_s": 2.8928000000109025e-05,
+   "calls": 16
+  },
+  {
+   "symbol": "Memcpy DtoH (Device -> Pageable)",
+   "device_s": 1.21599999998798e-05,
+   "calls": 8
+  }
+ ]
+}

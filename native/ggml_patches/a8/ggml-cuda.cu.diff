@@ -1,0 +1,44 @@
+1278a1279,1296
+> // A8 (IronMule, IRONMULE_A8=1): prompt rows of an in-place Q4_K matrix go to the kernel library's int8 kernel
+> // (ironmule_a8_mul: q8_1 activations from PK3's fp16 copy, llama.cpp's MMQ numerics) instead of dequantise + cuBLAS;
+> // a declined call falls back to IP1's dequantisation
+> typedef int (*ironmule_a8_fn)(int type, const void * w, const void * x16, void * y, int y_f16, int64_t n_rows, int64_t k,
+>                               int64_t n_cols, cudaStream_t s);
+> static bool ironmule_a8_on() {
+>     static const bool on = getenv("IRONMULE_A8") != nullptr && atoi(getenv("IRONMULE_A8")) != 0;
+>     return on;
+> }
+> static bool ironmule_a8_mul(const void * w, const half * x16, void * y, bool y_f16, int64_t n_rows, int64_t k,
+>                             int64_t n_cols, cudaStream_t stream) {
+>     static const ironmule_a8_fn fn = [] {
+>         void * handle = ironmule_ip1_handle();
+>         return handle ? (ironmule_a8_fn) dlsym(handle, "ironmule_a8_mul") : (ironmule_a8_fn) nullptr;
+>     }();
+>     return fn != nullptr && fn((int) GGML_TYPE_Q4_K, w, x16, y, y_f16 ? 1 : 0, n_rows, k, n_cols, stream) == 0;
+> }
+> 
+1396a1415
+>         bool a8_pending = false;  // A8
+1403c1422,1427
+<                 if (src0_dd_i != (const char *) src0->data || row_diff != src0->ne[1] || !ironmule_ip1_dequant(src0->type, src0->data, src0_as_f16.get(), row_diff, ne00, stream)) {
+---
+>                 if (src0_dd_i != (const char *) src0->data || row_diff != src0->ne[1]) {
+>                     GGML_ABORT("IP1: an in-place matrix could not be dequantised");
+>                 }
+>                 if (src0->type == GGML_TYPE_Q4_K && ironmule_a8_on()) {
+>                     a8_pending = true;  // A8: dequantised below only if the int8 kernel declines
+>                 } else if (!ironmule_ip1_dequant(src0->type, src0->data, src0_as_f16.get(), row_diff, ne00, stream)) {
+1459a1484,1492
+>             if (a8_pending) {  // A8
+>                 if (ldc == row_diff && ironmule_a8_mul(src0->data, src1_ptr, dst16 ? (void *) dst16 : (void *) dst_dd_i,
+>                                                        dst16 != nullptr, row_diff, ne10, src1_ncols, stream)) {
+>                     return;
+>                 }
+>                 if (!ironmule_ip1_dequant(src0->type, src0->data, src0_as_f16.get(), row_diff, ne00, stream)) {
+>                     GGML_ABORT("IP1: an in-place matrix could not be dequantised");
+>                 }
+>             }
+1468a1502,1504
+>             if (a8_pending && !ironmule_ip1_dequant(src0->type, src0->data, src0_as_f16.get(), row_diff, ne00, stream)) {
+>                 GGML_ABORT("IP1: an in-place matrix could not be dequantised");  // A8 needs PK2's path
+>             }

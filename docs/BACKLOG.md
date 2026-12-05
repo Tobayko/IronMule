@@ -22,6 +22,19 @@ deployment comparison on the same workload. The L40S native AWQ reference delive
 225.1 output tok/s at 32 clients, while IronMule delivered 165.0.
 [Measured workloads and first-token latency](LAB.md#2026-11-18-qwen3-32b-gguf-and-native-awq-on-one-l40s)
 
+The [A100 early-delivery experiment](../lab/pk6/first_token/protocol.md) retained the
+current packed prefill. Returning 17 first tokens early improved median first content,
+but the p95 longest pause reached 2.03 seconds and both pairs missed the throughput
+and tail gates. Reopen with a mechanism that can advance short requests while the
+remaining long prompts are processed. [Paired results](../lab/autonomous/results/a100-first-token/)
+
+On the L40S with Qwen3-32B and 32 mixed HTTP requests, changing prompt admission alone raised
+throughput but lengthened streaming pauses. The conservative reference spent a median **4.869 s in
+the native backend across 20 mixed calls** per wave, with 0.003 s building those calls and 0.002 s
+reading them back. The next target is GPU work inside those mixed calls. Capture a native GPU profile
+on a fresh lease and qualify any kernel change with the original mixed and factual workloads.
+[Current vLLM comparison, budget holdout and rollback](LAB.md#l40s-qwen3-32b-and-the-wait-between-streamed-text-blocks-2026-11-26)
+
 The L40S prefill retest captured the 96 standalone calls previously missing from
 the cost model. In two paired replays the controller retained width 8 and throughput
 held near 33.75 output tok/s on the short-output workload. The cost of waiting for
@@ -108,6 +121,179 @@ tests and numbers; (4) a gain counts only on the hardware it was measured on. Th
 correct it.
 
 ## Open: the GGUF engine and the Pilot
+
+### HX — The best a machine allows, on every machine, chosen by IronMule itself (owner request, 2026-12-05)
+
+**The question.** The owner asked how much is still missing before IronMule gets the most out of every machine,
+future ones included, on its own, and asked for the answer as a plan here. **The reading.** No one can guarantee a
+maximum on hardware that does not exist yet. What can be reached: on every machine the agent picks the fastest path
+that passed the quality gate there, and the paths it can pick from come close to the hardware's measured limit. The
+model stays as it is, and the quality rules above apply unchanged.
+
+**Why the kernels decide, measured.** The controller's own decisions moved no throughput where the engine
+offered nothing better: AG1 found no gain from order or width on the group engines. Its gains came when the engine
+had a faster mode to switch to, for example AG6-H's 1.51x from stacking. On the L40S at 32 clients IronMule
+reaches 218-222 tok/s against vLLM's 266.5 (0.83x). The kernel-by-kernel comparison puts that gap in the kernels,
+not in decisions: activations in f32 outside the GEMMs, separate q/k/v and gate/up matmuls, unfused norms, no
+multi-row decode graphs, and a 4.85-bit file against AWQ's 4.25 bits. Measurements and sources:
+[LAB, what vLLM does differently](LAB.md#2026-11-30--l40s-what-vllm-does-differently-measured-ironmules-prefill-and-decode-kernel-by-kernel).
+
+**Stages, in this order.** All cost figures are estimates, not results.
+
+1. **HX1 — Today's NVIDIA GPUs (sm_75, sm_80, sm_89, sm_90) to at least 1.1x vLLM.**
+   - **Where the L40S time goes, as a vLLM engineer would read it (2026-12-05).** The figures come from the archived
+     waves and profiles ([LAB, 2026-11-29/30](LAB.md#2026-11-2930--l40s-in-place-w4r-ip1-with-ps1s-packed-prefill-155---217-toks-at-32-clients)).
+     The estimates are labelled as such.
+     - **32 clients.** vLLM's wave takes 3.84 s: about 2.89 s of chunked prefill for 7,632 prompt tokens, then 31
+       decode steps of 30.8 ms. IronMule's wave with IP1 and PS1 takes 4.70 s: 3.38 s prefill, 31 steps of 37.4 ms
+       and 0.16 s outside the engine.
+       - Already built, still unmeasured on the L40S: coalesced tile-order dequantisation (-0.18 s), PK7 (-0.10 to
+         -0.15 s) and Q6_K in place on W4R (-2.6 ms a step). Multi-row CUDA graphs were already on in the P arms
+         (`pod_stack.sh` sets `IRONMULE_CUDA_GRAPHS_ROWS=32`); the 37.4 ms step includes them (corrected 2026-12-05).
+       - Estimate with all of these: about 4.32 s, 0.89x.
+       - The prefill GEMM itself is not the gap: cuBLAS fp16 takes 2.31 s, against about 2.65 s for vLLM's Marlin.
+         The fp16 floor on this card is about 2.2 s.
+       - Decode carries the file's handicap: 4.85 bits a weight against AWQ's 4.25, so a step stays about 2-3 ms
+         slower even at the bandwidth vLLM reaches.
+       - So parity and +10 % at 32 clients need a prompt GEMM below the fp16 floor. That is **A8** (`lab/a8/`):
+         Q4_K in IP1's tile order times q8_1 activations on the int8 tensor cores, which run at twice the fp16 rate.
+         It uses llama.cpp's MMQ numerics, the quality gate's own reference path. At 1.4-1.7x cuBLAS it would take
+         0.6-0.9 s off a wave, for an estimated 1.07-1.13x vLLM.
+     - **First content at 32 clients.** The P arms took 3.35 s because every request waits for one packed prefill.
+       vLLM takes 1.68 s and stock IronMule 0.56 s. The lever is vLLM's chunked prefill: a 2,048-row budget a call,
+       with the running decode rows in the same call (S1, H1 and L1 in LAB tried it on stock kernels). With A8, a
+       2,048-row call is estimated at about 0.45 s.
+     - **8 clients.** IronMule reaches 0.78x vLLM (1.97 s against 1.56 s a wave).
+       - The wave is about 0.85 s of prefill (about 1,900 rows) plus 31 W4R steps at 8 rows. Before Q6_K in place
+         and graphs those steps measured 31.8 ms each.
+       - Levers: A8 on the prefill (estimate -0.25 s); Q6_K in place (about -0.08 s); the Qwen3-0.6B drafter, whose
+         8 x 4 verify rows cost about one 32-row step.
+     - **1 client.** The P arms reach 34-35 tok/s against vLLM's 37.4; the kernels match stock on the same requests.
+       The lever is the drafter: its context-first policy O already reached 1.50x and 1.53x vLLM on the archived
+       requests.
+   - **Order of work:**
+     1. A8 correct and faster than cuBLAS on the T4, then in the engine for in-place Q4_K prompt rows (Q6_K stays on
+        cuBLAS), then the gate.
+     2. A chunked-prefill budget with decode rows on the IP1 stack (`IRONMULE_GGML_PROMPT_BUDGET`, whole prompts a
+        step, running requests decode in the same call).
+     3. The drafter at 1 and 8 clients.
+     4. One L40S measurement of the whole stack against the archived vLLM waves, after the owner's approval.
+   - **How the agent uses them:** each is an option the agent qualifies and picks for each machine and load,
+     alongside IP1, PS1, PK6 and PK7.
+   - **Done when:** on each GPU and at 1, 8 and 32 clients, throughput is at least 1.1x the archived vLLM figure and
+     time to first token is no worse. Otherwise, record the gap that remains, kernel by kernel.
+   - **Cost:** several weeks of maintainer work and about 20-40 GPU hours on the L40S, A100 and H100. Every RunPod run
+     needs the owner's approval. The Kaggle T4 checks correctness.
+   - **A100 note:** an A100 has 64 fp32 lanes per SM against Ada's 128, and A8's per-sub-block scaling runs on them.
+     There A8 is expected to be bound by fp32 work and not to beat cuBLAS fp16. A8 is an Ada lever; on the A100 the
+     tuner keeps whichever path it measures faster.
+2. **HX2 — Every known machine, chosen on its own.**
+   - **(a) Tuning memory** (NEXT, item 4):
+     - It records the winners and the losers for each GPU, kernel shape, runtime, model and workload.
+     - A new machine starts from that record but still qualifies on itself.
+     - First piece (2026-12-05): with `IRONMULE_A8=1` the W4R tuner measures A8 against dequantise + cuBLAS for each
+       Q4_K matrix, prompt-row range and output type before serving (`tune_a8`). Every measurement goes to the
+       receipt, chosen or not, and the choice goes to the table. The library measures live only a shape the table
+       lacks, so no request pays for the measurement.
+     - Second piece (2026-12-05, owner request): H2, Harness²'s method on the GGUF engine's execution harness
+       ([AGENT.md](AGENT.md#its-own-execution-harness-after-harness-h2-2026-12-05)). It proposes knob edits from
+       the library, probes them on the machine, composes the ones that helped, and adopts a harness only after a
+       confirmation pair and the quality gate. Every probed edit goes to the library with its verdict, bound to the
+       device class, workload class, machine and model; `serve --agent on` applies what was adopted. Not yet
+       measured on hardware.
+   - **(b) QG1**, the correctness check, so the gate tests facts and not only perplexity.
+   - **(c) A measured definition of "the most".** For each step the agent records the share of the machine's memory
+     bandwidth and compute it reached. The distance to the limit is then a number, not a claim.
+   - **(d) Backends that IronMule's own kernels do not cover yet:**
+     - AMD: llama.cpp's HIP build exists (`tools/build_ggml.py --rocm`, experimental), but W4R, IP1 and A8 are CUDA
+       only;
+     - Intel GPUs through SYCL: no build path;
+     - Blackwell's FP4 on sm_100 and sm_120.
+     - For each one, report backend detection, correct computation and measured serving speed separately.
+   - **Cost:** months. Each device class needs its own kernels and its own hardware time.
+3. **HX3 — Future hardware without a maintainer.**
+   - **The loop:** the agent proposes variants of known kernel templates (tile shapes, layouts, precision) through
+     `kernel_gen`'s controlled worker. It compiles each variant, checks correctness and the gate, and keeps only a
+     variant that beats the current one on that machine, with rollback.
+   - **Realistic scope:** fitting known patterns to new hardware.
+   - **Open research:** writing peak kernels for new instructions with no maintainer. This stage is a direction,
+     not a promise: as close to the measured hardware limit as can be shown.
+
+**Priority.** HX1 first, because it decides the owner's +10 % goal. Then HX2 (a) and (b), then the rest of HX2,
+then HX3.
+
+### L40S shared-KV attention in mixed document steps
+
+On the Qwen3-32B Q4_K_M L40S path a 449-row mixed step spends 9 ms in GPU attention at
+1,024 physical KV positions and 87–88 ms at 16,384, with identical logical history.
+Test a shared-pool attention kernel that omits fully masked key blocks while preserving the
+order of visible keys. Count which mask tiles the kernel skips on the actual 32-client
+workload. Charge mask discovery, indexing and launch overhead to the candidate. Close the
+candidate if the saved GPU work fails to improve matched HTTP throughput or worsens
+time to first content or p95 streaming pauses on either seed. Keep the previous numerical
+and factual gates. The feed-forward gate/up projections remain a separate measured target
+even at short spans. [L40S measurement and retention comparison](LAB.md#2026-11-27-why-a-mixed-l40s-step-gets-slower-as-the-server-stays-busy)
+
+### L40S 32 clients: packed prefill on cuBLAS and a gate that can resolve 0.5 %
+
+Theory from the archived waves ([LAB, 2026-11-29](LAB.md#2026-11-29--l40s-at-32-clients-what-a-10--lead-over-vllm-needs-theory-cpu-only)):
+stock MMQ prompt work and the 54 ms decode step cap a 32-client wave at about 208 tok/s, so the 293 tok/s target
+needs a faster prompt GEMM on packed calls and a decode step near 30 ms. Steps, each measured on IronMule only
+against the archived vLLM reference: (a) per-layer MMQ against dequantise + cuBLAS at 448-7,168 rows (kill: cuBLAS
+not faster than MMQ at 2,048 rows); (b) a numeric gate with at least 48 chunks so an equivalent path is not
+rejected by sampling width (the 1.005 bound unchanged); (c) all waiting documents in one or two shared-pool prefill
+calls with fully masked tiles skipped (kill: matched HTTP throughput not above stock at 32 clients on both seeds, or
+first content worse than vLLM's 1.68 s); (d) the 32-row decode step.
+
+### Can a standalone drafter pay for itself on one L40S?
+
+**Open question for the next agent. Start with the archived traces on CPU.** IronMule's
+`DraftStop` already chooses whether to propose another token from its estimated acceptance
+and cost. Investigate where that estimate disagrees with elapsed time for Qwen3-32B Q4_K_M
+and its existing Qwen3-0.6B Q8_0 drafter. Keep the 32-client shared-KV investigation above
+as the priority for mixed document traffic. [Current stopping rule](../ironmule/draft_model.py) ·
+[Draft profiles and target identities](../lab/pk6/native_dispatch/README.md)
+
+**What transfers from the external work?** NVIDIA distilled a 4B drafter specifically for
+Qwen3.8-27B. On 880 conversations it scored 6.13 tokens per target step against 3.85 for
+the built-in multi-token predictor at unbounded draft length. That offline comparison includes
+the verifier token. NVIDIA's LPX serving system overlaps drafting and verification on separate
+hardware. On one GPU the two models share memory bandwidth and execution time. The separate
+HyperQwen result of about 1,035 decode tokens/s across 64 clients came from its batched
+INT8 vLLM profile on an RTX 3090. Neither number establishes a gain for IronMule's 32B model.
+[NVIDIA method and results](https://nvidia.github.io/Model-Optimizer/announcements/20261117-qwen38-27b-external-drafts-lpx.html) ·
+[4B model card](https://huggingface.co/nvidia/Qwen3.5-4B-Qwen3.8-27B-Draft) ·
+[HyperQwen profiles](https://github.com/syv-ai/HyperQwen#readme)
+
+From the repository root, rebuild the paired comparison on CPU. The ratios below are
+candidate/reference throughput on equal output work, in seed order 180341 and 943819.
+
+```sh
+results=lab/autonomous/results/l40s-native-dispatch
+python -m lab.pk6.native_dispatch.score "$results/http" > /tmp/ironmule-draft-pairs.json
+```
+
+| Hypothesis | Evidence to explain | First check |
+| --- | --- | --- |
+| With one client, longer accepted runs can repay the draft cost. | The context-first policy O reached 1.501× and 1.534× against archived vLLM, but 0.995× and 0.951× against native stock R. Stock also reuses repeated prefixes. | Inspect `O1/R1/1` and `O2/R2/1` in the replay. Separate short and document requests, prefix reuse and model versus context proposals. Test whether the paid model calls buy an advantage beyond the incumbent on comparable inputs. |
+| With concurrent clients, drafting and larger verify batches can delay useful target work. | At eight clients the four-slot policy C delivered 0.742× and 0.875× the throughput of two-slot K. C also changed admission and slot assignment. | Inspect `C1/K1/8` and `C2/K2/8`, then the verify events inside the timed HTTP waves. Identify which costs can be attributed to a longer draft, extra active requests or draft-cache catch-up. Treat confounded comparisons as inconclusive about the individual cause. |
+
+For each load, compare **elapsed decode milliseconds per committed output token** with the
+matched native reference. Count the verifier token once. Include rejected proposals, catch-up,
+verification and controller time. Keep time to first content and p95 streaming pauses alongside
+throughput. If the traces cannot separate costs, record exactly which measurement is missing.
+Replaying acceptance counts alone cannot price an unobserved draft length or establish GPU overlap.
+[HTTP receipts](../lab/autonomous/results/l40s-native-dispatch/http/) ·
+[Archived comparison](../lab/autonomous/results/l40s-native-dispatch/comparison.json)
+
+Record the first review in [the lab notebook](LAB.md). For each hypothesis give a verdict
+(supported, contradicted or unresolved), the paired receipts and the smallest observation that
+could change the decision. Close variants already beaten by stock under the same conditions
+or whose best-case saving cannot cover the measured extra cost. Pursue an isolated change
+only if a specific recoverable cost survives that review. For a later hardware trial, use a
+held-out request group, the same weights, sampling, cache profile and output work, the existing
+quality gates and the matched incumbent. Reuse the archived vLLM comparator. Any serving
+gain requires target-hardware HTTP evidence including draft and Pilot overhead.
 
 ### QG1 — A correctness check for answer quality
 
@@ -254,6 +440,28 @@ for a retry. A new file or device is measured again. Automatic generated-kernel 
 one visible CUDA device, since the timing loop measures only that device. The end-to-end step comparison still
 decides whether a built kernel is faster on the serving machine. Hardware performance of these cache changes has
 not been measured.
+
+### Code experiments selected by the Pilot's measured world model
+
+An offline development worker can investigate a source location selected from measured wave or kernel costs.
+Keep PR 57's PS1, ps1a and PK6 configuration as the A100 reference. Measure identical completed work,
+including the controller, and reject a candidate that misses the predeclared correctness, paired throughput,
+TTFT or resource gates. After rejection, retain the program and timing evidence for future experiment selection.
+The first CPU tokenizer experiment failed the six-pair gate. On the A100 the selected W4 specialization
+preserved all checked matrix values and took 27% longer. The next warm-source search priced five other
+specializations using two device traces and six new real reference waves. Under the original 10% kernel
+sensitivity assumption, the largest projected saving was 19.92 ms against the required 64.72 ms.
+The planner deferred that order. The cuBLASLt prefill probe has a separate measured headroom estimate.
+[Warm search](../lab/autonomous/results/a100-warm-followup/decision.json) · [Prefill probe](../lab/pk1/prefill-probe.md)
+· [CPU trial](LAB.md#2026-11-26-cpu-pilot-development-order-and-rejected-tokenizer-change)
+
+The repeat-start experiment uses the previously fixed A100, model, full stack and output-quality criteria.
+It compares two original starts, missing and stale receipts, six mixed-first pairs and two factual-first
+pairs, then requires a new seed after a source-bound pull request passes CI. The four-core EPYC prefill experiment checks
+the local head, a matched incumbent and the four-thread rule under six counterbalanced seeds.
+The complete rules are in the [A100 protocol](../lab/pk1/restart-trial.md) and
+[EPYC protocol](../lab/rp/cpu-campaign.md). GitHub returned 404 for the separate research repository in this
+session. The raw records and decisions are preserved here. A separate research-ledger entry is outstanding.
 
 ### Local Pilot thread weights (opt-in, 2026-11-18)
 

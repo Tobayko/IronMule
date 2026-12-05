@@ -1,0 +1,31 @@
+Mon Nov 30 20:23:48 UTC 2026
+name, memory.total [MiB], driver_version, clocks.max.sm [MHz]
+NVIDIA L40S, 46068 MiB, 595.112.07, 2520 MHz
+pip rc=0
+bench rc=0
+Mon Nov 30 20:27:16 UTC 2026
+ALL-DONE
+INFO 11-30 20:26:45 [__init__.py:216] Automatically detected platform cuda.
+{"device": "NVIDIA L40S", "torch": "2.8.0+cu128"}
+{"m": 32, "shape": "qkv", "cublas_f32acc_ms": 0.125, "cublas_f16red_ms": 0.123, "marlin_ms": 0.026, "tflops": {"f32acc": 26.9, "f16red": 27.2, "marlin": 127.1}}
+{"m": 32, "shape": "o", "cublas_f32acc_ms": 0.059, "cublas_f16red_ms": 0.058, "marlin_ms": 0.029, "tflops": {"f32acc": 45.8, "f16red": 46.2, "marlin": 93.1}}
+{"m": 32, "shape": "gate_up", "cublas_f32acc_ms": 0.807, "cublas_f16red_ms": 0.808, "marlin_ms": 0.202, "tflops": {"f32acc": 20.8, "f16red": 20.8, "marlin": 83.2}}
+{"m": 32, "shape": "down", "cublas_f32acc_ms": 0.412, "cublas_f16red_ms": 0.409, "marlin_ms": 0.055, "tflops": {"f32acc": 20.4, "f16red": 20.5, "marlin": 153.4}}
+{"m": 32, "shape": "model (64 layers)", "f32acc": 89.7, "f16red": 89.5, "marlin": 19.9}
+{"m": 448, "shape": "qkv", "cublas_f32acc_ms": 0.286, "cublas_f16red_ms": 0.284, "marlin_ms": 0.184, "tflops": {"f32acc": 164.5, "f16red": 165.3, "marlin": 255.2}}
+{"m": 448, "shape": "o", "cublas_f32acc_ms": 0.218, "cublas_f16red_ms": 0.188, "marlin_ms": 0.145, "tflops": {"f32acc": 172.5, "f16red": 199.7, "marlin": 259.9}}
+{"m": 448, "shape": "gate_up", "cublas_f32acc_ms": 1.239, "cublas_f16red_ms": 1.294, "marlin_ms": 1.132, "tflops": {"f32acc": 189.6, "f16red": 181.5, "marlin": 207.5}}
+{"m": 448, "shape": "down", "cublas_f32acc_ms": 0.98, "cublas_f16red_ms": 0.721, "marlin_ms": 0.553, "tflops": {"f32acc": 119.9, "f16red": 162.8, "marlin": 212.5}}
+{"m": 448, "shape": "model (64 layers)", "f32acc": 174.2, "f16red": 159.2, "marlin": 128.9}
+{"m": 2048, "shape": "qkv", "cublas_f32acc_ms": 1.022, "cublas_f16red_ms": 1.011, "marlin_ms": 1.03, "tflops": {"f32acc": 210.2, "f16red": 212.4, "marlin": 208.5}}
+{"m": 2048, "shape": "o", "cublas_f32acc_ms": 0.977, "cublas_f16red_ms": 0.792, "marlin_ms": 0.811, "tflops": {"f32acc": 175.9, "f16red": 217.0, "marlin": 211.8}}
+{"m": 2048, "shape": "gate_up", "cublas_f32acc_ms": 4.946, "cublas_f16red_ms": 5.279, "marlin_ms": 6.292, "tflops": {"f32acc": 217.1, "f16red": 203.4, "marlin": 170.7}}
+{"m": 2048, "shape": "down", "cublas_f32acc_ms": 3.501, "cublas_f16red_ms": 2.546, "marlin_ms": 3.001, "tflops": {"f32acc": 153.3, "f16red": 210.9, "marlin": 178.9}}
+{"m": 2048, "shape": "model (64 layers)", "f32acc": 668.5, "f16red": 616.2, "marlin": 712.6}
+{"m": 7168, "shape": "qkv", "cublas_f32acc_ms": 3.987, "cublas_f16red_ms": 3.888, "marlin_ms": 4.066, "tflops": {"f32acc": 188.5, "f16red": 193.3, "marlin": 184.9}}
+{"m": 7168, "shape": "o", "cublas_f32acc_ms": 2.623, "cublas_f16red_ms": 3.021, "marlin_ms": 3.569, "tflops": {"f32acc": 229.2, "f16red": 199.0, "marlin": 168.5}}
+{"m": 7168, "shape": "gate_up", "cublas_f32acc_ms": 20.239, "cublas_f16red_ms": 20.638, "marlin_ms": 23.145, "tflops": {"f32acc": 185.7, "f16red": 182.1, "marlin": 162.4}}
+{"m": 7168, "shape": "down", "cublas_f32acc_ms": 10.201, "cublas_f16red_ms": 9.846, "marlin_ms": 11.545, "tflops": {"f32acc": 184.2, "f16red": 190.8, "marlin": 162.8}}
+{"m": 7168, "shape": "model (64 layers)", "f32acc": 2371.2, "f16red": 2393.3, "marlin": 2708.8}
+
+[exited with code 0]
