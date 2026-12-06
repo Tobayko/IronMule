@@ -5212,3 +5212,32 @@ greedy steps (`lab/a8/prefill_step.py`). Log: `lab/a8/results/kaggle_engine_run1
   reference everywhere. So A8 is qualified on this card for separate streams only.
 - Next: the library's own A8-against-cuBLAS measurement (A8T) and the Qwen3-0.6B drafter on the IP1 stack, at 1, 8
   and 32 clients, in one T4 run.
+
+### 2026-12-06 — Q4: the GGUF engine on current llama.cpp for Qwen4, with on-device argmax and MTP drafts (CPU checks)
+
+Owner: test Qwen4-35B-A3B against vLLM, at least +10 %. Qwen4 (released 2026-12-03, `qwen4exp` in llama.cpp) is a
+hybrid: Gated DeltaNet layers, MoE with 256 experts, n-gram embeddings and one MTP layer. IronMule's llama.cpp
+4227c9b cannot load it.
+- What changed:
+  - `tools/build_ggml.py --upstream 2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737` builds llama.cpp at that commit with
+    llama-cpp-python 0.3.38's bindings, whose structs match llama.h field for field. IronMule's patch sets are not
+    applied there.
+  - The engine handles recurrent and hybrid models: drafts roll back through `n_rs_seq` snapshots; no shared pool,
+    no KG3 placeholders, no partial prefix.
+  - Argmax on the device through backend greedy samplers, so no 248,320-float logits row reaches the host.
+  - The model's own MTP head drafts (`ironmule/mtp.py`, `IRONMULE_GGML_MTP`).
+- Checks on a 4-vCPU cloud CPU with Qwen3.5-0.8B Q4_K_M (the same hybrid machinery):
+  - Greedy tokens are identical with and without n-gram speculation, with and without device argmax, and with MTP
+    drafts (MTP head converted with `convert_hf_to_gguf.py --mtp`, Q8_0). Two rounds of four requests each.
+  - MTP accepted 256 of 258 drafts on repetitive prompts: 2.61 s against 4.5-4.7 s.
+  - The full serve path ran: quality gate 1.0005 [0.9993, 1.0016], width measurement, HTTP at 1 and 8 clients.
+    Answer digests were the same with and without MTP.
+  - Slower with MTP on the benchmark's mixed prompts there: 15.3 against 17.7 tok/s at 1 client, 25.9 against 28.5
+    at 8. On a 0.8B model the draft head's 248k-row output layer is about a third of the model, so this says
+    nothing about Qwen4-35B-A3B on a GPU.
+- llama.cpp's own MTP (`llama-server --spec-type draft-mtp`) accepted 89 of 90 drafts on the same files.
+- Next: one A100 80GB session (`lab/q4/a100_s1.sh`).
+  - vLLM's recipe measured once (Qwen4-35B-A3B-FP8 with MTP, and without).
+  - IronMule Q4_K_M plain, with MTP, and with MTP and packed prefill.
+  - llama-server with MTP as a diagnostic.
+  - Blocked on the RunPod balance (1.74 USD on 2026-12-06).
