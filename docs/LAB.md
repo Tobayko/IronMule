@@ -5264,3 +5264,31 @@ Log: `lab/a8/results/kaggle_stack_run1/kernel.log` (it ran late in the evening a
 - n-gram speculation: 1.4-2.3x at 1 client, neutral at 8, 1-2 % slower at 32. Digests equal ip's.
 - Next: A8 stays off on Turing; the A8-at-tuning-time path (cb7b9ad) removes the live measurement for an L40S
   check.
+
+### 2026-12-06 — Q4 on Kaggle T4 x2: the ported engine runs a 35B MoE hybrid on CUDA; MTP drafts cost as much as a step there
+
+Commit ab575b1, llama.cpp 2ed8d09 (`tools/build_ggml.py --cuda 75 --upstream`), no IronMule patch sets. Model:
+unsloth's Qwen3.6-35B-A3B UD-Q4_K_M (Qwen4's predecessor: 35B MoE with 3B active, Gated DeltaNet hybrid, MTP
+layer in the file, 22.7 GB), split by layer over two T4s. Measured with `lab/pk1/engine_bench.py`: 32 new tokens,
+greedy, two repeats. Results: `lab/q4/results/kaggle_t4x2_run1/`.
+
+| arm | 1 client tok/s | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| plain | 44.3 / 43.9 | 79.2 / 79.1 | 100.0 / 98.0 |
+| n-gram speculation | 44.7 / 44.7 | 76.0 / 75.5 | 95.6 / 93.0 |
+| MTP, 3 drafts (`IRONMULE_GGML_MTP=self`) | 44.6 / 44.8 | 71.7 / 72.1 | 74.7 / 79.1 |
+
+- The CUDA path works end to end: the 0.3.38 bindings, device argmax, hybrid rollback and the MTP context on
+  2 GPUs.
+- MTP:
+  - 1,587 of 2,699 drafts accepted (0.59) on the benchmark's mixed prompts.
+  - The three draft calls take 16.8 ms a step, as much as a whole one-row target step (16.1 ms).
+  - A one-client step with 3.8 rows took 29 ms against 16 ms: the verify rows read more experts, and the catch-up
+    call runs inside it.
+  - Net: no gain at 1 client, -9 % at 8, -20 % at 32.
+- Tokens: n-gram matched plain's digests except one 1-client repeat. MTP's differed except the first 1-client repeat.
+  On the GPU a multi-row verify call runs other kernels than a one-row step, so near-ties tip; on the CPU every arm
+  was identical. Such a path needs the quality gate before it serves; none was run here.
+- What follows for the A100 session: plain Q4_K_M is the arm that carries IronMule's byte advantage over FP8 (about
+  0.6x the expert bytes a step). MTP needs cheaper drafts before it can help: device-side hidden rows, fewer calls,
+  and drafting only where its measured price pays (DraftStop).
