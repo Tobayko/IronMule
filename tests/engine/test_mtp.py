@@ -213,9 +213,10 @@ def test_the_drafter_measures_both_sides_per_load_and_drafts_only_where_cheaper(
             picks[running].append(side)
             choice.observe(running, side, price[(running, side)] * 10, 10)
     tail = {r: p[-64:] for r, p in picks.items()}
-    assert sum(tail[1]) == 60 and sum(tail[32]) == 4  # the cheaper side, the other every 16th step of the band
+    # the cheaper side, the other every 16th step of the band; where plain was clearly cheaper the band went off
+    assert sum(tail[1]) == 60 and sum(tail[32]) == 0 and choice.off(32) and not choice.off(1)
     assert choice.band(3) == 4 and choice.band(1000) == 256
-    assert choice.summary()["1"] == {"plain": 16.0, "mtp": 10.0}
+    assert choice.summary()["1"] == {"plain": 16.0, "mtp": 10.0, "off": False}
 
 
 def test_a_step_the_drafter_did_not_choose_is_not_counted():
@@ -242,3 +243,33 @@ def test_device_rows_overwritten_by_another_target_call_restart_the_request():
     target_call(L, mtp, [(7, 0, 1, True)])  # another call before settle: sequence 0's rows are gone
     mtp.settle(0, used=2, accepted=1)
     assert mtp.last[0] == -1 and mtp.kept[0][0] == 0.0 and L.removed[-1] == (0, -1)
+
+
+def test_a_band_where_plain_is_clearly_cheaper_goes_off_and_its_requests_skip_the_mtp_layer():
+    choice = DraftChoice()
+    for _ in range(DraftChoice.MIN_STEPS):
+        choice.observe(8, True, 0.020, 1)  # 20 ms a token with drafts
+        choice.observe(8, False, 0.012, 1)  # 12 ms without: plain clearly cheaper
+        choice.observe(1, True, 0.010, 1)
+        choice.observe(1, False, 0.011, 1)  # close: band 1 stays on
+    assert choice.off(8) and choice.off(5) and not choice.off(1)
+    assert choice.draft(8) is False and choice.summary()["8"]["off"] is True
+
+    L = FakeDev()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
+    mtp.choice = choice
+    target_call(L, mtp, [(10, 0, 0, True)])  # one request: band 1, processed
+    calls = len(L.calls)
+    mtp.n_seq = 8
+    mtp.last += [-1] * 6
+    mtp.kept = mtp.np.zeros((8, 4), dtype=mtp.np.float32)
+    many = [(11, 1, 0, True)] + [(20 + s, 0, s, True) for s in range(1, 6)]  # six requests: band 8, off
+    target_call(L, mtp, many)
+    assert len(L.calls) == calls and mtp.skipped == 1 and mtp.lost == set(range(6))
+    assert mtp.last[0] == -1 and L.removed[-1][1] == -1  # request 0 lost its MTP cache
+    assert mtp.draft({0: ([10, 11, 12], 4)}, running=1) == {}  # back to one request: the lost one cannot draft
+    target_call(L, mtp, [(12, 2, 0, True)])  # and its later calls skip the layer
+    assert len(L.calls) == calls
+    mtp.release(0)  # the request ended: the slot's next request has MTP again
+    target_call(L, mtp, [(30, 0, 0, True)])
+    assert len(L.calls) == calls + 1 and mtp.last[0] == 0

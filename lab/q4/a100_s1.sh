@@ -14,12 +14,12 @@
 # Result: tok/s per width (median of the repeats) and first-token p50, IronMule against each vLLM configuration.
 set -uo pipefail
 SHA=$1
-PHASES=${PHASES:-VI}  # V: vLLM, I: IronMule (a second run on the same pod: PHASES=I, nothing downloaded again)
+PHASES=${PHASES:-VI}  # V: vLLM, I: IronMule, P: profiles (a second run on the same pod: nothing downloaded again)
 W=/work/q4
 mkdir -p $W /models
 cd /work/IronMule
 stamp() { echo "== $(date +%H:%M:%S) $*"; }
-pack() { (cd $W && tar czf /work/q4.tgz --exclude='st' --exclude='*.gguf' * 2>/dev/null); }
+pack() { (cd $W && tar czf /work/q4.tgz --exclude='st' --exclude='*.gguf' --exclude='*.nsys-rep' * 2>/dev/null); }
 trap pack EXIT
 stamp "IronMule $(git log --oneline -1)"
 nvidia-smi --query-gpu=name,memory.total,clocks.max.sm,power.limit,driver_version --format=csv,noheader | tee $W/gpu.txt
@@ -131,6 +131,22 @@ im_arm ironmule_pack IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192
 # MTP (ironmule/mtp.py): the model's own draft head, 3 drafts, steps of up to 32 x 4 rows
 im_arm ironmule_mtp_pack IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_PACK=1 \
   IRONMULE_GGML_UBATCH=8192
+
+if [[ $PHASES == *P* ]]; then  # profiles for the next step (no HTTP): the drafter's choices, a 1-client MTP step, prefill
+  stamp "P: profiles"
+  command -v nsys > /dev/null || (apt-get install -y -qq cuda-nsight-systems-$(echo $CUDA_VERSION | cut -d. -f1-2 | tr . -)) \
+    > $W/nsys_install.log 2>&1
+  EB="/opt/im/bin/python lab/pk1/engine_bench.py --gguf $G --seq-ctx 1024"
+  MTPENV="PK1_SPEC=1 IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192"
+  env $MTPENV PK1_LABEL=eb_mtp timeout 1200 $EB --widths 1,8,32 --repeats 2 > $W/eb_mtp.jsonl 2> $W/eb_mtp.err
+  tail -n 1 $W/eb_mtp.jsonl | cut -c1-1500
+  NS="nsys profile -t cuda --cuda-graph-trace=node -f true"
+  env $MTPENV PK1_LABEL=pw1 timeout 900 $NS -o $W/pw1 $EB --widths 1 --repeats 1 > $W/pw1.jsonl 2> $W/pw1.err
+  env PK1_SPEC=0 IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192 PK1_LABEL=ppf timeout 900 $NS -o $W/ppf $EB --widths 32 \
+    --repeats 1 --limit 1 > $W/ppf.jsonl 2> $W/ppf.err
+  for r in pw1 ppf; do nsys stats -r cuda_gpu_kern_sum,cuda_api_sum --format csv -o $W/$r $W/$r.nsys-rep > /dev/null 2>&1; done
+  ls $W/*.csv
+fi
 
 pack
 stamp "S1-DONE"

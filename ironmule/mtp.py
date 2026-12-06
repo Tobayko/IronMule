@@ -22,6 +22,11 @@ Whether to draft is measured, not assumed (`DraftChoice`): per load band (runnin
 seconds per produced token of steps with and without its drafts, draft calls included, and drafts only where that
 is cheaper, trying the other side now and then. On a Kaggle T4 x2 with Qwen3.6-35B-A3B the three draft calls cost
 as much as a one-row step and MTP lost 9-20 % from 8 requests on (docs/LAB.md, 2026-12-06).
+
+A band where plain steps were clearly cheaper (by more than OFF_MARGIN) is switched off: no drafts there, and no
+catch-up either. A target call whose requests make up such a band skips the MTP layer, and those requests lose
+their MTP cache for the rest of their life. On an RTX PRO 6000 the catch-up of every step and prompt cost the MTP
+arm 14 % at 8 clients and 34 % at 32 against plain (docs/LAB.md, 2026-12-06, session 2).
 """
 from __future__ import annotations
 
@@ -50,17 +55,24 @@ class DraftChoice:
 
     BANDS = (1, 2, 4, 8, 16, 32, 64, 128, 256)
     MIN_STEPS, EXPLORE, WEIGHT = 6, 16, 0.2
+    OFF_MARGIN = 0.9  # plain below this share of the drafts' cost: the band is off for good
 
     def __init__(self) -> None:
         self.cost: dict[tuple[int, bool], float] = {}
         self.count: dict[tuple[int, bool], int] = {}
         self.steps: dict[int, int] = {}
+        self.off_bands: set[int] = set()
+
+    def off(self, running: int) -> bool:
+        return self.band(running) in self.off_bands
 
     def band(self, running: int) -> int:
         return next((b for b in self.BANDS if running <= b), self.BANDS[-1])
 
     def draft(self, running: int) -> bool:
         band = self.band(running)
+        if band in self.off_bands:
+            return False
         self.steps[band] = n = self.steps.get(band, 0) + 1
         for side in (True, False):  # drafts first: their acceptance is the unknown
             if self.count.get((band, side), 0) < self.MIN_STEPS:
@@ -75,10 +87,15 @@ class DraftChoice:
         per = seconds / tokens
         self.cost[key] = per if key not in self.cost else (1 - self.WEIGHT) * self.cost[key] + self.WEIGHT * per
         self.count[key] = self.count.get(key, 0) + 1
+        band = key[0]
+        if (all(self.count.get((band, side), 0) >= self.MIN_STEPS for side in (True, False))
+                and self.cost[(band, False)] < self.OFF_MARGIN * self.cost[(band, True)]):
+            self.off_bands.add(band)
 
     def summary(self) -> dict[str, Any]:
-        return {str(band): {("mtp" if side else "plain"): round(1e3 * cost, 3) for (b, side), cost in
-                            sorted(self.cost.items()) if b == band} for band in sorted({b for b, _ in self.cost})}
+        return {str(band): {**{("mtp" if side else "plain"): round(1e3 * cost, 3) for (b, side), cost in
+                               sorted(self.cost.items()) if b == band}, "off": band in self.off_bands}
+                for band in sorted({b for b, _ in self.cost})}
 
 
 class MtpDrafter:
@@ -154,6 +171,8 @@ class MtpDrafter:
         self.first: dict[int, int] = {}  # sequence -> position of the first of those
         self.pending: dict[int, int] = {}  # sequence -> position of its last sampled token when it was drafted for
         self.held = {seq: () for seq in range(self.n_seq)}  # the engine's slot count (`len(drafter.held)`)
+        self.lost: set[int] = set()  # sequences whose MTP cache was dropped in an off band, until they end
+        self.skipped = 0  # target calls the MTP layer skipped
         self.stop = _Counts()
         self.choice = DraftChoice()
         self._step: tuple[bool, float] | None = None  # this step's side and its draft seconds, for end_step
@@ -199,6 +218,18 @@ class MtpDrafter:
             return
         n = len(rows)
         self.calls += 1
+        seqs = {seq for _, _, seq, _ in rows}
+        if self.choice.off(len(seqs)):  # an off band: no catch-up, and these requests leave MTP for good
+            self.skipped += 1
+            for seq in seqs - self.lost:
+                self._drop(seq)
+                self.lost.add(seq)
+            return
+        if self.lost & seqs:
+            rows = [r for r in rows if r[2] not in self.lost]
+            if not rows:
+                return
+            n = len(rows)
         if self.dev and n > self.n_batch:
             raise RuntimeError("a target call exceeds the device buffer of hidden rows")
         h = None if self.dev else np.ctypeslib.as_array(L.llama_get_embeddings_nextn(self.e.ctx), shape=(n, self.n_embd))
@@ -296,7 +327,7 @@ class MtpDrafter:
         if self.dev:
             beg, n, call = rows
             if call != self.calls:  # another target call overwrote the rows: start the request's MTP cache afresh
-                self.release(seq)
+                self._drop(seq)
                 return
             self.L.llama_get_embeddings_nextn_rows(self.e.ctx, beg + min(accepted, n - 1), 1, self._ptr(self.kept[seq]))
         else:
@@ -307,6 +338,10 @@ class MtpDrafter:
 
     def release(self, seq: int) -> None:
         """The request ended: its MTP cache and kept row go (prefix reuse is off under MTP)."""
+        self._drop(seq)
+        self.lost.discard(seq)  # the slot's next request starts with MTP again
+
+    def _drop(self, seq: int) -> None:
         if 0 <= seq < self.n_seq:
             self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
             self.kept[seq] = 0.0
@@ -320,6 +355,7 @@ class MtpDrafter:
         self.last = [-1] * self.n_seq
         self.rows.clear()
         self.pending.clear()
+        self.lost.clear()
 
     def end_step(self, seconds: float, running: int, draft_rows: int, tokens: int) -> None:
         """The target's step took `seconds` (its catch-up call included) and made `tokens` tokens."""
@@ -331,7 +367,7 @@ class MtpDrafter:
 
     def summary(self) -> dict[str, Any]:
         return {"kind": "mtp", "k": self.k, "max_running": self.max_running, "device_rows": self.dev,
-                **self.stop.summary(),
+                "skipped_calls": self.skipped, **self.stop.summary(),
                 "ms_per_token": self.choice.summary()}
 
     def close(self) -> None:
