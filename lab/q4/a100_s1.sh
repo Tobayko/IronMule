@@ -4,8 +4,8 @@
 #   bash lab/q4/a100_s1.sh SHA > /work/q4.log 2>&1      (SHA: the llama.cpp commit, tools/build_ggml.py --upstream)
 #
 #   V   vLLM, once (no earlier data for this model): Qwen/Qwen4-35B-A3B-FP8 as the vLLM recipe serves it (MTP with 3
-#       drafts), adapted to the A100 (no NVFP4 there): an FP8 KV cache, then auto; then the same without
-#       speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
+#       drafts) with the KV cache it accepts on the card (NVFP4 on Blackwell, then FP8, then auto); then the
+#       same without speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
 #       the factual check at 8 clients. The server's own version and flags are logged.
 #   I   IronMule: ggml-org's Qwen4-35B-A3B Q4_K_M (shards merged into one file) through `ironmule serve --agent on`
 #       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark, both with
@@ -23,6 +23,7 @@ pack() { (cd $W && tar czf /work/q4.tgz --exclude='st' --exclude='*.gguf' * 2>/d
 trap pack EXIT
 stamp "IronMule $(git log --oneline -1)"
 nvidia-smi --query-gpu=name,memory.total,clocks.max.sm,power.limit,driver_version --format=csv,noheader | tee $W/gpu.txt
+CC=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -n 1 | tr -d .)  # 80 on an A100, 120 on an RTX PRO 6000
 nproc; free -g | head -2; df -h /work | tail -1
 python3 -c "import vllm, torch; print('vllm', vllm.__version__, 'torch', torch.__version__, 'cuda', torch.version.cuda)" | tee $W/vllm_version.txt
 
@@ -43,7 +44,7 @@ command -v git > /dev/null || (apt-get update -qq && apt-get install -y -qq git)
 JOBS=$(awk '$1 != "max" {print int($1 / $2)}' /sys/fs/cgroup/cpu.max 2>/dev/null); [ "${JOBS:-0}" -gt 0 ] || JOBS=$(nproc)
 python3 -m venv /opt/im && /opt/im/bin/pip install -q -e ".[cpu]" jinja2 diskcache cmake ninja > $W/pip.log 2>&1
 export PATH=$PATH:/opt/im/bin  # cmake and ninja for the build, after the image's own tools
-/opt/im/bin/python tools/build_ggml.py --cuda 80 --upstream $SHA --jobs $JOBS --env-file $W/ggml.env > $W/build.log 2>&1
+/opt/im/bin/python tools/build_ggml.py --cuda $CC --upstream $SHA --jobs $JOBS --env-file $W/ggml.env > $W/build.log 2>&1
 tail -3 $W/build.log
 source $W/ggml.env
 cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama-gguf-split -j $JOBS >> $W/build.log 2>&1
@@ -91,7 +92,10 @@ vllm_down() { kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; sleep 5; }
 if [[ $PHASES == *V* ]]; then
 SPEC='{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
 VCFG=""
-for kv in "--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype auto"; do
+KVS=("--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype auto")
+# the recipe's NVFP4 KV cache needs Blackwell; Ampere has no FP8 KV in Triton either (A100 pod of 2026-12-06)
+[ $CC -ge 100 ] && KVS=("--kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8" "${KVS[@]}")
+for kv in "${KVS[@]}"; do
   if vllm_up vllm_mtp $kv --speculative-config "$SPEC"; then VCFG=$kv; break; fi
   vllm_down
 done
