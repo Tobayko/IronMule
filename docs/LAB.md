@@ -5307,3 +5307,37 @@ to the earlier MTP run and with device rows off, and acceptance is 0.99. At 4 re
 and plain 32.9 ms, so it kept drafting. The CPU backend has no events, so llama.cpp extracts the rows to the host
 there: the device path is covered by unit tests only until a GPU run.
 
+
+### 2026-12-06 — Q4 on Kaggle T4 x2: Qwen4-35B-A3B Q4_K_M runs on CUDA (plain); the MTP arm ran out of memory
+
+Commit cdc04bd. llama.cpp 2ed8d09 (`--cuda 75 --upstream`), no IronMule patch sets. Model: ggml-org's
+Qwen4-35B-A3B Q4_K_M (three shards) with the Q8_0 MTP sidecar, split by layer over two T4s. Placement:
+
+- CUDA0 10.16 GB, CUDA1 9.70 GB.
+- The 20B n-gram table (IQ4_NL) is mapped on the CPU (10.99 GB), read lazily.
+- Loading took 91 s.
+
+Measured with `lab/pk1/engine_bench.py`: 32 new tokens, greedy, two repeats. Results:
+`lab/q4/results/kaggle_t4x2_qwen4_run1/`.
+
+| plain | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| tok/s | 29.0 / 32.0 | 51.3 / 57.2 | 67.3 / 69.7 |
+| decode step (rows) | 25.4 / 22.1 ms (1.0) | 72.4 / 61.8 ms (7.8) | 131.4 / 118.7 ms (25.4) |
+| prefill / wall | 2.5 / 8.8 s | 2.7 / 5.0 s | 10.1 / 15.2 s |
+
+- Qwen4 runs 25-33 % slower than Qwen3.6 on the same pair of cards (44 / 79 / 99 tok/s).
+- Each prompt was prefilled in its own call: 32 calls at 32 clients, two thirds of the wall time. This is the part
+  the A100 session's packed arm (PK1, `IRONMULE_GGML_PACK=1`) targets.
+- The MTP arm failed before its first measurement. Cause:
+  - PAD1's start-up padding measured up to 128 all-logits rows of one sequence.
+  - Above the backend sampler's 8 outputs per sequence, the engine detaches the on-device argmax and attaches it
+    again. Each `llama_set_sampler` re-reserves the whole schedule, at 25-110 ms each.
+  - After 1,444 re-reserves, CUDA1 could not allocate the compute buffer.
+- Fix (7e25945): start-up measurements ask for at most the last 8 outputs of a sequence, so the sampler stays
+  attached. The MTP-only re-run is queued on Kaggle.
+- CPU check of PK1 on a hybrid model with this llama.cpp:
+  - Setup: Qwen3.5-0.8B Q4_K_M, 4 prompts of 20-37 tokens, 48 new tokens, packing forced on the CPU.
+  - Result: one native call of 108 rows, and the tokens matched one call per prompt on 4 of 4 prompts.
+  - The recurrent state's split into equal-length micro-batches holds there. Its GPU speed is the A100 session's
+    to measure.
