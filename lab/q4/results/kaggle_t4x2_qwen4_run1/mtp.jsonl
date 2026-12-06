@@ -1,0 +1,1 @@
+{"label": "mtp", "load_s": 276.9, "settings": {"flash_attn": true, "kv_unified": false, "kv_f32": false}, "gpu_layers": 999}

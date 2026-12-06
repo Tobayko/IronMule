@@ -1708,3 +1708,29 @@ def test_flash_attention_and_recurrent_models_across_llama_cpp_versions():
 
     assert ge.model_is_recurrent(Bindings, "qwen4") and not ge.model_is_recurrent(Bindings, "qwen3")
     assert not ge.model_is_recurrent(object(), "qwen4")  # bindings without those functions (4227c9b)
+
+
+@pytest.mark.parametrize("greedy", [False, True])
+def test_start_up_measurements_keep_a_sequences_outputs_within_the_backend_samplers_limit(greedy):
+    """Q4: with the device's argmax (backend samplers) a call takes at most MAX_OUTPUTS_PER_SEQ outputs of a
+    sequence; PAD1's and KG's measurements of up to max_rows rows of one sequence must not detach the samplers."""
+    from types import SimpleNamespace
+
+    from ironmule import ggml_engine as ge
+
+    engine = object.__new__(ge.GgmlEngine)
+    calls = []
+    engine.L = SimpleNamespace(llama_vocab_bos=lambda vocab: 1)
+    engine.vocab, engine.max_rows = None, 20
+    engine._greedy = [object()] if greedy else []
+    engine._clear = lambda: None
+    engine._rewind = lambda seq, keep, bos: None
+    engine._decode = lambda rows: calls.append(rows) or []
+    engine.measure_padding(repeats=1)
+    engine._step_prices([3, 16], repeats=1)
+    timed = [rows for rows in calls if rows[0][1] == 64]
+    assert {len(rows) for rows in timed} == set(range(1, 21))
+    for rows in timed:
+        outputs = [pos for _, pos, _, out in rows if out]
+        expected = min(len(rows), ge.MAX_OUTPUTS_PER_SEQ) if greedy else len(rows)
+        assert len(outputs) == expected and outputs[-1] == rows[-1][1]  # always the last rows

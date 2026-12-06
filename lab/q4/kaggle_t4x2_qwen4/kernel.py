@@ -12,6 +12,7 @@ import subprocess
 
 SHA = "__SHA__"
 LLAMA = "__LLAMA__"
+ARMS = "__ARMS__".split(",")  # e.g. plain,mtp
 W = "/kaggle/working"
 R = "/tmp/IronMule"
 M = "/tmp/m"
@@ -44,7 +45,11 @@ MTP = f"{M}/mtp-Qwen4-35B-A3B-Q8_0.gguf"
 bench = f"python lab/pk1/engine_bench.py --gguf {G} --widths 1,8,32 --repeats 2 --seq-ctx 1024"
 for label, extra in (("plain", "PK1_SPEC=0"),
                      ("mtp", f"PK1_SPEC=1 IRONMULE_GGML_MTP={MTP} IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128")):
+    if label not in ARMS:
+        continue
     sh(f"CUDA_VISIBLE_DEVICES=0,1 {extra} PK1_LABEL={label} timeout 2700 {bench} > {W}/{label}.jsonl 2> {W}/{label}.err; "
        f"cat {W}/{label}.jsonl; grep -E 'Error|error:|Traceback|GGML_ASSERT|out of memory|h_nextn|buffer size' "
-       f"{W}/{label}.err | tail -12", check=False)
+       f"{W}/{label}.err | tail -12; echo reserves $(grep -c 'sched_reserve: .*compute buffer size' {W}/{label}.err); "
+       f"grep -E 'model buffer size|RS buffer size|KV buffer size|h_nextn buffer' {W}/{label}.err | sort | uniq -c; "
+       f"gzip -f {W}/{label}.err", check=False)
 print("ALL-DONE", flush=True)

@@ -1062,6 +1062,14 @@ class GgmlEngine:
                     "pilot": self.pilot is not None, "argmax_only": self._argmax_only is not None,
                     "context_build_s": round(self.context_build_s, 3)}, default=str) + "\n")
 
+    def _first_output(self, t: int) -> int:
+        """The first of t rows of one sequence that a measurement asks logits for. All of them, but with the device's
+        argmax at most the last MAX_OUTPUTS_PER_SEQ: llama.cpp's backend sampler takes no more of a sequence a call,
+        and detaching it for the call re-reserves the whole graph twice (25-110 ms on a T4 x2 with Qwen4, 2026-12-06),
+        and with whole logits rows a larger compute buffer, which ran a T4 out of memory. The logits rows left out
+        cost about a percent of the step (one lm_head pass reads its weights once); a served step never has more."""
+        return max(0, t - MAX_OUTPUTS_PER_SEQ) if getattr(self, "_greedy", None) else 0
+
     def _step_prices(self, counts: Any, repeats: int = 5) -> dict[int, float]:
         """Seconds of a step of t tokens of one sequence at positions 64+ (median of `repeats`), for each t in `counts`."""
         bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
@@ -1070,9 +1078,10 @@ class GgmlEngine:
         prices: dict[int, float] = {}
         for t in counts:
             times = []
+            first = self._first_output(t)
             for _ in range(repeats + 1):
                 started = time.perf_counter()
-                self._decode([(bos, 64 + j, 0, True) for j in range(t)])
+                self._decode([(bos, 64 + j, 0, j >= first) for j in range(t)])
                 times.append(time.perf_counter() - started)
                 self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
@@ -1324,9 +1333,10 @@ class GgmlEngine:
         prices: dict[int, float] = {}
         for t in range(1, self.max_rows + 1):
             times = []
+            first = self._first_output(t)
             for _ in range(repeats + 1):
                 started = time.perf_counter()
-                self._decode([(bos, 64 + j, 0, True) for j in range(t)])
+                self._decode([(bos, 64 + j, 0, j >= first) for j in range(t)])
                 times.append(time.perf_counter() - started)
                 self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
