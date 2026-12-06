@@ -59,6 +59,7 @@ OPTION_BOUND = 1.005  # GG3 (owner, 2026-11-11): a llama.cpp option serves withi
 # tokens per second at 16-32 requests when every waiting prompt that fits one call goes in, as llama-server does.
 # 0 (the default) means one call's size (the sequence length); a number sets the budget.
 PROMPT_BUDGET = int(os.environ.get("IRONMULE_GGML_PROMPT_BUDGET", 0))
+MAX_OUTPUTS_PER_SEQ = 8  # Q4: backend-sampled outputs of one sequence a call: the last token and speculation's 7 drafts
 PASSED_OVER = 8
 COLLECTIVE = os.environ.get("IRONMULE_GGML_COLLECTIVE", "1") != "0"  # SP4
 # PAD1: measure a step's price by its token count at the start (on GPUs; "1" also on CPUs, "0" never) and fill a step
@@ -1393,8 +1394,13 @@ class GgmlEngine:
         for i, (token, pos, seq, logits) in enumerate(rows):
             b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, pos, 1, int(logits)
             b.seq_id[i][0] = seq
-        if self.L.llama_decode(self.ctx, b) != 0:
-            raise RuntimeError("llama_decode failed")
+        seqs = sorted({row[2] for row in rows if row[3]})
+        self._raw_logits(True, seqs)  # whole rows: the probability, not only the argmax
+        try:
+            if self.L.llama_decode(self.ctx, b) != 0:
+                raise RuntimeError("llama_decode failed")
+        finally:
+            self._raw_logits(False, seqs)
         out = []
         for i, (_, _, _, logits) in enumerate(rows):
             if logits:
@@ -1427,6 +1433,8 @@ class GgmlEngine:
         params.kv_unified = bool(kv_unified)
         if getattr(self, "recurrent", False) and has_field(params, "n_rs_seq"):
             params.n_rs_seq = MAX_DRAFT  # Q4: rejected drafts are rolled back out of the recurrent state
+        if has_field(params, "n_outputs_max_per_seq"):  # Q4: a verify row per draft under backend sampling
+            params.n_outputs_max_per_seq = MAX_OUTPUTS_PER_SEQ
         if DEFRAG > 0 and has_field(params, "defrag_thold"):  # KVD1: compaction at this share of holes (4227c9b)
             params.defrag_thold = DEFRAG
         if kv_f32:  # GG1, second amendment: the KV cache in full precision (GGML_TYPE_F32) instead of f16
@@ -1443,6 +1451,7 @@ class GgmlEngine:
         self.ctx = L.llama_init_from_model(self.model, params)
         if not self.ctx:
             raise ValueError("llama.cpp could not create a context")
+        self._greedy = self._backend_greedy(ids)
         self._threadpool = self._attach_threadpool(threads, POLL)
         self.vocab = L.llama_model_get_vocab(self.model)
         self.n_vocab = L.llama_vocab_n_tokens(self.vocab)
@@ -1626,6 +1635,45 @@ class GgmlEngine:
         except Exception:  # noqa: BLE001 - the per-row loop fills it
             return None
 
+    def _backend_greedy(self, n_seq: int) -> list[Any]:
+        """Q4: current llama.cpp picks each output row's argmax on the device when every sequence has a greedy backend
+        sampler, and then copies no logits row to the host (Qwen4: 248,320 floats a row). [] where the bindings lack it
+        (4227c9b, whose AM1 patch does the same) or IRONMULE_BACKEND_ARGMAX=0."""
+        L = self.L
+        if (os.environ.get("IRONMULE_BACKEND_ARGMAX", "1") == "0" or not hasattr(L, "llama_set_sampler")
+                or not hasattr(L, "llama_get_sampled_token_ith")):
+            return []
+        chains = []
+        for seq in range(n_seq):
+            chain = L.llama_sampler_chain_init(L.llama_sampler_chain_default_params())
+            L.llama_sampler_chain_add(chain, L.llama_sampler_init_greedy())
+            chains.append(chain)
+            if not L.llama_set_sampler(self.ctx, seq, chain):
+                for done, other in enumerate(chains[:-1]):
+                    L.llama_set_sampler(self.ctx, done, None)
+                for other in chains:
+                    L.llama_sampler_free(other)
+                return []
+        return chains
+
+    def _raw_logits(self, on: bool, seqs: Sequence[int]) -> None:
+        """Detach (on) or re-attach the greedy backend samplers of `seqs`, for a call that reads whole logits rows. A
+        chain is initialised once by llama.cpp, so a re-attached sequence gets a new one and the detached one is freed."""
+        L, greedy = self.L, getattr(self, "_greedy", None) or []
+        for seq in seqs:
+            if seq >= len(greedy):
+                continue
+            if on:
+                L.llama_set_sampler(self.ctx, seq, None)
+                continue
+            chain = L.llama_sampler_chain_init(L.llama_sampler_chain_default_params())
+            L.llama_sampler_chain_add(chain, L.llama_sampler_init_greedy())
+            if not L.llama_set_sampler(self.ctx, seq, chain):
+                L.llama_sampler_free(chain)
+                raise RuntimeError(f"llama.cpp refused a greedy sampler for sequence {seq}")
+            L.llama_sampler_free(greedy[seq])
+            greedy[seq] = chain
+
     def _decode_once(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
         b = self._batch_for(len(rows))
         views = getattr(self, "_bf1", None)
@@ -1639,6 +1687,40 @@ class GgmlEngine:
                 b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, pos, 1, int(logits)
                 b.seq_id[i][0] = seq
         built = time.monotonic_ns() if TRACE else 0  # PF2 (trace only)
+        if getattr(self, "_greedy", None):  # Q4: the argmax of each output row, taken on the device
+            counts: dict[int, int] = {}
+            for row in rows:
+                if row[3]:
+                    counts[row[2]] = counts.get(row[2], 0) + 1
+            # backend sampling takes at most n_outputs_max_per_seq outputs of a sequence a call (measurements ask more)
+            raw = sorted(seq for seq, n in counts.items() if n > MAX_OUTPUTS_PER_SEQ)
+            self._raw_logits(True, raw)
+            try:
+                status = self.L.llama_decode(self.ctx, b)
+                if status == 1 and evict and getattr(self, "pool", None) is not None:
+                    with self._lock:
+                        while self.pool._evict(None):
+                            pass
+                    status = self.L.llama_decode(self.ctx, b)
+            finally:
+                self._raw_logits(False, raw)
+            if TRACE:
+                self._tl_marks = (built, time.monotonic_ns())
+            if status != 0:
+                raise RuntimeError("llama_decode failed")
+            out = []
+            for i, row in enumerate(rows):
+                if not row[3]:
+                    continue
+                if row[2] in raw:
+                    ptr = self.L.llama_get_logits_ith(self.ctx, i)
+                    out.append(int(self.np.ctypeslib.as_array(ptr, shape=(self.n_vocab,)).argmax()))
+                    continue
+                token = int(self.L.llama_get_sampled_token_ith(self.ctx, i))
+                if token < 0:
+                    raise RuntimeError("llama.cpp returned no sampled token for an output row")
+                out.append(token)
+            return out
         am = getattr(self, "_argmax_only", None)
         if am is not None:  # AM1: only each output row's argmax leaves the GPU
             am(1)
@@ -2422,8 +2504,12 @@ class GgmlEngine:
         for i, token in enumerate(tokens):
             b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, i, 1, int(i >= len(lead))
             b.seq_id[i][0] = 0
-        if self.L.llama_decode(self.ctx, b) != 0:
-            raise RuntimeError("llama_decode failed")
+        self._raw_logits(True, [0])
+        try:
+            if self.L.llama_decode(self.ctx, b) != 0:
+                raise RuntimeError("llama_decode failed")
+        finally:
+            self._raw_logits(False, [0])
         total = 0.0
         for j, target in enumerate(ids[1:]):
             row = np.ctypeslib.as_array(self.L.llama_get_logits_ith(self.ctx, len(lead) + j),
@@ -2501,6 +2587,9 @@ class GgmlEngine:
         if getattr(self, "ctx", None):
             self.L.llama_free(self.ctx)
             self.ctx = None
+        for chain in getattr(self, "_greedy", None) or []:  # after the context that used them
+            self.L.llama_sampler_free(chain)
+        self._greedy = []
 
     def kv_cell_bytes(self) -> int:
         """Bytes one KV cell (one token of one sequence) takes in every layer: K and V of every KV head, f16 or f32."""
