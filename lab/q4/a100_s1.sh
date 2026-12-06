@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Q4 session 1 (2026-12-06, owner: Qwen4 35B against vLLM on a RunPod A100 80GB, Q4_K_M against vLLM's FP8): the
+# first measurements of Qwen4-35B-A3B. Pod image vllm/vllm-openai:qwen4 (vLLM with Qwen4, nvcc and cuBLAS headers).
+#   bash lab/q4/a100_s1.sh SHA > /work/q4.log 2>&1      (SHA: the llama.cpp commit, tools/build_ggml.py --upstream)
+#
+#   V   vLLM, once (no earlier data for this model): Qwen/Qwen4-35B-A3B-FP8 as the vLLM recipe serves it (MTP with 3
+#       drafts), adapted to the A100 where it refuses a flag: an NVFP4 KV cache, then FP8, then auto; then the same
+#       without speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
+#       the factual check at 8 clients. The server's own version and flags are logged.
+#   I   IronMule: ggml-org's Qwen4-35B-A3B Q4_K_M (shards merged into one file) through `ironmule serve --agent on`
+#       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark.
+#   L   diagnostic: stock llama-server at SHA with the MTP sidecar (3 drafts), the same benchmark: what llama.cpp's
+#       own MTP gives on this card.
+# Result: tok/s per width (median of the repeats) and first-token p50, IronMule against each vLLM configuration.
+set -uo pipefail
+SHA=$1
+W=/work/q4
+mkdir -p $W /models
+cd /work/IronMule
+stamp() { echo "== $(date +%H:%M:%S) $*"; }
+pack() { (cd $W && tar czf /work/q4.tgz --exclude='st' --exclude='*.gguf' * 2>/dev/null); }
+trap pack EXIT
+stamp "IronMule $(git log --oneline -1)"
+nvidia-smi --query-gpu=name,memory.total,clocks.max.sm,power.limit,driver_version --format=csv,noheader | tee $W/gpu.txt
+nproc; free -g | head -2; df -h /work | tail -1
+python3 -c "import vllm, torch; print('vllm', vllm.__version__, 'torch', torch.__version__, 'cuda', torch.version.cuda)" | tee $W/vllm_version.txt
+
+stamp "setup: IronMule venv, llama.cpp build, downloads (in parallel)"
+dl() {  # repo dir patterns...
+  local repo=$1 dir=$2; shift 2
+  python3 -c "import sys; from huggingface_hub import snapshot_download as s; print(s(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None, max_workers=16))" "$repo" "$dir" "$@"
+}
+( dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "rc=$?" >> $W/dl_fp8.log ) &
+( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
+    > $W/dl_gguf.log 2>&1; echo "rc=$?" >> $W/dl_gguf.log ) &
+python3 -m venv /opt/im && /opt/im/bin/pip install -q -e ".[cpu]" jinja2 diskcache cmake ninja > $W/pip.log 2>&1
+/opt/im/bin/python tools/build_ggml.py --cuda 80 --upstream $SHA --jobs $(nproc) --env-file $W/ggml.env > $W/build.log 2>&1
+tail -3 $W/build.log
+source $W/ggml.env
+cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama-gguf-split -j $(nproc) >> $W/build.log 2>&1
+wait
+tail -1 $W/dl_fp8.log $W/dl_gguf.log
+G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
+$LLAMA_CPP_LIB_PATH/llama-gguf-split --merge /models/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf $G > $W/merge.log 2>&1
+tail -1 $W/merge.log; ls -la $G && rm -f /models/gguf/Qwen4-35B-A3B-Q4_K_M-0000*
+MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf
+
+bench() {  # url engine model label [extra]
+  local url=$1 eng=$2 model=$3 label=$4; shift 4
+  /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 1,8,32 --repeats 3 \
+    --label $label "$@" > $W/http_$label.jsonl 2> $W/http_$label.err
+  /opt/im/bin/python -c "import json,sys;[print(r.get('label'),r.get('warmup_s') or (r['repeat'],r['width'],r['tok_s'],r['ttft_p50_ms'],r.get('quality'))) for r in map(json.loads,open(sys.argv[1]))]" $W/http_$label.jsonl
+  tail -2 $W/http_$label.err
+  /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 8 --repeats 1 --quality \
+    --label ${label}_q > $W/http_${label}_q.jsonl 2>> $W/http_$label.err
+  grep -o '"quality": "[0-9/]*"' $W/http_${label}_q.jsonl
+  pack
+}
+ready() {  # url pid -> 0 once the server lists its models, 1 when the process ended first
+  until curl -sf $1/v1/models > /dev/null; do kill -0 $2 2>/dev/null || return 1; sleep 5; done
+}
+
+stamp "V: vLLM"
+vllm_up() {  # label, extra flags...
+  local label=$1; shift
+  VLLM_USE_RUST_FRONTEND=1 vllm serve /models/fp8 --served-model-name compare --trust-remote-code \
+    --enable-prefix-caching --tensor-parallel-size 1 --max-model-len 4096 --max-num-seqs 32 \
+    --gpu-memory-utilization 0.90 --language-model-only --disable-flashinfer-autotune --host 127.0.0.1 --port 8001 \
+    "$@" > $W/serve_$label.log 2>&1 &
+  VPID=$!
+  local t0=$(date +%s)
+  if ready http://127.0.0.1:8001 $VPID; then
+    stamp "vLLM $label up after $(( $(date +%s) - t0 )) s: $*"; return 0
+  fi
+  stamp "vLLM $label failed: $*"; grep -iE "error|not supported|unsupported" $W/serve_$label.log | tail -3; return 1
+}
+vllm_down() { kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; sleep 5; }
+SPEC='{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+VCFG=""
+for kv in "--kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" \
+          "--kv-cache-dtype auto"; do
+  if vllm_up vllm_mtp $kv --speculative-config "$SPEC"; then VCFG=$kv; break; fi
+  vllm_down
+done
+if [ -n "$VCFG" ]; then
+  echo "$VCFG" > $W/vllm_kv.txt
+  bench http://127.0.0.1:8001 vllm compare vllm_mtp
+  vllm_down
+  if vllm_up vllm_plain $VCFG; then bench http://127.0.0.1:8001 vllm compare vllm_plain; fi
+  vllm_down
+fi
+
+stamp "I: IronMule"
+ST=$W/st
+/opt/im/bin/python -c "from pathlib import Path; from ironmule_product.state import ProductStore; ProductStore(Path('$ST')).setup('server')"
+im_arm() {  # label, extra env... (IronMule's own kernel library is not built for this llama.cpp: KG off)
+  local label=$1; shift
+  (unset IRONMULE_COMPARE_LOCAL_KEY; env IRONMULE_KG=0 IRONMULE_W4=0 IRONMULE_GGML_SEQ_CTX=4096 "$@" \
+     /opt/im/bin/python -m ironmule_cli serve --gguf $G --state-dir $ST --agent on --no-thinking \
+     --api-key-env IRONMULE_COMPARE_LOCAL_KEY --host 127.0.0.1 --port 8002 > $W/serve_$label.log 2>&1) &
+  local pid=$! t0=$(date +%s)
+  if ready http://127.0.0.1:8002 $pid; then
+    stamp "IronMule $label up after $(( $(date +%s) - t0 )) s: $*"
+    grep -E '"ggml_gate"|"ggml_sequences"|"agent"|"harnessing"|"ggml_kernel' $W/serve_$label.log | cut -c1-400
+    bench http://127.0.0.1:8002 ironmule gguf/Qwen4-35B-A3B-Q4_K_M $label
+  else
+    stamp "IronMule $label did not start"; grep -vE "llama_model_loader|print_info|create_tensor" $W/serve_$label.log | tail -20
+  fi
+  pkill -f "[i]ronmule_cli serve"; sleep 10
+}
+im_arm ironmule
+im_arm ironmule_pack IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192
+
+stamp "L: llama-server with MTP"
+$LLAMA_CPP_LIB_PATH/llama-server -m $G --spec-type draft-mtp -md $MTP --spec-draft-n-max 3 -np 32 -c 131072 -ngl 99 \
+  -fa on --jinja --chat-template-kwargs '{"enable_thinking":false}' --host 127.0.0.1 --port 8003 > $W/serve_llama.log 2>&1 &
+LPID=$!
+if ready http://127.0.0.1:8003 $LPID; then
+  bench http://127.0.0.1:8003 llama_cpp compare llama_mtp
+else
+  stamp "llama-server did not start"; tail -5 $W/serve_llama.log
+fi
+kill $LPID 2>/dev/null
+pack
+stamp "S1-DONE"
