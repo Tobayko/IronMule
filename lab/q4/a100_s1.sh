@@ -34,12 +34,17 @@ dl() {  # repo dir patterns...
 ( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
     > $W/dl_gguf.log 2>&1; echo "rc=$?" >> $W/dl_gguf.log ) &
 command -v git > /dev/null || (apt-get update -qq && apt-get install -y -qq git) > $W/apt.log 2>&1
+# current llama.cpp includes nvml.h for CUDA; the vLLM image has the runtime only (pod of 2026-12-06)
+[ -f /usr/local/cuda/include/nvml.h ] || (apt-get update -qq &&
+  apt-get install -y -qq cuda-nvml-dev-$(echo $CUDA_VERSION | cut -d. -f1-2 | tr . -)) >> $W/apt.log 2>&1
+# nproc shows the host's cores (112 on that pod), the container's quota was 11.9: as many jobs as the quota
+JOBS=$(awk '$1 != "max" {print int($1 / $2)}' /sys/fs/cgroup/cpu.max 2>/dev/null); [ "${JOBS:-0}" -gt 0 ] || JOBS=$(nproc)
 python3 -m venv /opt/im && /opt/im/bin/pip install -q -e ".[cpu]" jinja2 diskcache cmake ninja > $W/pip.log 2>&1
 export PATH=$PATH:/opt/im/bin  # cmake and ninja for the build, after the image's own tools
-/opt/im/bin/python tools/build_ggml.py --cuda 80 --upstream $SHA --jobs $(nproc) --env-file $W/ggml.env > $W/build.log 2>&1
+/opt/im/bin/python tools/build_ggml.py --cuda 80 --upstream $SHA --jobs $JOBS --env-file $W/ggml.env > $W/build.log 2>&1
 tail -3 $W/build.log
 source $W/ggml.env
-cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama-gguf-split -j $(nproc) >> $W/build.log 2>&1
+cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama-gguf-split -j $JOBS >> $W/build.log 2>&1
 wait
 tail -1 $W/dl_fp8.log $W/dl_gguf.log
 G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
