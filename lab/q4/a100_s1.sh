@@ -15,7 +15,7 @@
 set -uo pipefail
 SHA=$1
 PHASES=${PHASES:-VI}  # V: vLLM, I: IronMule, P: profiles (a second run on the same pod: nothing downloaded again)
-W=/work/q4
+W=${W:-/work/q4}  # results; a later run on the same pod names its own directory
 mkdir -p $W /models
 cd /work/IronMule
 stamp() { echo "== $(date +%H:%M:%S) $*"; }
