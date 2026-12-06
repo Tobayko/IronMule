@@ -45,16 +45,25 @@ class MtpDrafter:
         L = self.L = engine.L
         self.e, self.np, self.k = engine, np, max(1, int(k))
         self.max_running = max_running
-        mparams = L.llama_model_default_params()
-        mparams.n_gpu_layers = engine.gpu_layers if engine.gpu_layers else 0
-        if has_field(mparams, "load_mtp"):
-            mparams.load_mtp = True  # the sidecar's NextN block (llama.cpp sets it for --spec-type draft-mtp)
-        self.model = L.llama_model_load_from_file(str(gguf).encode(), mparams)
-        if not self.model:
-            raise ValueError(f"llama.cpp could not load the MTP head {gguf}")
+        # "self": the target GGUF carries the MTP layer and was loaded with it (llama.cpp's MTP context against the
+        # target model); otherwise a sidecar GGUF with the NextN block (llama.cpp sets load_mtp for draft-mtp)
+        self.own = gguf != "self"
+        if self.own:
+            mparams = L.llama_model_default_params()
+            mparams.n_gpu_layers = engine.gpu_layers if engine.gpu_layers else 0
+            if has_field(mparams, "load_mtp"):
+                mparams.load_mtp = True
+            self.model = L.llama_model_load_from_file(str(gguf).encode(), mparams)
+            if not self.model:
+                raise ValueError(f"llama.cpp could not load the MTP head {gguf}")
+        else:
+            self.model = engine.model
+        if hasattr(L, "llama_model_n_layer_nextn") and int(L.llama_model_n_layer_nextn(self.model)) < 1:
+            self._free_model()
+            raise ValueError("the model has no MTP layer")
         self.n_embd = int(L.llama_model_n_embd_out(self.model))
         if self.n_embd != int(L.llama_model_n_embd_out(engine.model)):
-            L.llama_model_free(self.model)
+            self._free_model()
             raise ValueError("the MTP head's input rows are not the model's hidden rows")
         params = L.llama_context_default_params()
         params.ctx_type = L.LLAMA_CONTEXT_TYPE_MTP
@@ -71,7 +80,7 @@ class MtpDrafter:
             params.n_outputs_max_per_seq = 1  # one draft row of a request a call
         self.ctx = L.llama_init_from_model(self.model, params)
         if not self.ctx:
-            L.llama_model_free(self.model)
+            self._free_model()
             raise ValueError("llama.cpp could not create the MTP context")
         self.memory = L.llama_get_memory(self.ctx)
         L.llama_set_embeddings_nextn(engine.ctx, True, False)  # a hidden row for every token of a target call
@@ -237,6 +246,9 @@ class MtpDrafter:
         for chain in self.greedy:
             L.llama_sampler_free(chain)
         self.greedy = []
-        if getattr(self, "model", None):
-            L.llama_model_free(self.model)
-            self.model = None
+        self._free_model()
+
+    def _free_model(self) -> None:
+        if getattr(self, "model", None) and getattr(self, "own", True):
+            self.L.llama_model_free(self.model)
+        self.model = None

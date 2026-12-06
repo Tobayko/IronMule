@@ -844,6 +844,8 @@ class GgmlEngine:
             mparams.n_gpu_layers = self.gpu_layers
             if self.gpu_layers:
                 mparams.split_mode = SPLIT_MODES.get(SPLIT, 1)
+            if (mtp_gguf or os.environ.get("IRONMULE_GGML_MTP")) == "self" and speculate and has_field(mparams, "load_mtp"):
+                mparams.load_mtp = True  # Q4: the GGUF carries its MTP layer (unsloth's Qwen3.6 MTP GGUFs)
             # EM1: with every layer on the GPU, the token embedding too (kept referenced while llama.cpp loads)
             self._em1 = em1_overrides(L, gguf) if self.gpu_layers >= 999 else None
             if self._em1 is not None:
