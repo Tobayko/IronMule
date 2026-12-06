@@ -1,0 +1,22 @@
+{"label": "vllm_mtp", "engine": "vllm", "warmup_s": 0.114, "kv": "--kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 1, "tok_s": 112.19, "wall_s": 2.282, "ttft_p50_ms": 107.6, "ttft_p95_ms": 343.2, "tokens": 256, "prompt_tokens": 1996, "texts": "34c61338ea7b1ff0"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 420.73, "wall_s": 0.608, "ttft_p50_ms": 243.0, "ttft_p95_ms": 250.3, "tokens": 256, "prompt_tokens": 1996, "texts": "71a4f86cca89544c"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 32, "tok_s": 999.87, "wall_s": 0.972, "ttft_p50_ms": 401.1, "ttft_p95_ms": 427.9, "tokens": 972, "prompt_tokens": 7984, "texts": "3cccb69d1e7fbeca"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 1, "tok_s": 123.04, "wall_s": 2.081, "ttft_p50_ms": 110.4, "ttft_p95_ms": 181.3, "tokens": 256, "prompt_tokens": 1996, "texts": "ad54c1ad3729d439"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 8, "tok_s": 445.57, "wall_s": 0.575, "ttft_p50_ms": 211.9, "ttft_p95_ms": 216.7, "tokens": 256, "prompt_tokens": 1996, "texts": "f8a9fc94147b5404"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 32, "tok_s": 1095.04, "wall_s": 0.909, "ttft_p50_ms": 330.7, "ttft_p95_ms": 357.2, "tokens": 995, "prompt_tokens": 7984, "texts": "4c9aa1e58e7a3090"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 1, "tok_s": 124.85, "wall_s": 2.05, "ttft_p50_ms": 104.6, "ttft_p95_ms": 180.5, "tokens": 256, "prompt_tokens": 1996, "texts": "d702bef6d9e84b47"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 8, "tok_s": 373.79, "wall_s": 0.685, "ttft_p50_ms": 312.9, "ttft_p95_ms": 322.8, "tokens": 256, "prompt_tokens": 1996, "texts": "b0feeafd59e67e18"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 32, "tok_s": 937.89, "wall_s": 1.009, "ttft_p50_ms": 409.8, "ttft_p95_ms": 438.3, "tokens": 946, "prompt_tokens": 7984, "texts": "e1d4baf529e20b8e"}
+{"label": "vllm_mtp_q", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 407.08, "wall_s": 0.629, "ttft_p50_ms": 271.7, "texts": "bf1631545bdc2577", "quality": "18/18", "quality_misses": []}
+{"label": "vllm_plain", "engine": "vllm", "warmup_s": 0.105}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 1, "tok_s": 107.6, "wall_s": 2.138, "ttft_p50_ms": 78.2, "ttft_p95_ms": 242.9, "tokens": 230, "prompt_tokens": 1996, "texts": "9301473109c93e5f"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 350.69, "wall_s": 0.656, "ttft_p50_ms": 281.6, "ttft_p95_ms": 291.2, "tokens": 230, "prompt_tokens": 1996, "texts": "91b5a624441e117c"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 32, "tok_s": 946.88, "wall_s": 1.021, "ttft_p50_ms": 355.3, "ttft_p95_ms": 387.3, "tokens": 967, "prompt_tokens": 7984, "texts": "f639be240364fb44"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 1, "tok_s": 116.96, "wall_s": 2.189, "ttft_p50_ms": 73.8, "ttft_p95_ms": 136.2, "tokens": 256, "prompt_tokens": 1996, "texts": "ce1b272ae611729e"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 8, "tok_s": 354.47, "wall_s": 0.649, "ttft_p50_ms": 269.0, "ttft_p95_ms": 274.9, "tokens": 230, "prompt_tokens": 1996, "texts": "aa27ede727d5de46"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 32, "tok_s": 881.99, "wall_s": 1.043, "ttft_p50_ms": 339.0, "ttft_p95_ms": 362.1, "tokens": 920, "prompt_tokens": 7984, "texts": "b3a8f06f1db0d7b4"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 1, "tok_s": 116.29, "wall_s": 2.201, "ttft_p50_ms": 80.9, "ttft_p95_ms": 147.0, "tokens": 256, "prompt_tokens": 1996, "texts": "afbfa2684124e45f"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 8, "tok_s": 358.62, "wall_s": 0.641, "ttft_p50_ms": 254.2, "ttft_p95_ms": 265.3, "tokens": 230, "prompt_tokens": 1996, "texts": "10f25515f9d720a6"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 32, "tok_s": 959.95, "wall_s": 1.04, "ttft_p50_ms": 352.2, "ttft_p95_ms": 377.9, "tokens": 998, "prompt_tokens": 7984, "texts": "bf237cd9acd242b4"}
+{"label": "vllm_plain_q", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 333.67, "wall_s": 0.689, "ttft_p50_ms": 310.0, "texts": "86a6b2e9a559ee1d", "quality": "17/18", "quality_misses": [{"key": "20261127:extraction-2", "expected": "15350", "answer": "36740"}]}
