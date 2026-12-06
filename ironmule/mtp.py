@@ -3,11 +3,13 @@
 Qwen3.5 and Qwen4 ship one MTP layer: from the target's hidden state h_p after position p and the token x_(p+1) it
 predicts x_(p+2). llama.cpp (ggml-org/llama.cpp, common/speculative.cpp, `draft-mtp`) runs it in a second context of
 type LLAMA_CONTEXT_TYPE_MTP on a sidecar GGUF (mtp-*.gguf) whose KV cache follows the target's. This is that driver,
-single-head and with the hidden rows on the host, behind the interface of `draft_model.Drafter`:
+single-head, behind the interface of `draft_model.Drafter`:
 
 - `process(rows)`, after every target call: the call's tokens go through the MTP context, each paired with the
   target's hidden row of the token before it (the first of a sequence with the row kept from its previous call), so the
-  MTP layer's KV holds every position the target holds. The call's own rows are kept for `settle`.
+  MTP layer's KV holds every position the target holds. The call's own rows are kept for `settle`. Where llama.cpp
+  allows it (`llama_set_embeddings_nextn_dev`, as its own driver does), the target's rows stay on the device: the
+  catch-up reads them in place and only the one kept row per request crosses to the host; otherwise every row does.
 - `draft(wants)`: per request, the last sampled token (not yet in the target's cache) at the next position with the
   kept row, then up to k - 1 more, each with the MTP context's own hidden row; greedy on the device. The draft
   positions are removed from the MTP cache again, since the next target call brings them back with the target's rows.
@@ -15,10 +17,16 @@ single-head and with the hidden rows on the host, behind the interface of `draft
   rejected positions, as the target's does.
 
 Greedy drafts are verified by the target as every other draft (`speculation.accept`): the answer is the target's own.
+
+Whether to draft is measured, not assumed (`DraftChoice`): per load band (running requests) the drafter keeps the
+seconds per produced token of steps with and without its drafts, draft calls included, and drafts only where that
+is cheaper, trying the other side now and then. On a Kaggle T4 x2 with Qwen3.6-35B-A3B the three draft calls cost
+as much as a one-row step and MTP lost 9-20 % from 8 requests on (docs/LAB.md, 2026-12-06).
 """
 from __future__ import annotations
 
 import ctypes
+import os
 import time
 from typing import Any, Sequence
 
@@ -34,6 +42,43 @@ class _Counts:
         return {"drafted": self.drafted, "accepted": self.accepted, "calls": self.calls,
                 "acceptance": round(self.accepted / self.drafted, 4) if self.drafted else None,
                 "draft_ms_per_step": round(1e3 * self.seconds / self.steps, 3) if self.steps else None}
+
+
+class DraftChoice:
+    """Per load band, an exponential average of seconds per produced token with MTP drafts and without; each side
+    measured MIN_STEPS times first, then the cheaper one, the other every EXPLORE-th step of the band."""
+
+    BANDS = (1, 2, 4, 8, 16, 32, 64, 128, 256)
+    MIN_STEPS, EXPLORE, WEIGHT = 6, 16, 0.2
+
+    def __init__(self) -> None:
+        self.cost: dict[tuple[int, bool], float] = {}
+        self.count: dict[tuple[int, bool], int] = {}
+        self.steps: dict[int, int] = {}
+
+    def band(self, running: int) -> int:
+        return next((b for b in self.BANDS if running <= b), self.BANDS[-1])
+
+    def draft(self, running: int) -> bool:
+        band = self.band(running)
+        self.steps[band] = n = self.steps.get(band, 0) + 1
+        for side in (True, False):  # drafts first: their acceptance is the unknown
+            if self.count.get((band, side), 0) < self.MIN_STEPS:
+                return side
+        better = self.cost[(band, True)] < self.cost[(band, False)]
+        return (not better) if n % self.EXPLORE == 0 else better
+
+    def observe(self, running: int, drafted: bool, seconds: float, tokens: int) -> None:
+        if tokens <= 0 or seconds <= 0:
+            return
+        key = (self.band(running), drafted)
+        per = seconds / tokens
+        self.cost[key] = per if key not in self.cost else (1 - self.WEIGHT) * self.cost[key] + self.WEIGHT * per
+        self.count[key] = self.count.get(key, 0) + 1
+
+    def summary(self) -> dict[str, Any]:
+        return {str(band): {("mtp" if side else "plain"): round(1e3 * cost, 3) for (b, side), cost in
+                            sorted(self.cost.items()) if b == band} for band in sorted({b for b, _ in self.cost})}
 
 
 class MtpDrafter:
@@ -85,6 +130,16 @@ class MtpDrafter:
         self.memory = L.llama_get_memory(self.ctx)
         L.llama_set_embeddings_nextn(engine.ctx, True, False)  # a hidden row for every token of a target call
         L.llama_set_embeddings_nextn(self.ctx, True, True)  # and for the MTP context's output rows only
+        # the target's rows on the device: row i of its last call, row n_batch + s free for sequence s's kept row
+        self.n_batch = int(L.llama_n_batch(engine.ctx))
+        self.dev = False
+        if os.environ.get("IRONMULE_GGML_MTP_DEV", "1") != "0" and hasattr(L, "llama_set_embeddings_nextn_dev"):
+            self.dev = bool(L.llama_set_embeddings_nextn_dev(engine.ctx, True)) and bool(
+                L.llama_set_ctx_state_src(self.ctx, engine.ctx))
+            if not self.dev:
+                L.llama_set_ctx_state_src(self.ctx, None)
+                L.llama_set_embeddings_nextn_dev(engine.ctx, False)
+        self.calls = 0  # target calls seen; a device row is only valid until the next one
         self.greedy = []
         for seq in range(self.n_seq):  # the draft's argmax on the device, no logits row to the host
             chain = L.llama_sampler_chain_init(L.llama_sampler_chain_default_params())
@@ -100,6 +155,8 @@ class MtpDrafter:
         self.pending: dict[int, int] = {}  # sequence -> position of its last sampled token when it was drafted for
         self.held = {seq: () for seq in range(self.n_seq)}  # the engine's slot count (`len(drafter.held)`)
         self.stop = _Counts()
+        self.choice = DraftChoice()
+        self._step: tuple[bool, float] | None = None  # this step's side and its draft seconds, for end_step
         self._pos = (ctypes.c_int32 * 1)()
 
     # -- one MTP call ------------------------------------------------------------------------------------------------
@@ -113,6 +170,17 @@ class MtpDrafter:
         L.llama_batch_ext_set_output_logits(self.batch, idx, out)
         L.llama_batch_ext_set_embd_state(self.batch, idx, L.llama_embd(state, 1, self.n_embd))
         return idx
+
+    def _add_row(self, token: int, pos: int, seq: int, row: int) -> None:
+        L = self.L
+        idx = L.llama_batch_ext_add_token(self.batch, seq, token)
+        if idx < 0:
+            raise RuntimeError(f"the MTP batch refused a token ({idx})")
+        self._pos[0] = pos
+        L.llama_batch_ext_set_pos(self.batch, idx, self._pos)
+        L.llama_batch_ext_set_output_logits(self.batch, idx, False)
+        if not L.llama_batch_ext_set_embd_state_row(self.batch, idx, row):
+            raise RuntimeError("the MTP batch refused a device state row")
 
     def _process(self) -> None:
         self.stop.calls += 1
@@ -130,7 +198,10 @@ class MtpDrafter:
         if not rows:
             return
         n = len(rows)
-        h = np.ctypeslib.as_array(L.llama_get_embeddings_nextn(self.e.ctx), shape=(n, self.n_embd))
+        self.calls += 1
+        if self.dev and n > self.n_batch:
+            raise RuntimeError("a target call exceeds the device buffer of hidden rows")
+        h = None if self.dev else np.ctypeslib.as_array(L.llama_get_embeddings_nextn(self.e.ctx), shape=(n, self.n_embd))
         spans: dict[int, list[int]] = {}
         for i, (_, pos, seq, _) in enumerate(rows):
             span = spans.get(seq)
@@ -146,19 +217,32 @@ class MtpDrafter:
                 self.kept[seq] = 0.0
                 if self.last[seq] >= 0:
                     L.llama_memory_seq_rm(self.memory, seq, -1, -1)
-        for i, (token, pos, seq, _) in enumerate(rows):
-            state = self.kept[seq] if i == spans[seq][0] else h[i - 1]
-            self._add(token, pos, seq, False, self._ptr(state))
+        if self.dev:
+            for seq, (beg, _) in spans.items():
+                L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
+            for i, (token, pos, seq, _) in enumerate(rows):
+                self._add_row(token, pos, seq, self.n_batch + seq if i == spans[seq][0] else i - 1)
+        else:
+            for i, (token, pos, seq, _) in enumerate(rows):
+                state = self.kept[seq] if i == spans[seq][0] else h[i - 1]
+                self._add(token, pos, seq, False, self._ptr(state))
         self._process()
         for seq, (beg, end) in spans.items():
-            self.rows[seq] = h[beg:end + 1].copy()
+            # host: the call's rows; device: where they are, and in which call (see settle)
+            self.rows[seq] = (beg, end - beg + 1, self.calls) if self.dev else h[beg:end + 1].copy()
             self.first[seq] = rows[beg][1]
-            self.kept[seq] = h[end]
+            if self.dev:
+                L.llama_get_embeddings_nextn_rows(self.e.ctx, end, 1, self._ptr(self.kept[seq]))
+            else:
+                self.kept[seq] = h[end]
             self.last[seq] = rows[end][1]
 
     def draft(self, wants: dict[int, tuple[Sequence[int], int]], running: int) -> dict[int, list[int]]:
         """Up to `room` greedy drafts for each request (sequence -> (its tokens so far, room)); {} for none."""
         if not wants or (self.max_running is not None and running > self.max_running):
+            return {}
+        if not self.choice.draft(running):
+            self._step = (False, 0.0)
             return {}
         L = self.L
         started = time.perf_counter()
@@ -194,8 +278,10 @@ class MtpDrafter:
             index = nxt
         for seq, (pos0, _) in going.items():  # the target's next call brings these positions with its own rows
             L.llama_memory_seq_rm(self.memory, seq, pos0, -1)
-        self.stop.seconds += time.perf_counter() - started
+        seconds = time.perf_counter() - started
+        self.stop.seconds += seconds
         self.stop.steps += 1
+        self._step = (True, seconds)
         return {seq: drafts for seq, drafts in out.items() if drafts}
 
     def settle(self, seq: int, used: int, accepted: int) -> None:
@@ -207,7 +293,14 @@ class MtpDrafter:
         if pos0 is None or rows is None or self.first.get(seq) != pos0:
             return
         keep = pos0 + accepted  # the last accepted position
-        self.kept[seq] = rows[min(accepted, len(rows) - 1)]
+        if self.dev:
+            beg, n, call = rows
+            if call != self.calls:  # another target call overwrote the rows: start the request's MTP cache afresh
+                self.release(seq)
+                return
+            self.L.llama_get_embeddings_nextn_rows(self.e.ctx, beg + min(accepted, n - 1), 1, self._ptr(self.kept[seq]))
+        else:
+            self.kept[seq] = rows[min(accepted, len(rows) - 1)]
         if self.last[seq] > keep:
             self.L.llama_memory_seq_rm(self.memory, seq, keep + 1, -1)
             self.last[seq] = keep
@@ -229,10 +322,17 @@ class MtpDrafter:
         self.pending.clear()
 
     def end_step(self, seconds: float, running: int, draft_rows: int, tokens: int) -> None:
-        pass
+        """The target's step took `seconds` (its catch-up call included) and made `tokens` tokens."""
+        if self._step is None:
+            return
+        drafted, draft_seconds = self._step
+        self._step = None
+        self.choice.observe(running, drafted, seconds + draft_seconds, tokens)
 
     def summary(self) -> dict[str, Any]:
-        return {"kind": "mtp", "k": self.k, "max_running": self.max_running, **self.stop.summary()}
+        return {"kind": "mtp", "k": self.k, "max_running": self.max_running, "device_rows": self.dev,
+                **self.stop.summary(),
+                "ms_per_token": self.choice.summary()}
 
     def close(self) -> None:
         L = self.L
@@ -240,6 +340,10 @@ class MtpDrafter:
             L.llama_batch_ext_free(self.batch)
             self.batch = None
         if getattr(self, "ctx", None):
+            if getattr(self, "dev", False):
+                L.llama_set_ctx_state_src(self.ctx, None)
+                if getattr(self.e, "ctx", None):
+                    L.llama_set_embeddings_nextn_dev(self.e.ctx, False)
             L.llama_set_embeddings_nextn(self.e.ctx, False, False) if getattr(self.e, "ctx", None) else None
             L.llama_free(self.ctx)
             self.ctx = None

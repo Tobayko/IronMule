@@ -2472,6 +2472,8 @@ class GgmlEngine:
                             break
                 if self.drafter is not None and order and not batched:  # DM1: what this step cost and made
                     self.drafter.end_step(seconds, len(order), decode_rows - len(order), produced)
+                elif getattr(self, "mtp", None) is not None:  # Q4: a step with prompts is no sample of the drafts' cost
+                    self.mtp.end_step(0.0, 0, 0, 0)
                 if self.pilot is not None and rows:
                     acc = (self.drafter.stop.accepted / self.drafter.stop.drafted
                            if self.drafter is not None and self.drafter.stop.drafted else None)

@@ -5,7 +5,7 @@ import ctypes
 import numpy as np
 import pytest
 
-from ironmule.mtp import MtpDrafter
+from ironmule.mtp import DraftChoice, MtpDrafter
 
 N_EMBD = 4
 
@@ -32,7 +32,7 @@ class Fake:
     llama_embd = Embd
 
     def __init__(self):
-        self.target_rows = np.zeros((64, N_EMBD), dtype=np.float32)
+        self.target_rows = np.zeros((1024 + 2, N_EMBD), dtype=np.float32)  # n_batch rows, then one per sequence
         self.calls, self.removed, self.entries, self.out_rows = [], [], [], []
         self.loaded = None
 
@@ -101,7 +101,14 @@ class Fake:
     def llama_batch_ext_set_embd_state(self, batch, idx, embd):
         self.entries[idx]["state"] = float(embd.data[0])
 
+    def llama_batch_ext_set_embd_state_row(self, batch, idx, row):
+        self.entries[idx]["row"] = row
+        return True
+
     def llama_process(self, ctx, kind, batch):
+        for e in self.entries:  # a device state row is read when the call runs
+            if "row" in e:
+                e["state"] = float(self.target_rows[e["row"]][0])
         self.calls.append([dict(e) for e in self.entries])
         self.out_rows = [np.full(N_EMBD, e["token"], dtype=np.float32) for e in self.entries]
         return 0
@@ -118,6 +125,27 @@ class Fake:
     def llama_memory_seq_rm(self, mem, seq, p0, p1):
         self.removed.append((seq, p0))
         return True
+
+
+class FakeDev(Fake):
+    """llama.cpp with the target's hidden rows on the device (llama_set_embeddings_nextn_dev)."""
+
+    def llama_set_embeddings_nextn_dev(self, ctx, value):
+        return True
+
+    def llama_set_ctx_state_src(self, ctx, src):
+        return True
+
+    def llama_set_embeddings_nextn_rows(self, ctx, row0, n, data):
+        self.target_rows[row0:row0 + n] = np.ctypeslib.as_array(data, shape=(n, N_EMBD))
+        return True
+
+    def llama_get_embeddings_nextn_rows(self, ctx, row0, n, out):
+        np.ctypeslib.as_array(out, shape=(n, N_EMBD))[:] = self.target_rows[row0:row0 + n]
+        return True
+
+    def llama_get_embeddings_nextn(self, ctx):
+        raise AssertionError("with device rows the target's rows do not come to the host")
 
 
 class Engine:
@@ -137,10 +165,11 @@ def target_call(L, mtp, rows):
     mtp.process(rows)
 
 
-def test_mtp_pairs_shifted_rows_drafts_and_keeps_the_accepted_row():
-    L = Fake()
+@pytest.mark.parametrize("fake", [Fake, FakeDev])
+def test_mtp_pairs_shifted_rows_drafts_and_keeps_the_accepted_row(fake):
+    L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=3)
-    assert L.loaded is True
+    assert L.loaded is True and mtp.dev is (fake is FakeDev)
     target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, True)])  # a prompt of three tokens
     catchup = L.calls[-1]
     # each token with the row of the token before it; the first with the empty kept row
@@ -162,8 +191,9 @@ def test_mtp_pairs_shifted_rows_drafts_and_keeps_the_accepted_row():
     assert nxt == {0: [78, 79]} and L.calls[-2][0]["pos"] == 5 and L.calls[-2][0]["state"] == 151.0
 
 
-def test_mtp_drafts_nothing_where_its_cache_is_not_at_the_request_and_resets_released_sequences():
-    L = Fake()
+@pytest.mark.parametrize("fake", [Fake, FakeDev])
+def test_mtp_drafts_nothing_where_its_cache_is_not_at_the_request_and_resets_released_sequences(fake):
+    L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
     target_call(L, mtp, [(10, 0, 1, True)])
     assert mtp.draft({1: ([10, 11, 12], 4)}, running=1) == {}  # position 2 needs position 1 processed
@@ -171,3 +201,44 @@ def test_mtp_drafts_nothing_where_its_cache_is_not_at_the_request_and_resets_rel
     assert mtp.last[1] == -1 and mtp.kept[1][0] == 0.0 and L.removed[-1] == (1, -1)
     with pytest.raises(RuntimeError, match="apart"):
         target_call(L, mtp, [(1, 0, 0, False), (2, 0, 1, False), (3, 1, 0, False)])
+
+
+def test_the_drafter_measures_both_sides_per_load_and_drafts_only_where_cheaper():
+    choice = DraftChoice()
+    price = {(1, True): 0.010, (1, False): 0.016, (32, True): 0.020, (32, False): 0.012}  # seconds a token
+    picks = {1: [], 32: []}
+    for _ in range(200):
+        for running in (1, 32):
+            side = choice.draft(running)
+            picks[running].append(side)
+            choice.observe(running, side, price[(running, side)] * 10, 10)
+    tail = {r: p[-64:] for r, p in picks.items()}
+    assert sum(tail[1]) == 60 and sum(tail[32]) == 4  # the cheaper side, the other every 16th step of the band
+    assert choice.band(3) == 4 and choice.band(1000) == 256
+    assert choice.summary()["1"] == {"plain": 16.0, "mtp": 10.0}
+
+
+def test_a_step_the_drafter_did_not_choose_is_not_counted():
+    L = Fake()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
+    mtp.end_step(0.5, 1, 0, 3)  # no draft() this step: nothing to attribute
+    assert mtp.choice.count == {}
+    target_call(L, mtp, [(10, 0, 0, True)])
+    assert mtp.draft({0: ([10, 11], 4)}, running=1) == {0: [12, 13]}  # the first steps of a band draft
+    mtp.end_step(0.016, 1, 0, 3)
+    assert mtp.choice.count == {(1, True): 1}
+    mtp.choice.count[(1, True)] = DraftChoice.MIN_STEPS
+    assert mtp.draft({0: ([10, 11, 12, 13], 4)}, running=1) == {}  # then the plain side, without draft calls
+    mtp.end_step(0.016, 1, 0, 1)
+    assert mtp.choice.count[(1, False)] == 1
+
+
+def test_device_rows_overwritten_by_another_target_call_restart_the_request():
+    L = FakeDev()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
+    target_call(L, mtp, [(10, 0, 0, True)])
+    assert mtp.draft({0: ([10, 11], 4)}, running=1) == {0: [12, 13]}
+    target_call(L, mtp, [(11, 1, 0, True), (12, 2, 0, True), (13, 3, 0, True)])
+    target_call(L, mtp, [(7, 0, 1, True)])  # another call before settle: sequence 0's rows are gone
+    mtp.settle(0, used=2, accepted=1)
+    assert mtp.last[0] == -1 and mtp.kept[0][0] == 0.0 and L.removed[-1] == (0, -1)

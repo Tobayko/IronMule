@@ -5292,3 +5292,18 @@ greedy, two repeats. Results: `lab/q4/results/kaggle_t4x2_run1/`.
 - What follows for the A100 session: plain Q4_K_M is the arm that carries IronMule's byte advantage over FP8 (about
   0.6x the expert bytes a step). MTP needs cheaper drafts before it can help: device-side hidden rows, fewer calls,
   and drafting only where its measured price pays (DraftStop).
+
+### 2026-12-06 — Q4: MTP drafts only where they pay, target rows on the device (CPU check)
+Two changes to `ironmule/mtp.py` after the T4 x2 run:
+
+- `DraftChoice`: per load band (1, 2, 4, ... 256 running requests), an average of seconds per produced token, with
+  drafts and without, draft calls included. The first 6 steps of a band draft, the next 6 do not; then the cheaper
+  side runs, and the other every 16th step. Steps with prompts in them are no sample.
+- The target's hidden rows stay on the device where llama.cpp allows it (`llama_set_embeddings_nextn_dev`, as its
+  own `draft-mtp` does). The catch-up reads them in place, and one kept row per request crosses to the host.
+
+CPU check (Qwen3.5-0.8B Q4_K_M with its MTP sidecar, 4 requests, 64 tokens, `hyb_test`): the tokens are identical
+to the earlier MTP run and with device rows off, and acceptance is 0.99. At 4 requests MTP measured 19.5 ms a token
+and plain 32.9 ms, so it kept drafting. The CPU backend has no events, so llama.cpp extracts the rows to the host
+there: the device path is covered by unit tests only until a GPU run.
+
