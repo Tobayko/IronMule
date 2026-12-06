@@ -8,7 +8,8 @@
 #       without speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
 #       the factual check at 8 clients. The server's own version and flags are logged.
 #   I   IronMule: ggml-org's Qwen4-35B-A3B Q4_K_M (shards merged into one file) through `ironmule serve --agent on`
-#       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark.
+#       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark: plain, with
+#       the MTP head's drafts (ironmule/mtp.py, the Q8_0 sidecar, 3 drafts), and MTP with packed prefill.
 #   L   diagnostic: stock llama-server at SHA with the MTP sidecar (3 drafts), the same benchmark: what llama.cpp's
 #       own MTP gives on this card.
 # Result: tok/s per width (median of the repeats) and first-token p50, IronMule against each vLLM configuration.
@@ -109,7 +110,10 @@ im_arm() {  # label, extra env... (IronMule's own kernel library is not built fo
   pkill -f "[i]ronmule_cli serve"; sleep 10
 }
 im_arm ironmule
-im_arm ironmule_pack IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192
+# MTP (ironmule/mtp.py): the model's own draft head, 3 drafts, steps of up to 32 x 4 rows
+im_arm ironmule_mtp IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128
+im_arm ironmule_mtp_pack IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_PACK=1 \
+  IRONMULE_GGML_UBATCH=8192
 
 stamp "L: llama-server with MTP"
 $LLAMA_CPP_LIB_PATH/llama-server -m $G --spec-type draft-mtp -md $MTP --spec-draft-n-max 3 -np 32 -c 131072 -ngl 99 \
