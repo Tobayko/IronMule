@@ -4,14 +4,13 @@
 #   bash lab/q4/a100_s1.sh SHA > /work/q4.log 2>&1      (SHA: the llama.cpp commit, tools/build_ggml.py --upstream)
 #
 #   V   vLLM, once (no earlier data for this model): Qwen/Qwen4-35B-A3B-FP8 as the vLLM recipe serves it (MTP with 3
-#       drafts), adapted to the A100 where it refuses a flag: an NVFP4 KV cache, then FP8, then auto; then the same
-#       without speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
+#       drafts), adapted to the A100 (no NVFP4 there): an FP8 KV cache, then auto; then the same without
+#       speculation. lab/pk1/http_bench.py at 1, 8 and 32 clients, 3 repeats, 32 new tokens, thinking off,
 #       the factual check at 8 clients. The server's own version and flags are logged.
 #   I   IronMule: ggml-org's Qwen4-35B-A3B Q4_K_M (shards merged into one file) through `ironmule serve --agent on`
-#       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark: plain, with
-#       the MTP head's drafts (ironmule/mtp.py, the Q8_0 sidecar, 3 drafts), and MTP with packed prefill.
-#   L   diagnostic: stock llama-server at SHA with the MTP sidecar (3 drafts), the same benchmark: what llama.cpp's
-#       own MTP gives on this card.
+#       on llama.cpp SHA with the ported engine (quality gate, width measurement), the same benchmark, both with
+#       packed prefill (PK1): plain, and with the MTP head's drafts (ironmule/mtp.py, the Q8_0 sidecar, 3 drafts,
+#       DraftChoice). Cost cut (owner, 2026-12-06: "as cheap as possible"): no llama-server arm, no NVFP4 attempt.
 # Result: tok/s per width (median of the repeats) and first-token p50, IronMule against each vLLM configuration.
 set -uo pipefail
 SHA=$1
@@ -34,7 +33,9 @@ dl() {  # repo dir patterns...
 ( dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "rc=$?" >> $W/dl_fp8.log ) &
 ( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
     > $W/dl_gguf.log 2>&1; echo "rc=$?" >> $W/dl_gguf.log ) &
+command -v git > /dev/null || (apt-get update -qq && apt-get install -y -qq git) > $W/apt.log 2>&1
 python3 -m venv /opt/im && /opt/im/bin/pip install -q -e ".[cpu]" jinja2 diskcache cmake ninja > $W/pip.log 2>&1
+export PATH=$PATH:/opt/im/bin  # cmake and ninja for the build, after the image's own tools
 /opt/im/bin/python tools/build_ggml.py --cuda 80 --upstream $SHA --jobs $(nproc) --env-file $W/ggml.env > $W/build.log 2>&1
 tail -3 $W/build.log
 source $W/ggml.env
@@ -48,17 +49,20 @@ MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf
 
 bench() {  # url engine model label [extra]
   local url=$1 eng=$2 model=$3 label=$4; shift 4
-  /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 1,8,32 --repeats 3 \
+  timeout 1500 /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 1,8,32 --repeats 3 \
     --label $label "$@" > $W/http_$label.jsonl 2> $W/http_$label.err
   /opt/im/bin/python -c "import json,sys;[print(r.get('label'),r.get('warmup_s') or (r['repeat'],r['width'],r['tok_s'],r['ttft_p50_ms'],r.get('quality'))) for r in map(json.loads,open(sys.argv[1]))]" $W/http_$label.jsonl
   tail -2 $W/http_$label.err
-  /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 8 --repeats 1 --quality \
+  timeout 1500 /opt/im/bin/python lab/pk1/http_bench.py --url $url --engine $eng --model $model --widths 8 --repeats 1 --quality \
     --label ${label}_q > $W/http_${label}_q.jsonl 2>> $W/http_$label.err
   grep -o '"quality": "[0-9/]*"' $W/http_${label}_q.jsonl
   pack
 }
-ready() {  # url pid -> 0 once the server lists its models, 1 when the process ended first
-  until curl -sf $1/v1/models > /dev/null; do kill -0 $2 2>/dev/null || return 1; sleep 5; done
+ready() {  # url pid -> 0 once the server lists its models, 1 when the process ended first or after 25 minutes
+  local end=$(( $(date +%s) + 1500 ))
+  until curl -sf $1/v1/models > /dev/null; do
+    kill -0 $2 2>/dev/null || return 1; [ $(date +%s) -lt $end ] || { kill $2; return 1; }; sleep 5
+  done
 }
 
 stamp "V: vLLM"
@@ -78,8 +82,7 @@ vllm_up() {  # label, extra flags...
 vllm_down() { kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; sleep 5; }
 SPEC='{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
 VCFG=""
-for kv in "--kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" \
-          "--kv-cache-dtype auto"; do
+for kv in "--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype auto"; do
   if vllm_up vllm_mtp $kv --speculative-config "$SPEC"; then VCFG=$kv; break; fi
   vllm_down
 done
@@ -109,21 +112,10 @@ im_arm() {  # label, extra env... (IronMule's own kernel library is not built fo
   fi
   pkill -f "[i]ronmule_cli serve"; sleep 10
 }
-im_arm ironmule
+im_arm ironmule_pack IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192
 # MTP (ironmule/mtp.py): the model's own draft head, 3 drafts, steps of up to 32 x 4 rows
-im_arm ironmule_mtp IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128
 im_arm ironmule_mtp_pack IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_PACK=1 \
   IRONMULE_GGML_UBATCH=8192
 
-stamp "L: llama-server with MTP"
-$LLAMA_CPP_LIB_PATH/llama-server -m $G --spec-type draft-mtp -md $MTP --spec-draft-n-max 3 -np 32 -c 131072 -ngl 99 \
-  -fa on --jinja --chat-template-kwargs '{"enable_thinking":false}' --host 127.0.0.1 --port 8003 > $W/serve_llama.log 2>&1 &
-LPID=$!
-if ready http://127.0.0.1:8003 $LPID; then
-  bench http://127.0.0.1:8003 llama_cpp compare llama_mtp
-else
-  stamp "llama-server did not start"; tail -5 $W/serve_llama.log
-fi
-kill $LPID 2>/dev/null
 pack
 stamp "S1-DONE"
