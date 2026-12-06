@@ -48,6 +48,9 @@ THREADS = int(os.environ.get("IRONMULE_GGML_THREADS") or _usable_cores())
 # ROW1 (2026-11-12): sequences and per-sequence context can be raised for a run, e.g. 32 requests in one batch
 SEQS = int(os.environ.get("IRONMULE_GGML_SEQS", SEQS))
 SEQ_CTX = int(os.environ.get("IRONMULE_GGML_SEQ_CTX", SEQ_CTX))
+# Q4: rows a step may carry with drafts (16: DM1's measured CPU limit); MTP drafts for every running request need
+# about running x (k + 1) rows, e.g. 128 for 32 requests and 3 drafts
+MAX_ROWS = int(os.environ.get("IRONMULE_GGML_MAX_ROWS", MAX_ROWS))
 # llama-server's default busy-wait level; IRONMULE_GGML_POLL sets another (HC1, 2026-11-23: with every layer on the GPU the
 # CPU threads only run the small input split of each step and then spin, competing with the server's Python threads)
 POLL = int(os.environ.get("IRONMULE_GGML_POLL", 50))
@@ -821,7 +824,7 @@ class GgmlEngine:
                  speculate: bool = True, max_rows: int = MAX_ROWS, flash_attn: bool = False,
                  kv_unified: bool = False, kv_f32: bool = False, kv_q8: bool = False, model: Any = None,
                  shared: bool = False, cap: int | None = None, draft_gguf: str | None = None,
-                 kernel_mask: bool = True):
+                 kernel_mask: bool = True, mtp_gguf: str | None = None):
         import numpy as np
 
         L = bindings()
@@ -1036,6 +1039,17 @@ class GgmlEngine:
                           gpu=bool(self.gpu_layers))
             self.pilot = pilot if pilot.active else None
             self.pilot_refused = None if pilot.active else pilot.reason
+        # Q4: the model's own MTP head drafts (Qwen3.5, Qwen4: an mtp-*.gguf sidecar), opened after every start-up
+        # measurement so that its cache follows only served text; a kept prefix would need its rows too, so prefix
+        # reuse is off with it
+        self.mtp = None
+        mtp_gguf = mtp_gguf or os.environ.get("IRONMULE_GGML_MTP") or None
+        if mtp_gguf and speculate and self.drafter is None and model is None:
+            from .mtp import MtpDrafter
+
+            self.prefix_reuse = False
+            self._kept.clear()
+            self.mtp = self.drafter = MtpDrafter(self, mtp_gguf, k=int(os.environ.get("IRONMULE_GGML_MTP_K", 3)))
         if TRACE:  # PF2: the start's choices that steer later calls
             trace_note("init end")
             import json as _json
@@ -1675,6 +1689,13 @@ class GgmlEngine:
             greedy[seq] = chain
 
     def _decode_once(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
+        out = self._decode_native(rows, evict=evict)
+        mtp = getattr(self, "mtp", None)
+        if mtp is not None:  # Q4: the MTP layer's cache follows every target call
+            mtp.process(rows)
+        return out
+
+    def _decode_native(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
         b = self._batch_for(len(rows))
         views = getattr(self, "_bf1", None)
         if views is not None and BF1 and len(rows) >= BF1_ROWS:  # BF1: a large call's rows in four array copies
@@ -1769,6 +1790,8 @@ class GgmlEngine:
     def _clear(self) -> None:
         self.L.llama_memory_clear(self.memory, True)
         self._kept.clear()
+        if getattr(self, "mtp", None) is not None:
+            self.mtp.clear()
         if getattr(self, "pool", None) is not None:
             self.pool.reset()
 
@@ -2558,6 +2581,7 @@ class GgmlEngine:
         if getattr(self, "drafter", None) is not None:
             self.drafter.close()
             self.drafter = None
+            self.mtp = None
         self.close_context()
         if getattr(self, "model", None):
             if getattr(self, "_owns_model", True):
