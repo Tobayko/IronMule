@@ -5241,3 +5241,26 @@ hybrid: Gated DeltaNet layers, MoE with 256 experts, n-gram embeddings and one M
   - IronMule Q4_K_M plain, with MTP, and with MTP and packed prefill.
   - llama-server with MTP as a diagnostic.
   - Blocked on the RunPod balance (1.74 USD on 2026-12-06).
+
+### 2026-12-05 — HX1 stack on the Kaggle T4 (Qwen3-4B Q4_K_M): A8T picks A8 only for small prompts and costs speed overall; n-gram helps one client
+
+Commit 44256ee, IP1 in place with PS1, PK6, PK7, PK2 from 33 rows and 32-row CUDA graphs. Measured with
+`lab/pk1/engine_bench.py`: 32 new tokens, greedy, two repeats.
+Log: `lab/a8/results/kaggle_stack_run1/kernel.log` (it ran late in the evening after hours in Kaggle's queue).
+
+| arm | 1 client tok/s | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| ip | 52.3 / 51.2 | 173.9 / 168.0 | 229.6 / 221.1 |
+| ip_a8t (A8 with its live measurement) | 50.8 / 51.3 | 151.0 / 160.5 | 207.1 / 214.7 |
+| ip_ngram (n-gram speculation) | 74.2 / 119.8 | 176.6 / 174.8 | 219.9 / 217.0 |
+| ip_draft (Qwen3-0.6B drafter) | CUDA out of memory | | |
+
+- A8T on this card:
+  - A8 chosen for prompt matrices of 48 and 256 rows: 0.14 against 0.26 ms up to 0.69 against 0.76 ms.
+  - cuBLAS chosen at 1,878 and 7,632 rows, where A8 took 1.3-2.9x as long.
+  - The first requests paid for the measurements, and the arm stayed slower than ip at 8 and 32 clients.
+  - Token digests equal ip's at 8 and 32 clients. At 1 client the first repeat differs: A8 numerics in the short
+    prompts, which the gate passed before.
+- n-gram speculation: 1.4-2.3x at 1 client, neutral at 8, 1-2 % slower at 32. Digests equal ip's.
+- Next: A8 stays off on Turing; the A8-at-tuning-time path (cb7b9ad) removes the live measurement for an L40S
+  check.
