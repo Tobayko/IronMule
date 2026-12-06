@@ -5462,3 +5462,71 @@ What follows:
   fewer, fused small kernels.
 - Decode needs a few percent more, and MTP drafts that pay at 1 client: there IronMule's MTP arm already reached
   0.94x after a short exploration.
+
+### 2026-12-06 — Q4 session 3 on an RTX PRO 6000, vLLM on the same host: IronMule at 1.27 / 1.00 / 0.67x; decode steps are launch-bound
+
+RunPod secure cloud (US-MO-2), RTX PRO 6000 Blackwell Server Edition (600 W, driver 595.112.07), 40.8-CPU quota,
+llama.cpp 0c602eb (upstream, no patches). Pod hours 22:30-23:54 UTC, about 3.8 USD. Results:
+`lab/q4/results/rtx6000_s3/`.
+
+This host is slower than session 2's for both engines, so vLLM was measured again here (b3a09bc), with the same
+recipe as before:
+
+- MTP: 123.0 / 420.7 / 999.9 tok/s (medians of 3 repeats).
+- No speculation: 116.3 / 354.5 / 946.9 tok/s.
+
+Two changes to IronMule went in between the runs:
+
+- MTP off bands (c2dc13b): a load band whose plain steps are clearly cheaper than drafting skips the MTP layer,
+  catch-up included.
+- PAD4 (d7c029d): on the per-sequence KV streams of a recurrent model, early-finished requests no longer split a
+  step into several passes, and a 28-30-row step is filled up to the cheaper 32 rows. On the engine, a step of 30
+  requests went from 1.696 to 1.431 s, and one of 28 from 1.623 to 1.381 s.
+
+| tok/s, median of 3 | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 123.0 | 420.7 | 999.9 |
+| IronMule, packed prefill | 123.4 | 420.6 | 657.5 |
+| IronMule, packed prefill + MTP | 156.0 | 399.7 | 667.3 |
+| best IronMule arm / vLLM | 1.27x | 1.00x | 0.67x |
+
+The factual check scored 18/18 on both IronMule arms, and on vLLM with MTP (17/18 without).
+
+Where the 32-client time goes (1.45 s wall):
+
+- About 83 ms from the first arrival to the end of the gather window.
+- About 553 ms of prefill, in two passes: llama.cpp's equal split puts 32 x 44 rows in the first and 16 x 411 rows in
+  the second.
+- 31 decode steps of about 23 ms.
+
+vLLM there: about 400 ms to the first token, then 18.4 ms a token with MTP.
+
+Prefill profile (nsys, IronMule's engine, one 6,576-row pass): 405 ms of kernels.
+
+- MMQ matmuls and their activation quantization: 165 ms.
+- The hyper-connection chain (stream norm, quantization, both low-rank matmuls, hc_pre, hc_post): about 134 ms. It
+  reads and writes four 2,048-wide f32 streams several times per sublayer.
+- The GDN conv block (concat, transpose, ssm_conv): about 32 ms.
+- MoE helpers (ids, reduction): about 32 ms.
+
+The whole 7,632-token burst took 527 ms on the engine.
+
+Decode is launch-bound:
+
+- A 1-row MTP verify step runs 2,423 kernels in 7.5 ms, about 3.1 us each.
+- Its weights are about 2.2 GB, which is about 1.3 ms at the card's bandwidth.
+- 383 of the kernels are `quantize_q8_1` before a matrix-vector product.
+
+MTP: each of the 3 drafts is accepted 48 % of the time, as with vLLM (2.47 tokens a step). A verify step of
+8 requests x 4 rows costs about as much as a 32-row step, so at 8 clients the drafts are even (3.5 against 3.6 ms a
+token in DraftChoice), and at 32 they lose.
+
+What follows:
+
+- Fewer kernels per step, which lowers every decode step and therefore all three widths:
+  - quantize the activations inside the matrix-vector kernels;
+  - fuse the hyper-connection chain;
+  - fuse the GDN conv and prologue chains. Upstream PR #33868 does this for up to 32 tokens; it is open and based
+    on 2ed8d09.
+- Prefill also needs the fused hyper-connection chain, plus faster dense matmuls.
+- Upstream has nothing newer for Qwen4: master (56354d9) is one server commit past 0c602eb.
