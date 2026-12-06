@@ -5341,3 +5341,77 @@ Measured with `lab/pk1/engine_bench.py`: 32 new tokens, greedy, two repeats. Res
   - Result: one native call of 108 rows, and the tokens matched one call per prompt on 4 of 4 prompts.
   - The recurrent state's split into equal-length micro-batches holds there. Its GPU speed is the A100 session's
     to measure.
+
+### 2026-12-06 — Q4 session 1 on an A100 80GB PCIe: vLLM leads Qwen4-35B-A3B by about 2x; the gap is llama.cpp's kernels
+
+Owner: Qwen4 35B against vLLM, Q4_K_M against vLLM's FP8, "as cheap as possible". RunPod secure cloud (US-KS-2),
+A100 80GB PCIe, driver 595.112.07, 11.9-CPU quota. Cost: 1.33 pod hours, 2.73 USD. Script `lab/q4/a100_s1.sh`
+(commits 100bbec and 9a7b3ab). Benchmark `lab/pk1/http_bench.py`: 1, 8 and 32 clients, 32 new tokens, thinking off,
+3 repeats, medians. Results: `lab/q4/results/a100_s1/`.
+
+Setup:
+
+- vLLM `0.1.dev26393+gf247de72b` (image `vllm/vllm-openai:qwen4`, torch 2.14, CUDA 13.2), `Qwen/Qwen4-35B-A3B-FP8`,
+  prefix caching, 32 sequences, 4,096 tokens. An FP8 KV cache fails on Ampere (Triton has no `fp8e4nv`), so the
+  KV cache is `auto`.
+- IronMule `ironmule serve --agent on` on llama.cpp 2ed8d09 without patches, ggml-org's Q4_K_M merged into one
+  file, packed prefill (PK1, 8,192-token micro-batch).
+  - Quality gate passed: ratio 0.993 [0.988, 0.999].
+  - The agent's width measurement chose 64 sequences.
+
+| tok/s (first token p50) | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP 3 drafts (acceptance length 2.47) | 132.9 (87 ms) | 494.5 (147 ms) | 843.6 (434 ms) |
+| vLLM, no speculation | 96.4 (79 ms) | 420.7 (179 ms) | 843.9 (469 ms) |
+| IronMule, packed prefill | 74.9 (111 ms) | 238.1 (434 ms) | 378.1 (1,325 ms) |
+| IronMule, packed prefill + MTP (DraftChoice) | 79.9 (114 ms) | 186.2 (463 ms) | 221.8 (1,430 ms) |
+
+The factual check scored 18/18 on all four arms. IronMule reaches 0.45-0.56x vLLM's best arm, which is MTP at 1 and
+8 clients and either arm at 32. MTP costs IronMule throughput at 8 and 32 clients. DraftChoice was still exploring
+in a benchmark this short.
+
+Where the time goes. Stock `llama-batched-bench` runs at IronMule's speed or slower:
+
+- Prefill of 32 x 250 tokens: 1.42 s with 2,048-token micro-batches, against IronMule's packed 1.31 s.
+- Decode at 32 sequences: 35 ms a step, against IronMule's 43 ms.
+- So the gap lies in llama.cpp's CUDA kernels for this architecture on sm_80, not in IronMule's host path.
+
+Nsight Systems with graph nodes traced (`llamacpp_and_profile.md`):
+
+- **Prefill** (1.32 s of kernels):
+  - Q8_0 dense matrices on MMQ: 0.35 s, about 12 % of the int8 peak.
+  - Q4_K experts on MMQ: 0.37 s.
+  - Gated DeltaNet's per-token scan: 0.15 s.
+  - Hyper-connection kernels: 0.09 s.
+  - vLLM's whole prefill of the same wave is about 0.45 s.
+- **Decode, 32 rows** (27.4 ms of kernels a step, 35 ms wall):
+  - Q4_K experts: 8.2 ms, near the bandwidth bound.
+  - Q8_0 dense matrices: 7.3 ms, with 2.2 ms of it in stream-k fixups; the bandwidth bound is about 1.2 ms.
+  - DeltaNet state: 2.5 ms.
+  - The rest: many small kernels.
+  - vLLM's whole step is about 22 ms.
+- **Decode, 1 row**: 9.4 ms of kernels against 10.7 ms wall, so the host adds little. Q8_0 GEMV takes 3 ms at about
+  40 % of bandwidth, and hundreds of small kernels take the rest.
+
+Two cheap tries did not move it:
+
+- Enabling llama.cpp's chunked tensor-core DeltaNet kernel for cc 8.0 (upstream enables it only for 8.6, Ada and
+  Blackwell):
+  - It served 90 of 180 prefill calls, and the scan's kernel time fell from 145 to 84 ms.
+  - Prefill wall time stayed at 1.42 -> 1.51 s, within the noise.
+- The 11.5 GB n-gram table on the GPU (`-ot per_layer_token_embd=CUDA0`) left decode unchanged.
+
+What follows: no setting closes a 2x gap. Reaching 1.1x vLLM on this model and card needs new kernels:
+
+- prompt matmuls for Q8_0 and the experts that run at tensor-core rates;
+- Q8_0 decode matmuls at 8-32 rows without stream-k;
+- the chunked DeltaNet kernel for all prefill calls on sm_80;
+- fewer, fused small kernels in decode, or MTP drafts that pay at 1 client.
+
+That is a kernel project of several GPU sessions, not a configuration change.
+
+Other fixes on the way:
+
+- The vLLM image lacks `nvml.h`, which current llama.cpp includes; the script installs it.
+- `nproc` reported the host's 112 cores instead of the container's quota; the build now uses the quota.
+- IronMule's GGUF template renderer refused Qwen4's `{% generation %}` block (9a7b3ab).
