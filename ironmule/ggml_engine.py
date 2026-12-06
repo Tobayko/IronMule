@@ -71,6 +71,10 @@ COLLECTIVE = os.environ.get("IRONMULE_GGML_COLLECTIVE", "1") != "0"  # SP4
 # Only with one unified KV cache: per-sequence caches split a step whose sequences carry different token counts into
 # several passes (MG2 v5, 8 requests on a T4: 271 tok/s with the shared pool, 95 per-sequence, 150 per-sequence unpadded).
 PAD = os.environ.get("IRONMULE_GGML_PAD", "")
+# PAD4 (2026-12-06): with KV streams on a GPU, placeholder rows on free slots also for recurrent models (gaps between
+# running sequences, emptied whole) and placeholder streams that bring a step to a row count measured cheaper;
+# IRONMULE_GGML_FILL=0 turns both off
+FILL = os.environ.get("IRONMULE_GGML_FILL", "1") != "0"
 # KVD1 (experiment): llama.cpp's KV defragmentation threshold (0 = off, its default). Every step attends over the cells
 # up to the highest one in use, so a pool whose kept and running sequences drift up the cache pays for its holes.
 DEFRAG = float(os.environ.get("IRONMULE_GGML_DEFRAG", 0) or 0)
@@ -1023,10 +1027,16 @@ class GgmlEngine:
         trace_note("init measure_padding begin")
         self.pad_to: dict[int, int] = {}
         self.pad_prices: dict[int, float] = {}
-        self.padded = 0
+        self.fill_to: dict[int, int] = {}
+        self.padded = self.filled = 0
+        streams_gpu = bool(self.gpu_layers) and not self.settings.get("kv_unified", True)
         if self.speculate and PAD != "0" and (self.gpu_layers or PAD == "1") and (
                 self.settings.get("kv_unified") or self.gpu_layers):  # PAD3: KV streams on a GPU pad evenly
             self.pad_to = self.measure_padding()
+        if streams_gpu and FILL and PAD != "0" and self.pool is None:  # PAD4: decode steps of 1 to seqs streams
+            trace_note("init measure_fill begin")
+            self.fill_prices = self.measure_fill(self.seqs)
+            self.fill_to = pad_table(self.fill_prices)
         self.drafter = None
         if draft_gguf and speculate:  # DM1: a small model of the same family drafts, this one verifies
             self.drafter = self._open_drafter(draft_gguf, threads)
@@ -1343,6 +1353,30 @@ class GgmlEngine:
         self._clear()
         self.pad_prices = prices
         return pad_table(prices)
+
+    def measure_fill(self, upto: int, repeats: int = 5) -> dict[int, float]:
+        """PAD4: a decode step's seconds with 1 to `upto` sequences of one row each (median of `repeats`), the shape
+        of a serving step; each sequence first holds 64 tokens, then moves on by its decoded rows."""
+        bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+        n = max(1, min(upto, self.seqs))
+        self._clear()
+        group = max(1, self.batch_cap // 64)
+        for start in range(0, n, group):
+            self._decode([(bos, j, s, j == 63) for s in range(start, min(n, start + group)) for j in range(64)])
+        pos = [64] * n
+        prices: dict[int, float] = {}
+        for t in range(1, n + 1):
+            times = []
+            for _ in range(repeats + 1):
+                rows = [(bos, pos[s], s, True) for s in range(t)]
+                started = time.perf_counter()
+                self._decode(rows)
+                times.append(time.perf_counter() - started)
+                for s in range(t):
+                    pos[s] += 1
+            prices[t] = sorted(times[1:])[len(times[1:]) // 2]
+        self._clear()
+        return prices
 
     def measure_costs(self) -> dict[str, float]:
         """PI1: what a step costs on this machine, for the Pilot's features (seconds): one row at a 64-token context,
@@ -1703,8 +1737,9 @@ class GgmlEngine:
     def _decode_once(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
         out = self._decode_native(rows, evict=evict)
         mtp = getattr(self, "mtp", None)
-        if mtp is not None:  # Q4: the MTP layer's cache follows every target call
-            mtp.process(rows)
+        if mtp is not None:  # Q4: the MTP layer's cache follows every target call (placeholder rows excepted)
+            fill = getattr(self, "_fill_seqs", None)
+            mtp.process([r for r in rows if r[2] not in fill] if fill else rows)
         return out
 
     def _decode_native(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
@@ -2410,12 +2445,19 @@ class GgmlEngine:
                         take(seq, job, self._prefill(job.ids, seq, keep))
                 prompt_rows = len(rows) - decode_rows
                 fillers: list[tuple[int, int]] = []
-                if (streams and order and not batched and max(order) - min(order) + 1 > len(order)
-                        and not getattr(self, "recurrent", False)):  # Q4: a placeholder would advance a held state
+                recurrent = getattr(self, "recurrent", False)
+                row_seqs = {row[2] for row in rows}  # the ids the loop below fills are exactly the ones without rows
+                gaps = ([sq for sq in range(min(order), max(order) + 1) if sq not in row_seqs]
+                        if streams and order and not batched else [])
+                if gaps and (not recurrent or (FILL and all(sq in self._free for sq in gaps))):
                     # KG3: llama.cpp splits a call over KV streams into a pass per run of consecutive sequence ids; a
                     # free id between running ones gets placeholder rows (the BOS token past what its stream holds,
                     # no logits), removed again after the step, so the step stays one pass. Computed after this
                     # step's own prompt calls, from llama.cpp's own record of each stream.
+                    # PAD4 (Q4): a recurrent state cannot drop rows again, so there only a free slot fills a gap, and
+                    # it is emptied whole before and after (its kept prefix goes). RTX PRO 6000, Qwen4-35B-A3B, 32
+                    # clients: a request ending early left a gap and the other 31 rows took 40 ms instead of 22-26
+                    # (two passes), two gaps 50 ms (docs/LAB.md, 2026-12-06, session 3).
                     per = len(rows) // len(order)
                     by_seq: dict[int, list[tuple[int, int, int, bool]]] = {}
                     for row in rows:
@@ -2427,12 +2469,36 @@ class GgmlEngine:
                             rows += by_seq[sq]
                             continue
                         held = int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
-                        if held + per > self.seq_ctx:  # a full stream gives up its kept prefix for the placeholder
+                        if recurrent or held + per > self.seq_ctx:  # the stream gives up its kept prefix for it
                             self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
                             self._kept.pop(sq, None)
                             held = 0
                         rows += [(bos, held + j, sq, False) for j in range(per)]
                         fillers.append((sq, held))
+                fill_to = getattr(self, "fill_to", None)
+                streams_n = len(order) + len(fillers)
+                if (fill_to and streams and order and not batched and rows and len(rows) % streams_n == 0
+                        and fill_to.get(len(rows))):
+                    # PAD4: placeholder streams on the free slots above the step's last sequence, as many as reach
+                    # the row count measured cheaper (RTX PRO 6000, Qwen4: 28-30 rows took 36 ms against 26 ms at
+                    # 31-32, llama.cpp's few-row matmuls below 31 columns); every stream carries `per` rows
+                    per = len(rows) // streams_n
+                    want = fill_to[len(rows)]
+                    if (want - len(rows)) % per == 0:
+                        top = max([*order, *(sq for sq, _ in fillers)])
+                        extra = list(range(top + 1, top + 1 + (want - len(rows)) // per))
+                        if extra and extra[-1] < self.seqs and all(sq in self._free for sq in extra):
+                            bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+                            for sq in extra:
+                                held = 0 if recurrent else int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
+                                if recurrent or held + per > self.seq_ctx:
+                                    self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
+                                    self._kept.pop(sq, None)
+                                    held = 0
+                                rows += [(bos, held + j, sq, False) for j in range(per)]
+                                fillers.append((sq, held))
+                            self.filled += len(extra) * per
+                self._fill_seqs = {sq for sq, _ in fillers}
                 if rows and learning is not None:
                     threads = decision["threads"]
                     # The learned trials priced only one real decode row per sequence. Draft selection,
@@ -2454,6 +2520,7 @@ class GgmlEngine:
                     prof["_keep"] = 1
                 for sq, held in fillers:  # KG3: the placeholders leave nothing behind
                     self.L.llama_memory_seq_rm(self.memory, sq, held, -1)
+                self._fill_seqs = set()
                 if self.policy is not None and decode_rows and not batched:  # a prompt in the call is not a step's price
                     self.policy.observe_step(decode_rows, seconds, any(ks))
                 if self.observer is not None and rows:  # AG10: the agent's world model learns every step's price
@@ -2580,6 +2647,8 @@ class GgmlEngine:
                 **({"w4": self.w4} if getattr(self, "w4", None) else {}),
                 "argmax_on_device": getattr(self, "_argmax_only", None) is not None,
                 **({"kg4_scope": self.kg4_scope.status()} if self.kg4_scope is not None else {}),
+                **({"fill": {"to": {str(k): v for k, v in self.fill_to.items()}, "rows": self.filled}}
+                   if getattr(self, "fill_to", None) else {}),
                 **({"padding": {"to": {str(k): v for k, v in self.pad_to.items()}, "guesses": self.padded,
                                 "step_ms_by_tokens": {str(k): round(v * 1000, 2) for k, v in self.pad_prices.items()}}}
                    if self.pad_prices else {}),
