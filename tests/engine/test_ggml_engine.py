@@ -1682,3 +1682,29 @@ def test_dh2_a_failed_token_delivery_fails_the_run(monkeypatch):
     job.emit = emit
     with pytest.raises(ZeroDivisionError):
         engine.run([job])
+
+
+def test_flash_attention_and_recurrent_models_across_llama_cpp_versions():
+    import ctypes
+
+    from ironmule import ggml_engine as ge
+
+    class Old(ctypes.Structure):  # 4227c9b's context parameters
+        _fields_ = [("flash_attn", ctypes.c_bool), ("kv_unified", ctypes.c_bool)]
+
+    class New(ctypes.Structure):  # current llama.cpp's
+        _fields_ = [("n_rs_seq", ctypes.c_uint32), ("flash_attn_type", ctypes.c_int), ("kv_unified", ctypes.c_bool)]
+
+    old, new = Old(), New()
+    ge.set_flash_attn(old, True)
+    ge.set_flash_attn(new, True)
+    assert old.flash_attn is True and new.flash_attn_type == 1
+    ge.set_flash_attn(new, False)
+    assert new.flash_attn_type == 0 and not ge.has_field(new, "defrag_thold") and ge.has_field(new, "n_rs_seq")
+
+    class Bindings:
+        llama_model_is_recurrent = staticmethod(lambda model: False)
+        llama_model_is_hybrid = staticmethod(lambda model: model == "qwen4")
+
+    assert ge.model_is_recurrent(Bindings, "qwen4") and not ge.model_is_recurrent(Bindings, "qwen3")
+    assert not ge.model_is_recurrent(object(), "qwen4")  # bindings without those functions (4227c9b)

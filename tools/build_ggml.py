@@ -46,6 +46,8 @@ variables the engine reads. Nothing is installed system-wide.
     python tools/build_ggml.py --cuda 75,86    # with CUDA for these compute capabilities (T4 = 75)
     python tools/build_ggml.py --rocm          # detect AMD GPU targets via the local ROCm toolkit
     python tools/build_ggml.py --no-patches    # stock llama.cpp, for a fair comparison
+    python tools/build_ggml.py --cuda 80 --upstream SHA   # llama.cpp at that commit with llama-cpp-python 0.3.38's
+                                                          # bindings, for architectures 4227c9b lacks (Qwen4)
 
 Then, as printed: `export IRONMULE_GGML_BINDINGS=... LLAMA_CPP_LIB_PATH=...` and `ironmule serve --engine ggml --gguf
 <file.gguf> --model <registered model with the same tokenizer>`.
@@ -64,6 +66,12 @@ import tarfile
 from pathlib import Path
 
 VERSION = "0.3.16"
+# Q4 (2026-12-06): models newer than 4227c9b (Qwen4's qwen4exp, ggml-org/llama.cpp#33626) need a current llama.cpp. With
+# --upstream SHA the build takes llama.cpp at that commit and the newest bindings (llama-cpp-python 0.3.38, 2026-11-23);
+# IronMule's patch sets were written against 4227c9b and are not applied there (UPSTREAM_PATCHES lists the ported ones).
+UPSTREAM_BINDINGS = "0.3.38"
+UPSTREAM_PATCHES: list[str] = []
+LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
 # patch set -> (file in the llama.cpp tree, diff), and headers copied beside them
@@ -128,16 +136,33 @@ def run(command: list[str], cwd: Path | None = None, log: Path | None = None) ->
         sys.exit(f"failed ({done.returncode}); see {log}")
 
 
-def fetch(dest: Path) -> Path:
-    source = dest / f"llama_cpp_python-{VERSION}"
+def fetch(dest: Path, version: str = VERSION) -> Path:
+    source = dest / f"llama_cpp_python-{version}"
     if source.exists():
         return source
     dest.mkdir(parents=True, exist_ok=True)
-    run([sys.executable, "-m", "pip", "download", f"llama_cpp_python=={VERSION}", "--no-binary", "llama-cpp-python", "--no-deps",
+    run([sys.executable, "-m", "pip", "download", f"llama_cpp_python=={version}", "--no-binary", "llama-cpp-python", "--no-deps",
          "-d", str(dest), "-q"])
-    with tarfile.open(dest / f"llama_cpp_python-{VERSION}.tar.gz") as archive:
+    with tarfile.open(dest / f"llama_cpp_python-{version}.tar.gz") as archive:
         archive.extractall(dest, filter="data")
     return source
+
+
+def upstream_tree(source: Path, ref: str) -> Path:
+    """llama.cpp at commit `ref` in place of the bindings' vendored copy (fetched once, then reused)."""
+    if not re.fullmatch(r"[0-9a-f]{40}", ref):
+        raise ValueError("--upstream takes a full 40-character llama.cpp commit")
+    tree = source / "vendor" / "llama.cpp"
+    marker = tree / ".ironmule-upstream"
+    if marker.is_file() and marker.read_text().strip() == ref:
+        return tree
+    shutil.rmtree(tree, ignore_errors=True)
+    tree.mkdir(parents=True)
+    run(["git", "init", "-q"], cwd=tree)
+    run(["git", "fetch", "-q", "--depth", "1", LLAMA_CPP_GIT, ref], cwd=tree)
+    run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=tree)
+    marker.write_text(ref + "\n")
+    return tree
 
 
 def patch(tree: Path, names: list[str]) -> list[str]:
@@ -211,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     backend.add_argument("--auto", action="store_true", help="detect the visible CUDA/ROCm toolchain or build for CPU")
     parser.add_argument("--env-file", type=Path, help="write the two native library exports for a later shell")
     parser.add_argument("--no-patches", action="store_true", help="stock llama.cpp")
+    parser.add_argument("--upstream", metavar="SHA", help="llama.cpp at this commit, with llama-cpp-python "
+                        f"{UPSTREAM_BINDINGS}'s bindings, for models 4227c9b cannot load")
     parser.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     if args.auto or args.cuda:
@@ -239,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.rocm and not re.fullmatch(r"gfx[0-9a-f]+(?:,gfx[0-9a-f]+)*", args.rocm):
         parser.error("--rocm requires comma-separated gfx targets, e.g. gfx1100")
     base = args.dest / ("stock" if args.no_patches else "ironmule")
+    if args.upstream:
+        base = args.dest / f"upstream-{args.upstream[:12]}" / ("stock" if args.no_patches else "ironmule")
     targets = [(args.cuda, args.rocm)]
     if args.auto and (args.cuda or args.rocm):
         targets.append((None, None))
@@ -246,12 +275,17 @@ def main(argv: list[str] | None = None) -> int:
         dest = base / ("rocm" if rocm else "cuda" if cuda else "cpu")
         if rocm:
             dest = dest / rocm
-        source = fetch(dest)
-        tree = source / "vendor" / "llama.cpp"
-        names = ["fa1", "row1", "am1", "tk1", "tl1", "ps1", "tl2", "ps1a"]
-        if cuda:
-            names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5", "em1", "gr4", "qk1", "pd1",
-                      "tl2c", "pk6", "ip1", "pk7", "a8"]
+        if args.upstream:
+            source = fetch(dest, UPSTREAM_BINDINGS)
+            tree = upstream_tree(source, args.upstream)
+            names = list(UPSTREAM_PATCHES)
+        else:
+            source = fetch(dest)
+            tree = source / "vendor" / "llama.cpp"
+            names = ["fa1", "row1", "am1", "tk1", "tl1", "ps1", "tl2", "ps1a"]
+            if cuda:
+                names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5", "em1", "gr4", "qk1",
+                          "pd1", "tl2c", "pk6", "ip1", "pk7", "a8"]
         try:
             applied = [] if args.no_patches else patch(tree, names)
             lib = build(tree, cuda, args.jobs, rocm)

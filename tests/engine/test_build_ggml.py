@@ -92,3 +92,18 @@ def test_auto_falls_back_to_working_cpu_backend_if_accelerator_build_fails(tmp_p
     assert tool.main(["--auto", "--dest", str(tmp_path), "--env-file", str(exported)]) == 0
     assert attempted == ["120", None]
     assert "/cpu/" in exported.read_text()
+
+
+def test_upstream_builds_take_a_full_commit_and_no_patch_written_for_4227c9b(tmp_path):
+    import pytest
+
+    from tools import build_ggml
+
+    assert build_ggml.UPSTREAM_PATCHES == [] and build_ggml.UPSTREAM_BINDINGS != build_ggml.VERSION
+    with pytest.raises(ValueError, match="40-character"):
+        build_ggml.upstream_tree(tmp_path, "master")
+    tree = tmp_path / "vendor" / "llama.cpp"
+    tree.mkdir(parents=True)
+    ref = "2ed8d0971bdc7b488dd58d21fd6ce1a0dc2b5737"
+    (tree / ".ironmule-upstream").write_text(ref + "\n")
+    assert build_ggml.upstream_tree(tmp_path, ref) == tree  # already fetched: reused, nothing run

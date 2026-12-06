@@ -340,6 +340,31 @@ def fa1_version() -> int:
         return 0
 
 
+def model_is_recurrent(L: Any, model: Any) -> bool:
+    """Whether llama.cpp holds a recurrent state for this model (Mamba, RWKV, and hybrids such as Qwen3.5 and Qwen4);
+    False with bindings older than those functions."""
+    for name in ("llama_model_is_recurrent", "llama_model_is_hybrid"):
+        fn = getattr(L, name, None)
+        if fn is not None and model and bool(fn(model)):
+            return True
+    return False
+
+
+def has_field(struct: Any, name: str) -> bool:
+    """Whether a ctypes structure of the loaded bindings has this field: setting a missing one only adds a Python
+    attribute that llama.cpp never sees."""
+    return any(field[0] == name for field in type(struct)._fields_)
+
+
+def set_flash_attn(params: Any, on: bool) -> None:
+    """Flash attention on or off: a bool in 4227c9b's context parameters, `flash_attn_type` (1 enabled, 0 disabled,
+    -1 auto) in current llama.cpp (Q4, `tools/build_ggml.py --upstream`)."""
+    if has_field(params, "flash_attn_type"):
+        params.flash_attn_type = 1 if on else 0
+    else:
+        params.flash_attn = bool(on)
+
+
 def am1_function(L: Any) -> Any:
     """AM1: llama.cpp's `ironmule_set_argmax_only` toggle in the loaded library (native/ggml_patches/am1), or None."""
     import ctypes
@@ -832,6 +857,12 @@ class GgmlEngine:
         self.model = model or L.llama_model_load_from_file(str(gguf).encode(), mparams)
         if not self.model:
             raise ValueError(f"llama.cpp could not load {gguf}")
+        # Q4: a recurrent or hybrid model (Qwen3.5, Qwen4: Gated DeltaNet layers) keeps one state per sequence that
+        # cannot be cut back at will. Speculation rolls back through llama.cpp's snapshots (n_rs_seq); the shared
+        # pool, KG3's placeholder rows and a kept prefix that is not the whole held state are not used for it.
+        self.recurrent = model_is_recurrent(L, self.model)
+        if self.recurrent:
+            shared = False
         self.threads, self.max_rows, self.speculate = threads, max_rows, speculate
         self.prefix_reuse = PREFIX_REUSE
         self.prompt_tokens = self.reused_tokens = 0
@@ -1026,7 +1057,7 @@ class GgmlEngine:
                 started = time.perf_counter()
                 self._decode([(bos, 64 + j, 0, True) for j in range(t)])
                 times.append(time.perf_counter() - started)
-                self.L.llama_memory_seq_rm(self.memory, 0, 64, -1)
+                self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
         self._clear()
         return prices
@@ -1172,7 +1203,7 @@ class GgmlEngine:
                     started = time.perf_counter()
                     self._decode([(bos, 64 + j, 0, j == t - 1) for j in range(t)])
                     times.append(time.perf_counter() - started)
-                    self.L.llama_memory_seq_rm(self.memory, 0, 64, -1)
+                    self._rewind(0, 64, bos)
                 points[t] = sorted(times[1:])[len(times[1:]) // 2]
             costs = PassCosts(points)
         except Exception:  # noqa: BLE001 - PX1's fixed limit decides without it
@@ -1280,7 +1311,7 @@ class GgmlEngine:
                 started = time.perf_counter()
                 self._decode([(bos, 64 + j, 0, True) for j in range(t)])
                 times.append(time.perf_counter() - started)
-                self.L.llama_memory_seq_rm(self.memory, 0, 64, -1)
+                self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
         self._clear()
         self.pad_prices = prices
@@ -1375,7 +1406,7 @@ class GgmlEngine:
     def _open(self, seqs: int, seq_ctx: int, *, flash_attn: bool = False, kv_unified: bool = False,
               kv_f32: bool = False, kv_q8: bool = False) -> None:
         """A context of `seqs` sequences of `seq_ctx` tokens on the loaded model, with its batch and thread pool."""
-        from .speculation import StepPolicy
+        from .speculation import MAX_DRAFT, StepPolicy
 
         L, threads = self.L, self.threads
         params = L.llama_context_default_params()
@@ -1392,8 +1423,11 @@ class GgmlEngine:
             physical = min(logical, UBATCH or physical)
         params.n_ctx, params.n_batch, params.n_ubatch = seqs * seq_ctx, logical, physical
         params.n_seq_max, params.n_threads, params.n_threads_batch = ids, threads, threads
-        params.flash_attn, params.kv_unified = bool(flash_attn), bool(kv_unified)  # GG1: measured at the first start
-        if DEFRAG > 0:  # KVD1: llama.cpp compacts the cache when holes reach this share of its attended range
+        set_flash_attn(params, flash_attn)  # GG1: measured at the first start
+        params.kv_unified = bool(kv_unified)
+        if getattr(self, "recurrent", False) and has_field(params, "n_rs_seq"):
+            params.n_rs_seq = MAX_DRAFT  # Q4: rejected drafts are rolled back out of the recurrent state
+        if DEFRAG > 0 and has_field(params, "defrag_thold"):  # KVD1: compaction at this share of holes (4227c9b)
             params.defrag_thold = DEFRAG
         if kv_f32:  # GG1, second amendment: the KV cache in full precision (GGML_TYPE_F32) instead of f16
             params.type_k = params.type_v = 0
@@ -1668,6 +1702,13 @@ class GgmlEngine:
         while i < n and a[i] == b[i]:
             i += 1
         return i
+
+    def _rewind(self, seq: int, keep: int, bos: int) -> None:
+        """Measurements: back to `seq`'s first `keep` positions (a prefix of BOS tokens). A recurrent state that
+        cannot go back that far is cleared and the prefix computed again."""
+        if not self.L.llama_memory_seq_rm(self.memory, seq, keep, -1):
+            self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+            self._decode([(bos, j, seq, j == keep - 1) for j in range(keep)])
 
     def _take_sequence(self, ids: list[int]) -> tuple[int, int]:
         """A free sequence for a prompt and how many of its first tokens the sequence's KV already holds (at least one
@@ -2252,7 +2293,8 @@ class GgmlEngine:
                         take(seq, job, self._prefill(job.ids, seq, keep))
                 prompt_rows = len(rows) - decode_rows
                 fillers: list[tuple[int, int]] = []
-                if streams and order and not batched and max(order) - min(order) + 1 > len(order):
+                if (streams and order and not batched and max(order) - min(order) + 1 > len(order)
+                        and not getattr(self, "recurrent", False)):  # Q4: a placeholder would advance a held state
                     # KG3: llama.cpp splits a call over KV streams into a pass per run of consecutive sequence ids; a
                     # free id between running ones gets placeholder rows (the BOS token past what its stream holds,
                     # no logits), removed again after the step, so the step stays one pass. Computed after this
@@ -2314,8 +2356,10 @@ class GgmlEngine:
                         self.drafter.settle(seq, r, min(r, len(new) - 1))
                     elif r and self.policy is not None:  # PAD1's guesses are not the drafts' acceptance
                         self.policy.observe_drafts(bucket, r, min(r, len(new) - 1))
-                    if k:
-                        self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions
+                    if (k and not self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions
+                            and getattr(self, "recurrent", False)):
+                        # Q4: a recurrent state rolls back only through llama.cpp's snapshots of the last call
+                        raise RuntimeError(f"llama.cpp could not roll back sequence {seq} to {pos + len(new)}")
                     for token in new:
                         if take(seq, job, token):
                             break
@@ -2655,7 +2699,7 @@ def measure_widths(gguf: str, settings: dict[str, bool], seq_ctx: int, widths: S
                 out["step_s"][str(width)] = statistics.median(times) / steps
                 ones = []  # AG10: one row on the same context, the agent's world model's other end
                 for _ in range(repeats):
-                    engine.L.llama_memory_seq_rm(engine.memory, 0, len(prompt) + steps, -1)
+                    engine._rewind(0, len(prompt) + steps, prompt[0])  # Q4: a recurrent state is computed again
                     started = time.perf_counter()
                     for k in range(steps):
                         engine._decode([(prompt[k % len(prompt)], len(prompt) + steps + k, 0, True)])
