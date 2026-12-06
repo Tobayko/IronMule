@@ -5415,3 +5415,50 @@ Other fixes on the way:
 - The vLLM image lacks `nvml.h`, which current llama.cpp includes; the script installs it.
 - `nproc` reported the host's 112 cores instead of the container's quota; the build now uses the quota.
 - IronMule's GGUF template renderer refused Qwen4's `{% generation %}` block (9a7b3ab).
+
+### 2026-12-06 — Q4 session 2 on an RTX PRO 6000 Blackwell: IronMule at 0.94 / 0.86 / 0.71x vLLM, decode on par, prefill 2.3x behind
+
+The owner chose another card after session 1. RunPod secure cloud (US-NE-1), RTX PRO 6000 Blackwell Server Edition
+(96 GB, sm_120), 13.6-CPU quota. Cost: 0.53 pod hours, 1.33 USD. Script `lab/q4/a100_s1.sh` at 41e10e6, which builds
+for the card it finds and tries an NVFP4 KV cache on Blackwell. Otherwise the same as session 1. Results:
+`lab/q4/results/rtx6000_s2/`.
+
+Setup:
+
+- vLLM ran the recipe as written: NVFP4 KV cache, FP8 indexer cache, MTP with 3 drafts (acceptance length 2.47).
+- IronMule's quality gate passed: ratio 0.999 [0.995, 1.004]. The width measurement chose 64 sequences.
+
+| tok/s (first token p50) | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 160.3 (46 ms) | 557.6 (96 ms) | 1,143.0 (242 ms) |
+| vLLM, no speculation | 138.9 (38 ms) | 495.8 (112 ms) | 1,101.9 (257 ms) |
+| IronMule, packed prefill | 136.0 (54 ms) | 478.1 (191 ms) | 806.6 (579 ms) |
+| IronMule, packed prefill + MTP | 150.3 (56 ms) | 409.7 (198 ms) | 534.9 (613 ms) |
+
+The factual check scored 18/18 on all arms. Against vLLM's best arm, IronMule reaches 0.94x at 1 client (with MTP),
+0.86x at 8 and 0.71x at 32.
+
+On this card the decode steps are on par:
+
+- 8 clients: about 11.1 ms a step, against 13.1 ms for vLLM without speculation and 11.7 ms with MTP.
+- 32 clients: about 21.5 ms a step against about 20-22 ms. llama.cpp alone runs 18.8 ms.
+
+Prefill is what loses. A burst of 8,000 prompt tokens takes about 0.58 s against about 0.25 s for vLLM, and 2,000
+tokens take 0.19 s against 0.10 s. Stock `llama-batched-bench` prefills the 32 x 250 tokens in 0.68-0.72 s for any
+micro-batch from 2,048 to 8,192 tokens, so IronMule's packing already beats llama.cpp's own path.
+
+The prefill profile has 534 ms of kernels:
+
+- MMQ matmuls: Q8_0 dense 110 ms, Q4_K experts 113 ms.
+- Hyper-connection kernels: 50 ms.
+- DeltaNet: 39 ms. Half the calls are on the chunked tensor-core kernel, which upstream enables for this
+  architecture.
+- About 200 ms in small elementwise kernels: routing helpers, norms, copies, concat, im2col, sigmoid, conversions.
+
+What follows:
+
+- The +10 % is not reached on either card.
+- On this one the gap is prefill alone. It needs about 2.3x faster prompt steps: faster or fused prompt matmuls and
+  fewer, fused small kernels.
+- Decode needs a few percent more, and MTP drafts that pay at 1 client: there IronMule's MTP arm already reached
+  0.94x after a short exploration.
