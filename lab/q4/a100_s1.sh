@@ -14,6 +14,7 @@
 # Result: tok/s per width (median of the repeats) and first-token p50, IronMule against each vLLM configuration.
 set -uo pipefail
 SHA=$1
+PHASES=${PHASES:-VI}  # V: vLLM, I: IronMule (a second run on the same pod: PHASES=I, nothing downloaded again)
 W=/work/q4
 mkdir -p $W /models
 cd /work/IronMule
@@ -30,8 +31,9 @@ dl() {  # repo dir patterns...
   local repo=$1 dir=$2; shift 2
   python3 -c "import sys; from huggingface_hub import snapshot_download as s; print(s(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None, max_workers=16))" "$repo" "$dir" "$@"
 }
-( dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "rc=$?" >> $W/dl_fp8.log ) &
-( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
+G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
+[[ $PHASES == *V* ]] && ( dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "rc=$?" >> $W/dl_fp8.log ) &
+[ -f $G ] || ( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
     > $W/dl_gguf.log 2>&1; echo "rc=$?" >> $W/dl_gguf.log ) &
 command -v git > /dev/null || (apt-get update -qq && apt-get install -y -qq git) > $W/apt.log 2>&1
 # current llama.cpp includes nvml.h for CUDA; the vLLM image has the runtime only (pod of 2026-12-06)
@@ -46,10 +48,11 @@ tail -3 $W/build.log
 source $W/ggml.env
 cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama-gguf-split -j $JOBS >> $W/build.log 2>&1
 wait
-tail -1 $W/dl_fp8.log $W/dl_gguf.log
-G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
-$LLAMA_CPP_LIB_PATH/llama-gguf-split --merge /models/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf $G > $W/merge.log 2>&1
-tail -1 $W/merge.log; ls -la $G && rm -f /models/gguf/Qwen4-35B-A3B-Q4_K_M-0000*
+tail -n 1 $W/dl_fp8.log $W/dl_gguf.log
+if [ ! -f $G ]; then
+  $LLAMA_CPP_LIB_PATH/llama-gguf-split --merge /models/gguf/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf $G > $W/merge.log 2>&1
+  tail -n 1 $W/merge.log; ls -la $G && rm -f /models/gguf/Qwen4-35B-A3B-Q4_K_M-0000*
+fi
 MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf
 
 bench() {  # url engine model label [extra]
@@ -70,7 +73,7 @@ ready() {  # url pid -> 0 once the server lists its models, 1 when the process e
   done
 }
 
-stamp "V: vLLM"
+[[ $PHASES == *V* ]] && stamp "V: vLLM"
 vllm_up() {  # label, extra flags...
   local label=$1; shift
   VLLM_USE_RUST_FRONTEND=1 vllm serve /models/fp8 --served-model-name compare --trust-remote-code \
@@ -85,6 +88,7 @@ vllm_up() {  # label, extra flags...
   stamp "vLLM $label failed: $*"; grep -iE "error|not supported|unsupported" $W/serve_$label.log | tail -3; return 1
 }
 vllm_down() { kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; sleep 5; }
+if [[ $PHASES == *V* ]]; then
 SPEC='{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
 VCFG=""
 for kv in "--kv-cache-dtype fp8 --attention-config.indexer_kv_dtype fp8" "--kv-cache-dtype auto"; do
@@ -98,7 +102,9 @@ if [ -n "$VCFG" ]; then
   if vllm_up vllm_plain $VCFG; then bench http://127.0.0.1:8001 vllm compare vllm_plain; fi
   vllm_down
 fi
+fi
 
+[[ $PHASES == *I* ]] || { pack; stamp "S1-DONE"; exit 0; }
 stamp "I: IronMule"
 ST=$W/st
 /opt/im/bin/python -c "from pathlib import Path; from ironmule_product.state import ProductStore; ProductStore(Path('$ST')).setup('server')"

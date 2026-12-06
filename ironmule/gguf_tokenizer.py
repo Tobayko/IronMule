@@ -172,9 +172,32 @@ def _compile_template(template: str):
     def strftime_now(fmt: str) -> str:
         return datetime.now().strftime(fmt)
 
-    env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
+    # Hugging Face compiles chat templates with loop controls and its `{% generation %}` block (the assistant mask);
+    # Qwen4's template uses the latter, and the block renders its body unchanged
+    env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True,
+                                        extensions=[_generation_extension(), "jinja2.ext.loopcontrols"])
     env.globals.update(raise_exception=raise_exception, strftime_now=strftime_now)
     return env.from_string(template)
+
+
+@lru_cache(maxsize=1)
+def _generation_extension():
+    from jinja2 import nodes
+    from jinja2.ext import Extension
+
+    class Generation(Extension):
+        """`{% generation %}...{% endgeneration %}` as transformers' AssistantTracker parses it, without the mask."""
+        tags = {"generation"}
+
+        def parse(self, parser):
+            lineno = next(parser.stream).lineno
+            body = parser.parse_statements(("name:endgeneration",), drop_needle=True)
+            return nodes.CallBlock(self.call_method("_body"), [], [], body).set_lineno(lineno)
+
+        def _body(self, caller):
+            return caller()
+
+    return Generation
 
 
 def render(template: str, messages: Sequence[dict[str, Any]], **variables: Any) -> str:

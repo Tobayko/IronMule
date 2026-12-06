@@ -53,6 +53,15 @@ def test_the_template_renders_as_hugging_face_renders_it():
         render(template, [{"role": "bad", "content": ""}], add_generation_prompt=False, bos_token="")
 
 
+def test_templates_with_hugging_faces_generation_block_and_loop_controls_render():
+    # Qwen4's template marks the assistant's text with {% generation %} (transformers' assistant mask)
+    template = ("{% for m in messages %}{% if m.role == 'assistant' %}{% generation %}<a>{{ m.content }}</a>"
+                "{% endgeneration %}{% else %}<u>{{ m.content }}</u>{% endif %}"
+                "{% if loop.index == 2 %}{% break %}{% endif %}{% endfor %}")
+    messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}, {"role": "user", "content": "x"}]
+    assert render(template, messages) == "<u>hi</u><a>yo</a>"
+
+
 def test_compiled_template_keeps_concurrent_request_variables_separate(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
