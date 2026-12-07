@@ -64,6 +64,11 @@ Further rules:
   - The service hands a burst to the engine over a few ms.
   - The engine's gather window then waited 25 ms of quiet (fixed by GA1).
   - At 1 client each request pays a 4 ms quiet gap and the service's own overhead (about 10-20 ms).
+  - At 32 clients a decode step costs 19.1 ms over HTTP against 17.6 ms in the engine: 0.6 ms more host time between
+    calls and 1.1 ms more GPU time, not from the sequence context or the loaded MTP model (session 11). Open.
+- **Recurrent state gather:** any sequence that starts in a step (llama.cpp's `rs_z >= 0`) makes every recurrent
+  state of the step go through a gather instead of in place, +4.8 ms on a 32-request step. Placeholders no longer do
+  that (PK8); a new request joining a running step still does.
 
 ## Levers that worked
 
@@ -79,9 +84,12 @@ Further rules:
 | Q4F6 prefetch bound | no per-row madvise for > 4,096 rows | input setup 18.3 -> 1.4 ms (32 requests) | yes |
 | GS2 MTP drafts per band (`IRONMULE_GGML_MTP_KS=1:3,2:0`) | 3 drafts at 1 request, none from 2 | +19 % engine at 1 request | yes |
 | GA1 adaptive gather (`IRONMULE_GGML_GATHER_ADAPT=3`) | burst window ends at 3 x widest gap, at least 6 ms | first token at 8 clients 190 -> 170 ms | yes |
+| Q4F8 hc_post + RMS norm fused (on; `GGML_CUDA_HC_POST_NORM=0` off) | hc_combine and the next mix's norm in one kernel | engine +0.7 / +2.8 / +1.4 % at 1 / 8 / 32 requests | yes |
+| PK8 parked placeholders (on; `IRONMULE_GGML_PARK=0` off) | a recurrent model's placeholder stream continues instead of restarting each step | a 32-request step with one ended request 22.0 -> 17.2 ms; that wave 810 -> 870 tok/s | yes |
 
 The same build measured 1.02 / 0.94 / 0.67x on US-NC-2 (session 10), where vLLM itself runs about 10 % faster:
-host choice moves the ratio as much as most code changes.
+host choice moves the ratio as much as most code changes. With Q4F8 and PK8, US-NC-2 measured 1.06 / 0.92 / 0.66x
+(session 11, against session 10's vLLM there).
 
 The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q4F6, GS2 1:3,2:0 and GA1:
 

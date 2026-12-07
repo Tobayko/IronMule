@@ -1,0 +1,10 @@
+# s11b (Q4F8 + PK8), traced server (http) and traced engine (eb)
+-- http, traced: 8 clients 515.09 / 533.30 tok/s, 32 clients 889.55 / 864.91 (repeat 1 decode 625-628 ms, was 705-708)
+seqs 8: 70 decode calls, host gap before 0.304 ms, call 9.781 ms (build 0.007, llama_decode 0.503, readback 9.166)
+seqs 32: 67 decode calls, host gap before 0.819 ms, call 18.564 ms (build 0.020, llama_decode 1.272, readback 17.265)
+prompt call rows 7984 seqs 32 prompt rows 7984: 490.6 ms {'b': 0.935, 'l': 371.893, 'r': 117.739}
+prompt call rows 7984 seqs 32 prompt rows 7984: 481.6 ms {'b': 0.966, 'l': 362.9, 'r': 117.783}
+-- eb
+seqs 8: 39 decode calls, host gap before 0.160 ms, call 9.299 ms (build 0.009, llama_decode 0.554, readback 8.515)
+seqs 32: 39 decode calls, host gap before 0.175 ms, call 17.531 ms (build 0.018, llama_decode 1.037, readback 16.204)
+prompt call rows 7632 seqs 32 prompt rows 7632: 466.6 ms {'b': 0.929, 'l': 352.544, 'r': 113.165}

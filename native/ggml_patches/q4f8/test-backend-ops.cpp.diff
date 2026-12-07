@@ -1,6 +1,6 @@
 5385a5386,5436
 > // Q4F8: qwen4exp's hc_combine (gated post weights, identity comb) and the next hyper-connection mix's RMS norm times its
-> // per-stream weight; CUDA fuses the chain into one kernel with GGML_CUDA_HC_POST_NORM=1. Both outputs reach `out`.
+> // per-stream weight; CUDA fuses the chain into one kernel unless GGML_CUDA_HC_POST_NORM=0. Both outputs reach `out`.
 > struct test_dsv4_hc_post_norm : public test_dsv4_hc {
 >     const int64_t n_embd;
 >     const int64_t n_tokens;

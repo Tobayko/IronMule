@@ -1,12 +1,12 @@
 2599a2600,2645
-> // Q4F8 (opt-in GGML_CUDA_HC_POST_NORM=1): [SCALE ->] SIGMOID -> SCALE -> DSV4_HC_POST -> RMS_NORM -> MUL, the hc_combine of
+> // Q4F8 (on unless GGML_CUDA_HC_POST_NORM=0): [SCALE ->] SIGMOID -> SCALE -> DSV4_HC_POST -> RMS_NORM -> MUL, the hc_combine of
 > // one qwen4exp sublayer and the RMS norm of the next hyper-connection mix, as one kernel (ggml_cuda_op_dsv4_hc_post_rms_norm).
 > // The hc_post output stays a graph output (the next hc_combine's residual); the RMS_NORM node is elided. Returns the index of
 > // the HC_POST node within the chain (2 or 3), or 0 where the chain does not match.
 > static bool ggml_cuda_hc_post_norm_enabled() {
 >     static const bool on = [] {
 >         const char * env = getenv("GGML_CUDA_HC_POST_NORM");
->         return env != nullptr && atoi(env) == 1;
+>         return env == nullptr || atoi(env) != 0;  // exact; RTX PRO 6000 +0.7 / +2.8 / +1.4 % at 1 / 8 / 32 requests
 >     }();
 >     return on;
 > }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Q4 session 11 (RTX PRO 6000): Q4F8, qwen4exp's hc_combine and the next hyper-connection mix's RMS norm as one kernel
 # (GGML_CUDA_HC_POST_NORM=1), and where IronMule's HTTP path loses against its engine at 8 and 32 clients.
+# Written while Q4F8 was opt-in; it is on by default since this session, so a rerun's "off" arms need
+# GGML_CUDA_HC_POST_NORM=0. s11b (the same pod, after PK8) ran PHASES=HD with Q4F8=1.
 # Reference: session 9 (US-NE-1, 600 W), IronMule 1.15 / 1.08 / 0.74x vLLM at 1 / 8 / 32 clients. Session 8's 32-request
 # prompt pass spent 37.8 ms of 380 ms in rms_norm_f32, most of it the 80 hyper-connection norms re-reading hc_post's rows.
 #   bash lab/q4/s11.sh > /work/s11.log 2>&1        (pod image vllm/vllm-openai:qwen4, repository at /work/IronMule)

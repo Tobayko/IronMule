@@ -5906,3 +5906,74 @@ Engine, 2 rounds alternating, medians, tok/s:
 
 What follows: MTP does not help at 8 or 32 while a 2x-row verify step costs 1.35x a plain one. The 32-client gap is
 the prompt pass and the verify cost; see the open levers in [OPTIMIZATION_PLAYBOOK.md](OPTIMIZATION_PLAYBOOK.md).
+
+### 2026-12-07 — Q4 session 11 on an RTX PRO 6000: Q4F8 exact, +1-3 % on the engine; PK8 removes a 4.8 ms step penalty after an early end; same-host HTTP 1.06 / 0.92 / 0.66x
+
+RunPod secure (US-NC-2, the session 10 data center), RTX PRO 6000 Blackwell Server Edition at 600 W (logged before
+every arm), driver 595.112.07. Pod 20:35-21:19 UTC at 2.69 USD/h, about 2.0 USD. Scripts `lab/q4/s11.sh` (build, T, E,
+H, D) and s11b (the same script, PHASES=HD, after PK8); results in `lab/q4/results/rtx6000_s11/`. The host's load
+average was 75 at the start (16 vCPUs for the pod). nsys is not in the image, so phase P did not run. No vLLM run: the
+comparison is session 10's vLLM on the same data center (173.2 / 577.1 / 1,345.2 tok/s).
+
+**Q4F8** (`native/ggml_patches/q4f8`, now on by default, `GGML_CUDA_HC_POST_NORM=0` turns it off): qwen4exp's
+hc_combine (DSV4_HC_POST with its sigmoid gate) and the next hyper-connection mix's RMS norm times its weight in one
+kernel. It keeps hc_post's per-element arithmetic and rms_norm_f32's block reduction.
+
+- test-backend-ops -o DSV4_HC_POST on CUDA0: 27/27 with and without it, including 5 new chain cases.
+- Engine, 2 rounds alternating, medians (tok/s), equal digests in every arm:
+
+| requests | off | on | ratio |
+| ---: | ---: | ---: | ---: |
+| 1 (GS2 1:3) | 205.7 | 207.2 | 1.007 |
+| 8 | 560.2 | 575.8 | 1.028 |
+| 32 | 974.0 | 987.6 | 1.014 |
+
+- The 32-request prompt call: 0.475-0.489 s off, 0.461-0.485 s on.
+
+**Where HTTP loses against the engine at 32 clients** (IRONMULE_GGML_TRACE, per decode call, medians):
+
+| | engine | server |
+| --- | ---: | ---: |
+| host time between calls | 0.22 ms | 0.84 ms |
+| llama_decode (graph, launch) | 1.17 ms | 1.49 ms |
+| readback (GPU) | 16.15 ms | 17.29 ms |
+
+- Neither the server's sequence context (4,096 against 1,024) nor the loaded MTP model explains the 1.1 ms more GPU time:
+  engine arms at 32 requests with each were within the drift between rounds (958-1,013 tok/s).
+- The prompt sets differ (HTTP 7,984 prompt tokens with the chat template, engine 7,632), which may account for part
+  of it. Open.
+
+**PK8** (`ironmule/ggml_engine.py`, on unless `IRONMULE_GGML_PARK=0`): every 32-client HTTP run has a second wave
+(repeat 1) in which one request ends with EOS after five tokens. From then on KG3/PAD4 fill its id with a placeholder
+row, and every step took 22.0 ms instead of 17.2 ms. The placeholder's stream was emptied before and after every step,
+so each step started a sequence anew. llama.cpp then gathers every recurrent state of the step instead of updating
+them in place (`llama_memory_recurrent_context::get_rs_in_place` is false while `rs_z >= 0`). This is why that repeat
+measured 810-816 tok/s in sessions 10 and 11 against 890-910 for the others.
+
+- With PK8 the placeholder stream stays "parked": it continues from step to step and is cleared when a request claims
+  the id and when the run ends. Placeholders compute no logits and touch no other stream; the unit tests check equal
+  tokens with and without it.
+- Repeat 1 at 32 clients: decode 697-708 ms → 612-628 ms, 808-810 → 865-870 tok/s.
+
+**HTTP on the same host**, 3 repeats, medians (ranges), facts 18/18 on every server:
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP (session 10, US-NC-2) | 173.2 | 577.1 | 1,345.2 |
+| IronMule s10 build (session 10) | 177.4 | 543.4 | 895.7 |
+| IronMule + Q4F8 | 180.4 (176.0-180.4) | 519.3 (506.9-532.9) | 892.5 (809.9-907.8) |
+| IronMule + Q4F8 + PK8 | 183.2 (178.9-185.9) | 529.8 (523.4-537.3) | 888.8 (870.1-927.6) |
+| + Q4F8 + PK8 / vLLM | 1.06x | 0.92x | 0.66x |
+
+- The engine's 1-3 % from Q4F8 does not show over HTTP beyond the spread between repeats.
+- PK8 lifts the slow repeat; the median of three is not moved by it.
+- The texts of the 32-client waves differ between runs of the same build (traced and untraced alike): the arrival
+  grouping changes the packed prompt calls. So these hashes cannot show exactness over HTTP; the engine digests do.
+
+What follows: the 32-client gap stays the prompt pass (about 480 ms against vLLM's ~234 ms to the first token) and the
+decode (19.1 ms a step over HTTP; vLLM's wall minus first token over 31 tokens is about 17 ms a token). Next, in
+order:
+
+1. The 0.6 ms host time and 1.1 ms GPU time a step that the server adds over the engine (about 50 ms a 32-client wave).
+2. The prompt-pass levers in the playbook (one pass for mixed lengths, overlapped host prep, 16-bit hyper-connection
+   streams).
