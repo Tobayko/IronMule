@@ -1,0 +1,9 @@
+28a29,36
+>     // IronMule Q4F6: one madvise per merged row range costs about 2 us a token of a prompt pass (Qwen4-35B-A3B's PLE
+>     // table, RTX PRO 6000 host: 12.9 ms for a 6,576-token ubatch) and buys nothing on resident pages; a large call's
+>     // rows are read right after by get_rows anyway. LLAMA_PREFETCH_MAX_ROWS (default 4096) bounds the prefetched calls.
+>     static const size_t max_rows = getenv("LLAMA_PREFETCH_MAX_ROWS") ? (size_t) atoll(getenv("LLAMA_PREFETCH_MAX_ROWS")) : 4096;
+>     if (n_rows > max_rows) {
+>         return;
+>     }
+> 
