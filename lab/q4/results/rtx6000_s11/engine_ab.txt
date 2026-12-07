@@ -1,0 +1,38 @@
+# s11 phase E: engine (lab/pk1/engine_bench.py), label repeat width tok/s ttft step_ms steps prefill_s digest
+plain_a 0 8 541.79 ttft 156.8 step_ms 10.1 steps 31 prefill_s 0.156 9c9a67516a5e7f25
+plain_a 0 32 960.42 ttft 495.1 step_ms 18.27 steps 31 prefill_s 0.489 7ba3769bd558928f
+hcpn_a 0 8 568.76 ttft 144.4 step_ms 9.78 steps 31 prefill_s 0.144 9c9a67516a5e7f25
+hcpn_a 0 32 971.77 ttft 488.0 step_ms 18.11 steps 31 prefill_s 0.485 7ba3769bd558928f
+ks1_a 0 1 193.99 ttft 36.6 step_ms 8.34 steps 98 prefill_s 0.293 445ea3425cca5b00
+ks1_a 1 1 210.05 ttft 34.8 step_ms 8.29 steps 90 prefill_s 0.278 b4963e9b7960a155
+ks1hcpn_a 0 1 198.74 ttft 34.0 step_ms 8.2 steps 98 prefill_s 0.277 445ea3425cca5b00
+ks1hcpn_a 1 1 214.64 ttft 34.0 step_ms 8.1 steps 90 prefill_s 0.271 b4963e9b7960a155
+plain_b 0 8 578.54 ttft 139.2 step_ms 9.72 steps 31 prefill_s 0.139 9c9a67516a5e7f25
+plain_b 0 32 987.59 ttft 477.8 step_ms 17.89 steps 31 prefill_s 0.475 7ba3769bd558928f
+hcpn_b 0 8 582.84 ttft 138.6 step_ms 9.63 steps 31 prefill_s 0.138 9c9a67516a5e7f25
+hcpn_b 0 32 1003.4 ttft 463.2 step_ms 17.84 steps 31 prefill_s 0.461 7ba3769bd558928f
+ks1_b 0 1 201.41 ttft 34.4 step_ms 8.06 steps 98 prefill_s 0.276 445ea3425cca5b00
+ks1_b 1 1 213.81 ttft 34.1 step_ms 8.15 steps 90 prefill_s 0.272 b4963e9b7960a155
+ks1hcpn_b 0 1 201.1 ttft 34.6 step_ms 8.07 steps 98 prefill_s 0.277 445ea3425cca5b00
+ks1hcpn_b 1 1 213.25 ttft 34.4 step_ms 8.17 steps 90 prefill_s 0.274 b4963e9b7960a155
+# width 8 off 560.165 on 575.8 x1.028 digests equal
+# width 32 off 974.005 on 987.585 x1.014 digests equal
+# width 1 off 205.73 on 207.175 x1.007 digests equal
+# s11x: 32 requests, Q4F8 on, seq-ctx 1024/4096, without/with MTP loaded (GS2 1:3,2:0), 2 rounds
+# label repeat tok/s step_ms prefill_s digest
+c1k_a 0 967.68 18.52 0.475 7ba3769bd558928f
+c1k_a 1 976.46 18.18 0.477 2d3b99118eda5884
+c4k_a 0 958.39 18.76 0.477 7ba3769bd558928f
+c4k_a 1 962.58 18.28 0.488 2d3b99118eda5884
+c1kmtp_a 0 969.84 18.33 0.473 7ba3769bd558928f
+c1kmtp_a 1 981.69 17.78 0.477 2d3b99118eda5884
+c4kmtp_a 0 986.45 17.95 0.468 7ba3769bd558928f
+c4kmtp_a 1 996.68 17.58 0.47 2d3b99118eda5884
+c1k_b 0 997.1 17.89 0.466 7ba3769bd558928f
+c1k_b 1 1012.99 17.46 0.463 2d3b99118eda5884
+c4k_b 0 995.99 17.9 0.467 7ba3769bd558928f
+c4k_b 1 1005.73 17.62 0.464 2d3b99118eda5884
+c1kmtp_b 0 999.8 17.62 0.466 7ba3769bd558928f
+c1kmtp_b 1 1009.27 17.29 0.467 2d3b99118eda5884
+c4kmtp_b 0 990.52 17.81 0.469 7ba3769bd558928f
+c4kmtp_b 1 1000.37 17.49 0.468 2d3b99118eda5884

@@ -1,0 +1,8 @@
+# test-backend-ops -o DSV4_HC_POST -b CUDA0, GGML_CUDA_HC_POST_NORM=0 and =1: 27/27 passed in both (ANSI codes stripped)
+# with =1: ggml_cuda_try_fuse: Q4F8 fuses DSV4_HC_POST + RMS_NORM + MUL (first at node 0, 1000 tokens)
+DSV4_HC_POST(n_embd=2048,n_tokens=1000,scale_in=0,norm=1): OK
+DSV4_HC_POST(n_embd=2048,n_tokens=1,scale_in=0,norm=1): OK
+DSV4_HC_POST(n_embd=2048,n_tokens=32,scale_in=1,norm=1): OK
+DSV4_HC_POST(n_embd=256,n_tokens=7,scale_in=0,norm=1): OK
+DSV4_HC_POST(n_embd=30,n_tokens=5,scale_in=0,norm=1): OK
+27/27 tests passed

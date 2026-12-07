@@ -1,0 +1,14 @@
+# trace_http.txt (s11, Q4F8, before PK8), the second 32-client wave (repeat 1): one request ends with EOS after five
+# steps; from then on a placeholder row fills its id (fill 1) and every step's GPU part (readback r) grows by ~4.5 ms
+rows 7984 seqs 32 prompt 7984 fill 0 dur 483.49 b=0.935 l=364.685 r=117.867
+rows   32 seqs 32 prompt    0 fill 0 dur  21.25 b=0.034 l=15.520 r=5.694
+rows   32 seqs 32 prompt    0 fill 0 dur  17.76 b=0.024 l=10.733 r=7.002
+rows   32 seqs 32 prompt    0 fill 0 dur  17.05 b=0.024 l=1.349 r=15.676
+rows   32 seqs 32 prompt    0 fill 0 dur  17.18 b=0.021 l=1.178 r=15.983
+rows   32 seqs 32 prompt    0 fill 0 dur  17.31 b=0.019 l=1.126 r=16.166
+rows   32 seqs 32 prompt    0 fill 1 dur  26.20 b=0.020 l=19.381 r=6.800
+rows   32 seqs 32 prompt    0 fill 1 dur  22.75 b=0.022 l=12.327 r=10.405
+rows   32 seqs 32 prompt    0 fill 1 dur  21.92 b=0.027 l=1.631 r=20.262
+rows   32 seqs 32 prompt    0 fill 1 dur  21.97 b=0.022 l=1.373 r=20.573
+rows   32 seqs 32 prompt    0 fill 1 dur  22.13 b=0.020 l=1.410 r=20.697
+# ... 20 more steps of 21.9-22.3 ms (fill 1)

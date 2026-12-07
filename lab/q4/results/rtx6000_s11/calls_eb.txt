@@ -1,0 +1,5 @@
+seqs 8: 39 decode calls, host gap before 0.128 ms, call 9.321 ms (build 0.008, llama_decode 0.584, readback 8.523)
+seqs 32: 39 decode calls, host gap before 0.219 ms, call 17.645 ms (build 0.022, llama_decode 1.168, readback 16.152)
+prompt call rows 7632 seqs 32 prompt rows 7632: 469.8 ms {'b': 0.952, 'l': 355.808, 'r': 113.086}
+prompt call rows 1908 seqs 8 prompt rows 1908: 141.2 ms {'b': 0.237, 'l': 108.548, 'r': 32.458}
+prompt call rows 7632 seqs 32 prompt rows 7632: 469.8 ms {'b': 1.41, 'l': 355.444, 'r': 112.958}
