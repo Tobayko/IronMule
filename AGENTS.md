@@ -65,7 +65,7 @@ needs only the affected text and applicable documentation conventions.
 | Service, workers, HTTP, calibration or state in [ironmule_product/](ironmule_product/) | [docs/HTTP.md](docs/HTTP.md), affected modules and matching `test_product_*` / `test_automatic_*` files in [tests/engine/](tests/engine/) |
 | The agent (AG1, AG2): decisions, learning, length model, training | [docs/AGENT.md](docs/AGENT.md), [training/README.md](training/README.md), BACKLOG AG1/AG2 and [tests/agent/](tests/agent/) |
 | Learned dispatch, qualification or recovery | LIMITS, relevant modules and tests: [learner](tests/learning/test_local_learner.py), [activation](tests/learning/test_activation.py), [monitoring](tests/learning/test_monitoring.py), [requalification](tests/learning/test_requalification.py), [readiness](tests/learning/test_readiness.py) |
-| Performance, benchmarks or optimisation experiments | [docs/BACKLOG.md](docs/BACKLOG.md), including Tier 0 and its reopening rule |
+| Performance, benchmarks or optimisation experiments | [docs/OPTIMIZATION_PLAYBOOK.md](docs/OPTIMIZATION_PLAYBOOK.md) first (levers that worked or did not, how to measure, standing goal), then [docs/BACKLOG.md](docs/BACKLOG.md), including Tier 0 and its reopening rule |
 | Shared evidence in [friday_evidence/](friday_evidence/) | Affected module, callers and tests; see Friday Evidence below |
 | Packaging, dependencies, CLI or environment | [pyproject.toml](pyproject.toml), CONTRIBUTING and [CI](.github/workflows/ci.yml) |
 | Validation selection | [pytest.ini](pytest.ini), [tests/conftest.py](tests/conftest.py), affected tests and CI |

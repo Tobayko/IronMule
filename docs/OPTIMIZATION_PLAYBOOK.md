@@ -1,0 +1,138 @@
+# Optimization playbook
+
+What earlier optimization work established about where IronMule's speed comes from, which levers moved it, which did
+not, and how to measure. Read it before performance work on any model or card. Measurements and their raw data live
+in [LAB.md](LAB.md); this file keeps the conclusions and points to the entries. Add to it whenever a session settles
+something new.
+
+## Standing rules for performance work
+
+- **Goal (owner):** at least +10 % tokens per second against vLLM on the same model and card, at every benchmark
+  width (1, 8 and 32 clients over HTTP), time to first token no worse. More is better. The owner wants this pursued
+  with full effort until it is reached.
+- **Same model:** IronMule serves the GGUF the owner chose (for Qwen4-35B-A3B: Q4_K_M plus its Q8_0 MTP sidecar);
+  no requantization such as NVFP4. vLLM serves its usual checkpoint (FP8).
+- **Correct answers:** every arm passes the factual check (18/18). Output-changing paths need the quality gate
+  (AGENTS.md); exact paths keep their engine digests identical, check that first.
+- **vLLM is measured only where no data exists for the conditions:** a new host or data center, a new power limit,
+  or a changed vLLM build. Compare IronMule against vLLM on the same host only. RTX PRO 6000 hosts differ by up to
+  25 % between data centers (sessions 5-9), more than most code changes.
+- **Budget:** RunPod credit is there but is spent sparingly.
+  - Prefer one pod session that runs several prepared scripts in a row.
+  - Terminate the pod as soon as its results are fetched, and verify with list-pods.
+  - Never leave a pod running while waiting on anything. Session 9 lost about 5 USD to a pod that sat idle for
+    over two hours.
+- **Fast mode** (AGENTS.md): experiments live in `lab/`, results in `lab/q4/results/<card>_s<n>/`, a short entry
+  in LAB.md per session.
+
+## How to measure
+
+| what | tool | notes |
+| --- | --- | --- |
+| HTTP, the goal's number | `lab/pk1/http_bench.py` | 1/8/32 clients, 3 repeats, medians, `--quality` at 8 |
+| engine without the server | `lab/pk1/engine_bench.py` | digests per wave: equal digests mean equal tokens |
+| per-step kernels | nsys + `lab/q4/step_kernels.py` | longest pass (prompt) and steady decode step |
+| host gaps and API calls | nsys + `lab/q4/graph_steps.py`, `lab/q4/pass_api.py` | idle GPU before and inside a pass |
+| llama.cpp host stages | `lab/q4/q4p1_decode_prof.diff` | `LLAMA_DECODE_PROF`, `GGML_SCHED_PROF` timers |
+| request timelines | `IRONMULE_GGML_TRACE` + `http_bench --timeline` | seen, gather, prefill, first token per job |
+
+Further rules:
+
+- Log the enforced power limit before every arm (`nvidia-smi --query-gpu=enforced.power.limit`): it changed from
+  600 to 450 W in the middle of session 5.
+- Alternate the arms of an A/B, and keep downloads and builds out of measured windows.
+- A test of a CUDA kernel change runs `test-backend-ops -o <OP>` on the pod, plus equal engine digests.
+- Compile-check `.cu` changes locally before a pod session, with the scratchpad's CUDA 12.8 nvcc and
+  `-arch=sm_120a`.
+
+## Where the time goes (Qwen4-35B-A3B, RTX PRO 6000, sessions 2-9)
+
+- **Decode** per token is on par with vLLM (8 requests about 9.7-10 ms a step, 32 requests about 16-18 ms).
+  - Decode is launch-bound: 2,000-3,000 kernels a step at about 3-4 us each.
+  - The weights alone would take about 1.3 ms at 1 request.
+  - MoE expert matmuls already run near memory bandwidth.
+- **The prompt pass** is the gap at 8 and 32 clients: about 0.48-0.50 s for a 32-request burst (7,632 tokens)
+  against vLLM's about 0.23-0.27 s first token. It splits into:
+  - **Two passes:** llama.cpp's equal split for recurrent (GDN) layers runs mixed prompt lengths as two passes
+    (32 x 33 then 16 x 411 rows). The recurrent kernels (`gdn_single`, ssm_conv) need equal tokens per sequence.
+  - **Idle GPU before each pass:** about 13 ms of graph build and, before Q4F6, 8-18 ms of input setup.
+  - **About 245 ms of bandwidth-bound kernels per 6,576 tokens:** four f32 hyper-connection streams of 2,048 per
+    token are read and written several times per sublayer, plus norms and MoE helpers. They already run at about
+    1.6-1.85 TB/s, so only fewer bytes help.
+  - **MMQ matmuls:** about 139-145 ms.
+- **HTTP path:**
+  - The service hands a burst to the engine over a few ms.
+  - The engine's gather window then waited 25 ms of quiet (fixed by GA1).
+  - At 1 client each request pays a 4 ms quiet gap and the service's own overhead (about 10-20 ms).
+
+## Levers that worked
+
+| lever | what it does | effect (card) | exact? |
+| --- | --- | --- | --- |
+| PK1 packed prefill (`IRONMULE_GGML_PACK=1`, `UBATCH=8192`) | one native call for a burst's prompts | beats llama.cpp's own prefill path | yes |
+| PAD4 | early-finished requests no longer split a step | 30-request step 1.696 -> 1.431 s | yes |
+| Q4U1 (upstream PRs on 0c602eb) | fused conv state, small kernels | small gains, exact | yes |
+| Q4F2 | #33868's fused conv state for prompts too | with Q4F3: 8 clients 406.7 -> 427.2 tok/s HTTP | yes |
+| Q4F3 kpool_pad 64 -> 512 | stable graph shape, CUDA graph kept at 32 requests | -0.5 to -0.9 ms a 32-request step | yes |
+| Q4F4 split argmax | long-row argmax across blocks | 32 requests 917-925 -> 958-965 tok/s | yes |
+| Q4F5 hc_pre/hc_post v4 | four columns a thread | hc_post -9 %, hc_pre at bandwidth | yes |
+| Q4F6 prefetch bound | no per-row madvise for > 4,096 rows | input setup 18.3 -> 1.4 ms (32 requests) | yes |
+| GS2 MTP drafts per band (`IRONMULE_GGML_MTP_KS=1:3,2:0`) | 3 drafts at 1 request, none from 2 | +19 % engine at 1 request | yes |
+| GA1 adaptive gather (`IRONMULE_GGML_GATHER_ADAPT=3`) | burst window ends at 3 x widest gap, at least 6 ms | first token at 8 clients 190 -> 170 ms | yes |
+
+The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q4F6, GS2 1:3,2:0 and GA1:
+
+| clients | IronMule against vLLM |
+| --- | --- |
+| 1 | 1.15x |
+| 8 | 1.08x |
+| 32 | 0.74x |
+
+## Levers that did not work (do not retry without a new mechanism)
+
+| lever | result | why |
+| --- | --- | --- |
+| MTP drafts at 8 and 32 requests (GS2 1:3,4:1), even after Q4F4 | -4 to -8 % | separate draft calls 2.7 ms a step; MTP catch-up of the prompt about 30 ms; verify rows double the expert reads |
+| MF1 merged catch-up + first draft (`IRONMULE_GGML_MTP_MERGE`) | no change at 1 request | one call fewer, but the merged call is longer |
+| 4 drafts at 1 request | slower | acceptance 0.42 against 0.55 |
+| DraftChoice exploring per band | lost | alternating steps make drafted steps look expensive; fixed counts (GS2) win |
+| DH2 emitter thread | slower at every width | |
+| Q4F1 hyper-connection mix fusion | slower | stays off |
+| Q4F7 MMQ tiling for MoE | no change | MoE products already tile; the 259 stream-k fixups a 32-request step belong to dense products, where tiling would leave SMs idle |
+| 10 ms burst quiet gap (instead of GA1) | noise | |
+| PLE table on the GPU, chunked GDN for sm_80 (A100) | no change | |
+| GGML_CUDA_GRAPH_OPT concurrent streams | no gain | |
+
+## Open levers, by expected size (Qwen4-35B-A3B)
+
+1. **One prompt pass for mixed lengths.**
+   - What: ragged-sequence variants of the GDN and ssm_conv kernels, and of qwen4exp's reshapes.
+   - Expected: about -40 ms a 32-request burst, -25 ms at 8.
+2. **Host prep of a pass overlapped with the previous pass.**
+   - What: build the next ubatch's graph while the GPU runs. The shared compute buffer forces a sync before
+     allocation, so only the graph build itself can overlap.
+   - Expected: up to -25 ms a burst.
+3. **16-bit hyper-connection streams.**
+   - What: about 100 ms of the bandwidth-bound passes at half the bytes.
+   - Output-changing, so it needs the quality gate.
+   - Expected: about -50 ms per 6,576 tokens.
+4. **Faster prompt matmuls.** MMQ runs at about 25-35 % of the int8 peak.
+5. **MTP at 32 that pays.**
+   - What: draft and catch-up in one cheap call, all requests drafting.
+   - Expected: optimistic arithmetic puts decode at 32 near 0.44 s per wave against 0.6 s.
+
+Even 1-5 together reach only about 0.96x at 32 clients by the session 8 arithmetic. 1.10x at 32 needs the prompt
+pass about 3x faster, which means a prompt path built for this architecture: fused, in 16 bits, a single pass.
+
+## Checklist for a new model or card
+
+1. Run the HTTP benchmark for IronMule and vLLM once on the same host, with the power limit logged.
+2. Split the wave into gather, prompt pass, decode steps and delivery using the trace timelines (`jobs_http.txt`).
+3. Profile the steady decode step and the longest prompt pass with nsys, and rank the kernels by time.
+4. Check for:
+   - kernels at bandwidth (only fewer bytes help);
+   - launch-bound steps (fuse, use CUDA graphs, keep graph shapes stable);
+   - host gaps before passes (input setup, graph build, syncs).
+5. MTP or a draft model: measure the draft calls' cost per step against the steps saved, per load band. It pays
+   where a verify step costs about as much as a plain one (1 request), rarely from 8 requests on.
+6. Keep exact changes exact (equal digests), and gate the rest.
