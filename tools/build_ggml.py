@@ -68,9 +68,14 @@ from pathlib import Path
 VERSION = "0.3.16"
 # Q4 (2026-12-06): models newer than 4227c9b (Qwen4's qwen4exp, ggml-org/llama.cpp#33626) need a current llama.cpp. With
 # --upstream SHA the build takes llama.cpp at that commit and the newest bindings (llama-cpp-python 0.3.38, 2026-11-23);
-# IronMule's patch sets were written against 4227c9b and are not applied there (UPSTREAM_PATCHES lists the ported ones).
+# IronMule's patch sets were written against 4227c9b and are not applied there; UPSTREAM_PATCHES names the patch sets
+# written for a given upstream commit, and other commits build without patches.
+# Q4U1 (2026-12-07): three upstream pull requests that were open at 0c602eb, for qwen4exp on CUDA: #33868 (the GDN conv
+# state and prologue chains fused, up to 32 tokens), #33873 (the QSA lightning indexer bypassed while every k-pool fits
+# in top_k, where the selection is the whole causal prefix) and #33819 (a TOP_K fast path). Q4F1 (2026-12-07, IronMule):
+# qwen4exp's hyper-connection mix in two kernels for up to 64 tokens (ggml-cuda/hc-mix.cu; GGML_CUDA_HC_MIX=0 off).
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: list[str] = []
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -122,6 +127,14 @@ PATCH_SETS = {
     # A8: prompt rows of in-place Q4_K matrices on the kernel library's int8 kernel (q8_1 activations from PK3's fp16
     # copy) instead of dequantise + cuBLAS; off unless IRONMULE_A8=1
     "a8": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk7
+    # Q4U1 / Q4F1 (2026-12-07): written against upstream 0c602eb, see UPSTREAM_PATCHES
+    "q4u1": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("fusion.cu", "gated_delta_net.cu", "gated_delta_net.cuh",
+                                                                       "ssm-conv.cu", "ssm-conv.cuh", "top-k.cu")]
+             + [(f"src/{name}", f"{name}.diff") for name in ("llama-memory-hybrid-idx.cpp", "llama-memory-hybrid-idx.h")]
+             + [("src/models/qwen4exp.cpp", "qwen4exp.cpp.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
+             []),
+    "q4f1": ([("ggml/src/ggml-cuda/fusion.cu", "fusion.cu.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
+             [(h, f"ggml/src/ggml-cuda/{h}") for h in ("hc-mix.cu", "hc-mix.cuh")]),  # after q4u1
 }
 
 
@@ -278,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.upstream:
             source = fetch(dest, UPSTREAM_BINDINGS)
             tree = upstream_tree(source, args.upstream)
-            names = list(UPSTREAM_PATCHES)
+            names = list(UPSTREAM_PATCHES.get(args.upstream, []))
         else:
             source = fetch(dest)
             tree = source / "vendor" / "llama.cpp"

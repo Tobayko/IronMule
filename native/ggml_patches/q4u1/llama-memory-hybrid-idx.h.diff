@@ -1,0 +1,2 @@
+194a195
+>     void set_input_kpool_prefix_mask(ggml_tensor * mask, const llama_ubatch * ubatch) const;
