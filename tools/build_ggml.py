@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -143,6 +143,10 @@ PATCH_SETS = {
     # Q4F3 (2026-12-07): kpool_pad 512; RTX PRO 6000, 32 requests: 20.4-21.1 ms a decode step against 21.2-21.6,
     # same tokens (docs/LAB.md, Q4 session 4)
     "q4f3": ([("src/llama-memory-hybrid-idx.cpp", "llama-memory-hybrid-idx.cpp.diff")], []),  # after q4u1
+    # Q4F4 (2026-12-07): ARGMAX over long rows split across blocks (one 64-bit atomicMax key per row); the device
+    # argmax of a 248,320-entry row took about 45 us on one block (RTX PRO 6000, 32 rows: 1.45 ms of a 17 ms step)
+    "q4f4": ([("ggml/src/ggml-cuda/argmax.cu", "argmax.cu.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
+             []),  # after q4f2
 }
 
 
