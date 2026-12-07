@@ -82,7 +82,7 @@
 >         return 0;  // the prompt path stays as it is
 >     }
 >     if (x->type != GGML_TYPE_F32 || x->nb[0] != sizeof(float) || x->ne[3] != 1 || hc < 1 || hc > GGML_CUDA_HC_MIX_MAX_HC ||
->         n_embd % 4 != 0 || K % 1024 != 0 || (x->nb[1] % 16) != 0 || (x->nb[2] % 16) != 0 || ((uintptr_t) x->data % 16) != 0) {
+>         n_embd % 512 != 0 || K % 1024 != 0 || (x->nb[1] % 16) != 0 || (x->nb[2] % 16) != 0 || ((uintptr_t) x->data % 16) != 0) {
 >         return miss("x layout");
 >     }
 >     if (w_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(w_norm) || w_norm->ne[0] != n_embd || w_norm->ne[1] != hc ||

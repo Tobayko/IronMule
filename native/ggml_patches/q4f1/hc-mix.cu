@@ -1,7 +1,8 @@
 #include "hc-mix.cuh"
 
 // IronMule Q4F1, see hc-mix.cuh. Each lane takes 4 consecutive inputs of a weight row a step; the inputs of a step lie
-// in one stream (n_embd % 4 == 0) and, for Q8_0, in one block of 32. Kernel 1 needs hc*n_embd % 1024 == 0.
+// in one stream (n_embd % 4 == 0) and, for Q8_0, in one block of 32. Kernel 1 needs hc*n_embd % 1024 == 0 and
+// n_embd % 512 == 0; kernel 2 hc*HC_MIX_NT <= 32.
 
 static constexpr int HC_MIX_WARPS = 8;  // warps per block: one weight row (kernel 1) or one channel (kernel 2) each
 static constexpr int HC_MIX_NT    = 8;  // tokens per block
@@ -65,12 +66,20 @@ static __global__ void hc_mix_down_kernel(
         const int s = p % hc;
         const int t = p / hc;
         const float4 * xs = (const float4 *) (x + s*sx1 + (t0 + t)*sx2);
-        float sum = 0.0f;
-        for (int i = lane; i < n_embd/4; i += WARP_SIZE) {
-            const float4 v = xs[i];
-            sum += v.x*v.x + v.y*v.y + v.z*v.z + v.w*v.w;
+        float part[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        // n_embd % 512 == 0: four independent loads in flight a lane
+        for (int i = lane; i < n_embd/4; i += 4*WARP_SIZE) {
+            float4 v[4];
+#pragma unroll
+            for (int u = 0; u < 4; ++u) {
+                v[u] = xs[i + u*WARP_SIZE];
+            }
+#pragma unroll
+            for (int u = 0; u < 4; ++u) {
+                part[u] += v[u].x*v[u].x + v[u].y*v[u].y + v[u].z*v[u].z + v[u].w*v[u].w;
+            }
         }
-        sum = warp_reduce_sum(sum);
+        const float sum = warp_reduce_sum(part[0] + part[1] + part[2] + part[3]);
         if (lane == 0) {
             rinv_s[p] = rsqrtf(sum / n_embd + eps);
         }
@@ -175,6 +184,7 @@ static __global__ void hc_mix_up_kernel(
 
     ggml_cuda_pdl_sync();
 
+#pragma unroll 4
     for (int idx = threadIdx.x; idx < nt*n_lo; idx += blockDim.x) {
         const int t = idx / n_lo;
         const int k = idx % n_lo;
@@ -189,6 +199,14 @@ static __global__ void hc_mix_up_kernel(
     const int d = blockIdx.x*HC_MIX_WARPS + warp;
     if (d >= n_embd) {
         return;
+    }
+
+    // lane p (< hc*nt <= 32) holds xn[d, s, t] for p = s + hc*t, the others read it by shuffle
+    float xn_lane = 0.0f;
+    if (lane < hc*nt) {
+        const int s = lane % hc;
+        const int t = lane / hc;
+        xn_lane = x[d + s*sx1 + (t0 + t)*sx2] * rinv_s[lane] * wn[d + s*n_embd];
     }
 
     float mix[HC_MIX_NT];
@@ -217,12 +235,11 @@ static __global__ void hc_mix_up_kernel(
             }
         }
 
-        const float xw = wn[d + s*n_embd];
 #pragma unroll
         for (int t = 0; t < HC_MIX_NT; ++t) {
             if (t < nt) {
                 const float gate = warp_reduce_sum(acc[t]);
-                const float xn = x[d + s*sx1 + (t0 + t)*sx2] * rinv_s[s + hc*t] * xw;
+                const float xn = __shfl_sync(0xffffffff, xn_lane, s + hc*t);
                 mix[t] += xn * (1.0f / (1.0f + expf(-gate)));
             }
         }
