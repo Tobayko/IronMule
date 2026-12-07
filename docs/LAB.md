@@ -5819,3 +5819,46 @@ What follows: the +10 % is still not reached at any width. At 8 and 32 clients t
 - about 245 ms of bandwidth-bound f32 hyper-connection, norm and MoE helper kernels per 6,576 tokens.
 
 Decode per token is close to vLLM's at both widths.
+
+### 2026-12-07 — Q4 session 9 on an RTX PRO 6000: IronMule 1.15x vLLM at 1 client, 1.08x at 8, 0.74x at 32 on the same host; MF1 no gain
+
+RunPod secure (US-NE-1), RTX PRO 6000 Blackwell Server Edition at 600 W (logged before every arm), driver 595.112.07.
+Script `lab/q4/s9.sh`; results `lab/q4/results/rtx6000_s9/`.
+
+Cost: the pod ran 14:26-17:10 UTC, about 7.4 USD. The run itself ended at 14:53; about 5.2 USD of that was idle time
+while the session that should have terminated the pod was restarting.
+
+Build: Q4U1, Q4F1 (off), Q4F2-Q4F6.
+
+**MF1** (`IRONMULE_GGML_MTP_MERGE=1`, the MTP catch-up merged into the next draft call). Engine at 1 request, GS2
+"1:3", 2 rounds of 2 repeats:
+
+| arm | tok/s | step (ms) | MTP calls |
+| --- | --- | --- | --- |
+| without MF1 | 199.0 / 209.5 / 202.8 / 213.5 | 7.9-8.1 | 763 |
+| with MF1 | 199.4 / 209.3 / 200.6 / 210.4 | 7.6-7.7 | 561 |
+| with MF1, 4 drafts | 186-204 | n/a | n/a |
+
+- With MF1 the steps are 0.3 ms shorter and there are 202 fewer MTP calls, but the merged calls are longer: the
+  draft time per step rises from 2.0 to 3.2 ms. tok/s is unchanged, so MF1 stays off.
+- 4 drafts: acceptance 0.42 against 0.55.
+- Digests are identical between the 3-draft arms.
+
+**HTTP on the same host**, 3 repeats, medians (ranges). IronMule: Q4F5 + Q4F6, GS2 "1:3,2:0", GA1
+(`IRONMULE_GGML_GATHER_ADAPT=3`):
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 154.9 (149.1-158.1) | 499.9 (465.7-588.4) | 1,217.1 (1,161.9-1,300.7) |
+| IronMule | 178.2 (175.5-183.9) | 537.5 (529.9-543.8) | 896.6 (815.8-910.5) |
+| IronMule / vLLM | **1.15x** | 1.08x | 0.74x |
+
+- Facts 18/18 on both.
+- At 1 client IronMule's slowest repeat (175.5) is above vLLM's fastest (158.1).
+- At 8 clients vLLM's own spread is wide (466-588; one repeat had a 254 ms first token) and covers IronMule's range.
+- At 32 clients IronMule is behind; the cause is the prompt pass (session 8).
+- The engine on this host is faster than on session 8's: 199-213 tok/s at 1 request, against 158-160 plain and
+  169-178 with MTP on earlier hosts.
+
+What follows: the +10 % holds at 1 client on this host. 8 clients are at +8 % with overlapping spreads. 32 clients
+need the prompt-pass work named in session 8.
