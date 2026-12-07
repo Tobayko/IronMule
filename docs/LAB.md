@@ -5631,3 +5631,44 @@ What follows:
 - 32 clients stay at about 0.62x: prefill takes 0.54 s against about 0.3 s for vLLM's first token, and a decode step
   20.4-21.1 ms against vLLM's 18-20 ms a token. That needs faster prompt passes (fewer kernels, the
   hyper-connection chain fused for long prompts) before any HTTP work shows there.
+
+### 2026-12-07 — Q4 session 5 on an RTX PRO 6000: GS2 drafts per load band, +19 % at 1 request on the engine, losses from 8; vLLM ahead at every width on this host
+
+RunPod secure cloud (US-MO-2), RTX PRO 6000 Blackwell Server Edition, driver 595.112.07, load average about 30.
+llama.cpp 0c602eb with Q4U1 + Q4F1 (off) + Q4F2 + Q4F3. Pod 11:11-11:57 UTC, about 2.1 USD. Script `lab/q4/s5.sh`;
+results `lab/q4/results/rtx6000_s5/`.
+
+The card's enforced power limit changed from 600 W (first line of `s5.log`, 11:20) to 450 W by 11:41; IronMule
+did not set it. The first IronMule and vLLM arms may have run under different limits, so the repeated arms
+(`plain2`, `vllm_mtp2`, `ks1`, all at 450 W, checked before and after) are the comparison.
+
+GS2 (`IRONMULE_GGML_MTP_KS`, new): drafts on every step, a fixed count per load band. Engine, tok/s, two repeats:
+
+| arm | 1 request | 8 requests | 32 requests |
+| --- | --- | --- | --- |
+| plain | 146.2 / 145.9 | 505.5 / 506.3 | 849.7 / 860.3 |
+| GS2 1:3,4:1 | 169.3 / 178.0 | 468.8 / 469.0 | 741.5 / 789.8 |
+| GS2 1:3,4:2,16:1 | 167.8 / 180.4 | 442.2 / 442.6 | 750.9 / 783.3 |
+
+- Three drafts at 1 request: +19 %. One draft a request from 4 requests on: -7 % at 8, -10 % at 32, although the
+  target accepted 73 % of the single drafts. A 16-row step with the MTP layer's two calls costs 14.5-15 ms against
+  10.7 for 8 plain rows.
+- The engine benchmark never padded 8-row steps (PAD on and off gave 8 rows), so that A/B showed nothing.
+
+HTTP at 450 W, medians of 3 (all repeats in the files):
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP (`vllm_mtp2`) | 145.7 | 515.2 | 1,018.5 |
+| IronMule plain (`plain2`) | 125.6 | 417.9 | 643.3 |
+| IronMule GS2 1:3,2:0 (`ks1`) | 135.7 | 406.4 | 638.2 |
+| best IronMule / vLLM | 0.93x | 0.81x | 0.63x |
+
+- Facts 18/18 on the IronMule arms, 17/18 on vLLM's second run.
+- The first plain arm had two 1-client repeats at 180-182 tok/s (1.3-1.4 s waves against about 1.9 s), not
+  reproduced by the other arms; the 10 ms burst quiet gap gave 128 / 410 / 684, no gain.
+- vLLM's spread was large on this host: 8 clients 360-519 tok/s over its six repeats.
+
+What follows: on this host IronMule is behind at every width. The engine alone is ahead of vLLM's HTTP rate only at
+1 request with GS2 (169-178 against 145.7) and close at 8 (506 against 515). The HTTP path still costs 15-20 %, and
+32 clients need faster prompt passes and decode steps.

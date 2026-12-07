@@ -1,0 +1,10 @@
+{"label": "vllm_mtp", "engine": "vllm", "warmup_s": 0.101}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 1, "tok_s": 134.37, "wall_s": 1.905, "ttft_p50_ms": 67.9, "ttft_p95_ms": 198.5, "ttft_max_ms": 198.5, "tokens": 256, "prompt_tokens": 1996, "texts": "34c61338ea7b1ff0"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 510.24, "wall_s": 0.502, "ttft_p50_ms": 165.1, "ttft_p95_ms": 172.7, "ttft_max_ms": 172.7, "tokens": 256, "prompt_tokens": 1996, "texts": "aaaa427d3ed3f1bf"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 0, "width": 32, "tok_s": 1093.09, "wall_s": 0.889, "ttft_p50_ms": 323.3, "ttft_p95_ms": 356.1, "ttft_max_ms": 357.8, "tokens": 972, "prompt_tokens": 7984, "texts": "67172d6301e2ac2e"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 1, "tok_s": 123.82, "wall_s": 2.068, "ttft_p50_ms": 109.1, "ttft_p95_ms": 170.2, "ttft_max_ms": 170.2, "tokens": 256, "prompt_tokens": 1996, "texts": "ad54c1ad3729d439"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 8, "tok_s": 395.27, "wall_s": 0.648, "ttft_p50_ms": 348.4, "ttft_p95_ms": 354.7, "ttft_max_ms": 354.7, "tokens": 256, "prompt_tokens": 1996, "texts": "8408261e3831b711"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 1, "width": 32, "tok_s": 1000.62, "wall_s": 0.97, "ttft_p50_ms": 373.1, "ttft_p95_ms": 405.0, "ttft_max_ms": 406.3, "tokens": 971, "prompt_tokens": 7984, "texts": "4d2ad1cb2783d339"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 1, "tok_s": 125.14, "wall_s": 2.046, "ttft_p50_ms": 110.0, "ttft_p95_ms": 170.3, "ttft_max_ms": 170.3, "tokens": 256, "prompt_tokens": 1996, "texts": "d702bef6d9e84b47"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 8, "tok_s": 359.63, "wall_s": 0.712, "ttft_p50_ms": 341.1, "ttft_p95_ms": 346.8, "ttft_max_ms": 346.8, "tokens": 256, "prompt_tokens": 1996, "texts": "904bdf889bc3bf0c"}
+{"label": "vllm_mtp", "engine": "vllm", "repeat": 2, "width": 32, "tok_s": 1035.59, "wall_s": 0.964, "ttft_p50_ms": 366.9, "ttft_p95_ms": 405.2, "ttft_max_ms": 415.0, "tokens": 998, "prompt_tokens": 7984, "texts": "eb401ed39bfa8055"}
