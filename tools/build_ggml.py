@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f7"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -155,6 +155,9 @@ PATCH_SETS = {
     # Q4F6 (2026-12-07): no madvise prefetch of embedding rows for calls of more than 4,096 rows (LLAMA_PREFETCH_MAX_ROWS);
     # Qwen4-35B-A3B's PLE rows cost 12.9 ms of host time before a 6,576-token prompt pass (docs/LAB.md, Q4 session 8)
     "q4f6": ([("src/llama-impl.cpp", "llama-impl.cpp.diff")], []),
+    # Q4F7 (2026-12-07, opt-in GGML_CUDA_MMQ_MOE_TILING=1): MMQ tiles MoE products on NVIDIA instead of stream-k; a
+    # 32-request decode step spent 2.1 ms of 16 ms in 259 stream-k fixups (docs/LAB.md, Q4 session 8)
+    "q4f7": ([("ggml/src/ggml-cuda/mmq.cuh", "mmq.cuh.diff")], []),
 }
 
 

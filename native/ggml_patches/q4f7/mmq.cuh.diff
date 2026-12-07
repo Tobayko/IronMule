@@ -1,0 +1,13 @@
+1547c1547,1551
+<     const bool force_tiling = multi_block_cu &&
+---
+>     // IronMule Q4F7: GGML_CUDA_MMQ_MOE_TILING=1 tiles MoE products (ids_dst set) on NVIDIA as well. A decode step's experts
+>     // get one or two columns each, the stream-k split then needs a fixup launch per product (RTX PRO 6000, Qwen4-35B-A3B,
+>     // 32 requests: 259 fixups, 2.1 ms of a 16 ms step). Tiling sums K in one block, in order: not bit-identical to stream-k.
+>     static const bool moe_tiling = getenv("GGML_CUDA_MMQ_MOE_TILING") != nullptr && atoi(getenv("GGML_CUDA_MMQ_MOE_TILING")) != 0;
+>     const bool force_tiling = (multi_block_cu &&
+1549c1553,1554
+<          k_chunks <= config.occupancy * tiles_nwaves);
+---
+>          k_chunks <= config.occupancy * tiles_nwaves)) ||
+>         (moe_tiling && args.ids_dst != nullptr && GGML_CUDA_CC_IS_NVIDIA(cc));
