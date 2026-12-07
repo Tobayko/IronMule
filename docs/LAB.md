@@ -5530,3 +5530,104 @@ What follows:
     on 2ed8d09.
 - Prefill also needs the fused hyper-connection chain, plus faster dense matmuls.
 - Upstream has nothing newer for Qwen4: master (56354d9) is one server commit past 0c602eb.
+
+### 2026-12-07 — Q4 session 4 on an RTX PRO 6000: upstream PRs exact and a little faster, the hyper-connection fusion slower, CUDA graphs lost at 32 requests, MTP on every step pays at 1 request
+
+RunPod secure cloud (US-MO-2), RTX PRO 6000 Blackwell Server Edition (600 W, driver 595.112.07), 40.8-CPU quota on a
+host whose load average stayed at 70-100. llama.cpp 0c602eb. Pod 00:26-02:07 UTC, about 4.5 USD. Scripts
+`lab/q4/s4.sh` and `s4b.sh` to `s4f.sh` (parts 2-6 on the same pod, the tree rebuilt in place). Results:
+`lab/q4/results/rtx6000_s4/`.
+
+vLLM was measured again on this host (part 1, same recipe as session 3): 139.3 / 426.6 / 1,070.5 tok/s with MTP,
+facts 18/18.
+
+Patch sets (`tools/build_ggml.py`, `UPSTREAM_PATCHES` for 0c602eb):
+
+- Q4U1: three open upstream pull requests (#33868 fused GDN conv state and prologue up to 32 tokens, #33873 the QSA
+  indexer bypassed while every k-pool fits in top_k, #33819 a TOP_K fast path).
+- Q4F1: IronMule's hyper-connection mix in two kernels for up to 64 tokens; opt-in (`GGML_CUDA_HC_MIX=1`).
+- Q4F2: #33868's fused conv state also for prompts, in chunks of 64 tokens.
+- Q4F3: the QSA k-pool count padded to 512 instead of 64 (below).
+
+`test-backend-ops` on the card: HC_MIX 20/20 (fusion on), SSM_CONV_STATE 27/27 with the new 64- to 8,192-token cases.
+
+Engine A/B, plain steps, tok/s (two repeats) and decode step:
+
+| build | 1 request | 8 requests | 32 requests |
+| --- | --- | --- | --- |
+| stock 0c602eb | 129.7 / 134.4, 6.3-6.4 ms | 453.7 / 473.4, 11.9-12.4 ms | 808.6 / 807.5, 21.9-22.6 ms |
+| Q4U1 + Q4F2 | 138.2 / 141.1, 5.9-6.0 ms | 493.8 / 492.3, 11.0 ms | 835.9 / 841.1, 21.2-21.6 ms |
+| + Q4F1 on (v3) | 135.3 / 137.1, 6.1-6.2 ms | 422.6 / 412.3, 13.8-13.9 ms | 752.0 / 742.8, 25.1-25.7 ms |
+| + Q4F3 | 139.0 / 144.6, 5.8-5.9 ms | 498.0 / 504.1, 10.7-11.0 ms | 850.7 / 836.5, 20.4-21.1 ms |
+
+- Q4U1 + Q4F2 + Q4F3 give the same tokens as stock (digests equal at 8 and 32) and 4-7 % more.
+- The hyper-connection fusion (three kernel versions) stays slower than the chain it replaces. It is off by default.
+- `GGML_CUDA_GRAPH_OPT=1` (llama.cpp's concurrent streams) was slower at every width: 129-134 / 430-478 / 769-807.
+
+Why 32 requests lost decode time (`lab/q4/graph_steps.py` on the nsys export of part 1):
+
+- A step that replays llama.cpp's CUDA graph runs about 17 ms of kernels after a 3 ms host gap.
+- A step without the graph launches 2,890 kernels one by one: 19-22 ms of kernels after an 8-13 ms gap. The step
+  after it captures the graph again.
+- The k-pool input of the QSA layers pads its pool count to 64. At 32 requests about 8 pools complete a step, so the
+  graph's shape changed every few steps, and the CUDA graph was dropped each time. At 1 request it never changes.
+- Q4F3 pads to 512: 0.5-0.9 ms less a step at 32 requests, same tokens.
+
+MTP (Qwen4's own draft head, 3 drafts):
+
+- With DraftChoice the 1-request band went "off" in every run: alternating plain and drafted steps made the drafted
+  ones look expensive (9.4-11.7 ms a token against 5.5 plain).
+- GS1 (`IRONMULE_GGML_MTP_ALWAYS=1`, new): drafts on every step. 1 request: 146.9 / 167.0 tok/s against 139.0 /
+  144.6 plain (+11 % on the medians). 8 requests: 324.9 / 386.8 against about 500, so drafts lose there.
+- The step with drafts costs about 10 ms at 1 request: the 4-row verify call, the MTP layer's call on the verified
+  rows, and 3 draft calls of about 1 ms each (3.1 ms). llama.cpp reuses the verify graph from step to step
+  (`LLAMA_GRAPH_RESULT_DEBUG=2`, with a debug line for each rejected reuse added on the pod only). The about 1,550
+  "graph reallocation" lines of every MTP run come from the start-up step-price measurement, not from serving.
+- `IRONMULE_GGML_MTP_ALWAYS_UPTO=n` (new) keeps drafts on every step up to n requests and switches the bands above off
+  from the start: no drafts and no MTP layer there.
+
+HTTP, 3 repeats, medians, tok/s:
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 139.3 | 426.6 | 1,070.5 |
+| IronMule, packed prefill (Q4U1 + Q4F1 off) | 146.6 | 406.7 | 645.3 |
+| IronMule, packed prefill + MTP (DraftChoice) | 118.7 | 315.7 | 591.9 |
+| IronMule, + Q4F2 + Q4F3, GS1 up to 2 requests | 144.1 | 427.2 | 663.2 |
+| best IronMule arm / vLLM | 1.05x | 1.00x | 0.62x |
+
+- The GS1 arm's factual check scored 18/18 at 8 clients, as did the others.
+- Q4F2 and Q4F3 show over HTTP at 8 clients: 427.2 against 406.7.
+- GS1 did not carry its engine gain to 1 client over HTTP. The server's decode got faster (31 tokens in 147-157 ms
+  against 166-167 ms before), but its first token took about 70 ms against 40-46 ms on the engine.
+- The server measured its widths faster after Q4F3: 1,840 tok/s at 32 sequences against 1,651 with the 64 pad.
+
+Where the HTTP path loses (part 6, `lab/q4/s4f.sh`): a packed plain server with the engine's trace, 1 and 8 clients,
+and the clients' token times on the same clock. The trace slows the server, so the times are upper bounds:
+
+| | 1 client | 8 clients |
+| --- | ---: | ---: |
+| client send to the worker's command | 4.8 ms | 2.3 ms (first), the rest 6 ms apart |
+| arrival to prefill (gather) | 4.7 ms | 36 ms |
+| prefill | 28-70 ms | 184 ms |
+| decode, per token | 6.8 ms | 11.7 ms |
+| last token to the client | 3.9 ms | 4.3 ms |
+
+- At 8 clients the clients send within 6-13 ms, but the service forwards the requests to the worker one by one about
+  6 ms apart. The last reached the engine 19-36 ms after the first send. The engine then waited its full 25 ms
+  quiet gap before the prefill, although no request was left.
+- Prompt passes run without a CUDA graph. The server's own pass prices: about 18 ms for 1 row (6 ms with the
+  graph in decoding), 20 ms for 8, 41 ms for 256.
+- The server padded 8-row steps to 16 (`pad_to`, from its start-up measurement); the engine benchmark runs them at 8.
+
+The pod was terminated (list-pods empty).
+
+What follows:
+
+- 8 clients: the engine alone is at 1.17-1.18x vLLM's HTTP rate (498-504 against 426.6). The server loses about
+  80 ms of a 0.6 s wave on the way. Fix that path: forward a burst to the worker at once, end the gather when the
+  service has nothing more queued, check the 16-row padding.
+- 1 client: GS1's decode gain, plus the service's per-request overhead (about 13 ms with the gather).
+- 32 clients stay at about 0.62x: prefill takes 0.54 s against about 0.3 s for vLLM's first token, and a decode step
+  20.4-21.1 ms against vLLM's 18-20 ms a token. That needs faster prompt passes (fewer kernels, the
+  hyper-connection chain fused for long prompts) before any HTTP work shows there.

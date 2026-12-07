@@ -1,0 +1,24 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 97251 MiB):
+  Device 0: NVIDIA RTX PRO 6000 Blackwell Server Edition, compute capability 12.0, VMM: yes, VRAM: 97251 MiB
+Testing 2 devices
+
+Backend 1/2: CUDA0
+  Device description: NVIDIA RTX PRO 6000 Blackwell Server Edition
+  Device memory: 97251 MB (96693 MB free)
+
+  GDN_PROLOGUE(head_count=2,v_repeat=2,n_seq_tokens=4,n_seqs=1,replay=1,keep=1,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=16,v_repeat=3,n_seq_tokens=4,n_seqs=1,replay=1,keep=1,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=16,v_repeat=3,n_seq_tokens=1,n_seqs=1,replay=1,keep=0,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=4,v_repeat=3,n_seq_tokens=2,n_seqs=3,replay=1,keep=1,merged=1): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=4,v_repeat=1,n_seq_tokens=3,n_seqs=2,replay=1,keep=0,merged=1): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=2,v_repeat=2,n_seq_tokens=5,n_seqs=1,replay=1,keep=0,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=16,v_repeat=3,n_seq_tokens=1,n_seqs=1,replay=0,keep=0,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=16,v_repeat=3,n_seq_tokens=8,n_seqs=1,replay=0,keep=0,merged=0): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=4,v_repeat=3,n_seq_tokens=3,n_seqs=2,replay=0,keep=0,merged=1): [1;32mOK[0m
+  GDN_PROLOGUE(head_count=16,v_repeat=3,n_seq_tokens=65,n_seqs=1,replay=0,keep=0,merged=0): [1;32mOK[0m
+  10/10 tests passed
+  Backend CUDA0: [1;32mOK[0m
+Backend 2/2: CPU
+  Skipping
+2/2 backends passed
+[1;32mOK[0m

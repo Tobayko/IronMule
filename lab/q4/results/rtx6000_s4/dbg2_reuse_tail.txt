@@ -1,0 +1,60 @@
+reuse-why: eq 1/1 tok 2/444 nst 2/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 2/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 2/444 nst 2/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 444/4 nst 444/4 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/4 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 4/1 nst 4/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 4/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 4/1 nst 4/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 1/33 nst 1/33 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 1/33 nst 1/33 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 33/4 nst 33/4 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/4 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 4/444 nst 4/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 4/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 4/444 nst 4/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 444/4 nst 444/4 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/4 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 4/33 nst 4/33 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 4/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 4/33 nst 4/33 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 33/4 nst 33/4 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/4 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 4/3 nst 4/3 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 4/3 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 3/2 nst 3/2 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 3/2 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 2/1 nst 2/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 2/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 2/1 nst 2/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 1/444 nst 1/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 1/444 nst 1/444 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 444/4 nst 444/4 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 1/4 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+can_reuse: can reuse graph = 1
+reuse-why: eq 1/1 tok 4/3 nst 4/3 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 4/3 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 3/1 nst 3/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 3/1 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 0/0 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 0/0 cvec 1 loras 1 cross 1 model 1
+reuse-why: eq 1/1 tok 3/1 nst 3/1 nseq 1/1 unq 1/1 mixed 0/0 tokp 1/1 embdp 0/0 est 0/0 erow 0/0 data 1 seqs_eq 1 outs_eq 1 nout 0/0 smp 32/32 smp_eq 1 nlo 0/0 emb 0/0 nextn 1/1 mask 1/1 causal 1/1 li 1 ls 1 hd 1 hs 1 gtype 3/3 cvec 1 loras 1 cross 1 model 1

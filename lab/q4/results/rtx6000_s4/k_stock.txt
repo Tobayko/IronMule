@@ -1,0 +1,32 @@
+steps 380  kernels/step median 2434.0 (min 2244, max 3343)  span ms median 11.126
+median step: 2434 kernels, busy 11.475 ms
+  223     672.9 us  quantize_mmq_few_q8_1
+  223    2361.9 us  mul_mat_q_few
+  210     456.3 us  k_bin_bcast
+  184     455.3 us  rms_norm_f32
+  160     334.0 us  quantize_q8_1
+  140     302.6 us  unary_op_kernel_strided
+   93     155.3 us  scale_f32
+   91     251.4 us  k_get_rows_float_vec
+   91     800.2 us  mul_mat_f
+   82     906.4 us  mul_mat_vec_f
+   80     386.4 us  mul_mat_vec_q
+   80      93.0 us  dsv4_hc_pre_f32
+   80     150.6 us  dsv4_hc_post_f32
+   80    1680.4 us  mul_mat_vec_q_moe
+   76     130.9 us  unary_op_kernel
+   53     181.6 us  k_get_rows_float
+   51      57.2 us  unary_gated_op_kernel
+   40     135.5 us  topk_moe_cuda
+   40      60.6 us  moe_weighted_reduction_f32
+   40      96.2 us  kernel
+   40      63.7 us  k_set_rows
+   31     273.9 us  cpy_scalar_transpose
+   30     219.8 us  concat_non_cont
+   30      55.3 us  ssm_conv_f32
+   30     574.6 us  gated_delta_net_cuda
+   30      14.4 us  fill_kernel
+   30      83.6 us  rms_norm_mul_rope_f32
+   11      16.6 us  concat_cont
+   10      34.6 us  rope_multi
+   10      65.0 us  lightning_indexer_kernel_tile
