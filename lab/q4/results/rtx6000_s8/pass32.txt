@@ -1,0 +1,19 @@
+pass: 2990 kernels, gap before 30.03 ms, span 380.34 ms, busy 380.35 ms, idle gaps over 20 us: 5 totalling 0.99 ms
+  idle   0.503 ms after #42 dsv4_hc_pre_f32 before nvjet_sm120_sss_tf32_mma_128x80x32_3_32x
+  idle   0.344 ms after #267 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x144x64_2_32x72x6
+  idle   0.067 ms after #16 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_64x136x64_3_16x136x6
+  idle   0.041 ms after #240 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x128x64_3_64x32x6
+  idle   0.040 ms after #40 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x256x64_2_64x64x6
+runtime calls from the previous step's end to the pass's end: 4828, first at +26.23 ms; last kernel launched at +295.60 ms
+       4    117.40 ms  cudaStreamSynchronize_v3020
+    1382    112.69 ms  cudaLaunchKernelExC_v11060
+    1440     87.21 ms  cudaLaunchKernel_v7000
+     128     32.00 ms  cuKernelSetAttribute
+     128     12.49 ms  cuLaunchKernelEx
+     102      7.03 ms  cudaMemcpy2DAsync_v3020
+      55      1.52 ms  cudaMemsetAsync_v3020
+       2      0.23 ms  cuMemSetAccess
+       5      0.16 ms  cuLibraryLoadData
+       2      0.16 ms  cuMemCreate
+    1440      0.14 ms  cuKernelGetName
+      50      0.13 ms  cudaMemcpyAsync_v3020

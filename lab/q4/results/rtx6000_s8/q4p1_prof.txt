@@ -1,0 +1,31 @@
+q4p1 input 28llm_graph_input_qwen4exp_ple n=1024 0.512 ms
+q4p1 decode n=1024 out=16 ub=1 reused=0 balloc=0.100 pre=0.007 mem=0.430 apply=0.129 build=3.356 inputs=0.578 compute=76.544 rest=0.065 total=81.209 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=1024 0.636 ms
+q4p1 decode n=1024 out=16 ub=1 reused=0 balloc=0.111 pre=0.006 mem=0.460 apply=0.171 build=3.008 inputs=0.707 compute=49.026 rest=0.056 total=53.545 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=256 0.174 ms
+q4p1 decode n=256 out=1 ub=1 reused=0 balloc=0.021 pre=0.002 mem=0.085 apply=0.069 build=2.860 inputs=0.220 compute=24.948 rest=0.014 total=28.219 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=256 0.145 ms
+q4p1 decode n=256 out=1 ub=1 reused=0 balloc=0.023 pre=0.002 mem=0.084 apply=0.053 build=2.689 inputs=0.189 compute=22.370 rest=0.010 total=25.420 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=256 0.143 ms
+q4p1 decode n=256 out=1 ub=1 reused=0 balloc=0.022 pre=0.001 mem=0.083 apply=0.048 build=2.649 inputs=0.188 compute=21.998 rest=0.010 total=24.999 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=256 0.146 ms
+q4p1 decode n=256 out=1 ub=1 reused=0 balloc=0.022 pre=0.002 mem=0.085 apply=0.048 build=2.659 inputs=0.191 compute=22.090 rest=0.016 total=25.113 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=2048 0.853 ms
+q4p1 input N20llama_model_qwen4exp21llm_graph_input_kpoolE n=2048 0.169 ms
+q4p1 decode n=2048 out=32 ub=1 reused=0 balloc=0.125 pre=0.002 mem=0.917 apply=0.244 build=2.834 inputs=1.052 compute=99.232 rest=0.105 total=104.511 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=256 0.191 ms
+q4p1 decode n=256 out=1 ub=1 reused=0 balloc=0.030 pre=0.006 mem=0.083 apply=0.051 build=3.868 inputs=0.266 compute=23.533 rest=0.018 total=27.855 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=512 0.283 ms
+q4p1 decode n=512 out=8 ub=1 reused=0 balloc=0.041 pre=0.001 mem=0.204 apply=0.082 build=3.386 inputs=0.329 compute=31.193 rest=0.030 total=35.266 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=1056 4.930 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=6576 12.343 ms
+q4p1 input N20llama_model_qwen4exp21llm_graph_input_kpoolE n=6576 0.887 ms
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.493 pre=0.002 mem=2.766 apply=1.081 build=26.418 inputs=18.262 compute=338.457 rest=0.124 total=387.603 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=264 2.380 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=1644 5.628 ms
+q4p1 input N20llama_model_qwen4exp21llm_graph_input_kpoolE n=1644 0.225 ms
+q4p1 decode n=1908 out=8 ub=2 reused=0 balloc=0.136 pre=0.002 mem=0.605 apply=0.310 build=14.187 inputs=8.303 compute=96.183 rest=0.045 total=119.771 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=1056 4.810 ms
+q4p1 input 28llm_graph_input_qwen4exp_ple n=6576 12.947 ms
+q4p1 input N20llama_model_qwen4exp21llm_graph_input_kpoolE n=6576 0.912 ms
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.464 pre=0.001 mem=2.447 apply=1.052 build=26.537 inputs=18.790 compute=332.897 rest=0.142 total=382.330 ms
