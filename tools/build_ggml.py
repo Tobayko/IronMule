@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -147,6 +147,11 @@ PATCH_SETS = {
     # argmax of a 248,320-entry row took about 45 us on one block (RTX PRO 6000, 32 rows: 1.45 ms of a 17 ms step)
     "q4f4": ([("ggml/src/ggml-cuda/argmax.cu", "argmax.cu.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
              []),  # after q4f2
+    # Q4F5 (2026-12-07): DSV4_HC_PRE / DSV4_HC_POST with four columns a thread and the token from the grid, without
+    # 64-bit division per element, the same arithmetic per element; RTX PRO 6000, a 7,632-token prompt pass spent
+    # 27.8 + 26.6 ms in them (0.35 ms a call for about 280 MB, docs/LAB.md, Q4 session 7)
+    "q4f5": ([("ggml/src/ggml-cuda/dsv4-hc.cu", "dsv4-hc.cu.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
+             []),  # after q4f4
 }
 
 
