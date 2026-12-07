@@ -56,6 +56,10 @@ class DraftChoice:
     BANDS = (1, 2, 4, 8, 16, 32, 64, 128, 256)
     MIN_STEPS, EXPLORE, WEIGHT = 6, 16, 0.2
     OFF_MARGIN = 0.9  # plain below this share of the drafts' cost: the band is off for good
+    # GS1 (2026-12-07, opt-in IRONMULE_GGML_MTP_ALWAYS=1): drafts on every step, no plain steps to compare. A target
+    # call whose row count changes from the last one rebuilds llama.cpp's graph and runs without its CUDA graph (one
+    # step of single launches, one of capture); alternating 1-row plain and 4-row verify steps never replay one.
+    ALWAYS = os.environ.get("IRONMULE_GGML_MTP_ALWAYS") == "1"
 
     def __init__(self) -> None:
         self.cost: dict[tuple[int, bool], float] = {}
@@ -70,6 +74,8 @@ class DraftChoice:
         return next((b for b in self.BANDS if running <= b), self.BANDS[-1])
 
     def draft(self, running: int) -> bool:
+        if self.ALWAYS:
+            return True
         band = self.band(running)
         if band in self.off_bands:
             return False
@@ -88,7 +94,7 @@ class DraftChoice:
         self.cost[key] = per if key not in self.cost else (1 - self.WEIGHT) * self.cost[key] + self.WEIGHT * per
         self.count[key] = self.count.get(key, 0) + 1
         band = key[0]
-        if (all(self.count.get((band, side), 0) >= self.MIN_STEPS for side in (True, False))
+        if not self.ALWAYS and (all(self.count.get((band, side), 0) >= self.MIN_STEPS for side in (True, False))
                 and self.cost[(band, False)] < self.OFF_MARGIN * self.cost[(band, True)]):
             self.off_bands.add(band)
 

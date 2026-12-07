@@ -219,6 +219,17 @@ def test_the_drafter_measures_both_sides_per_load_and_drafts_only_where_cheaper(
     assert choice.summary()["1"] == {"plain": 16.0, "mtp": 10.0, "off": False}
 
 
+def test_gs1_always_drafts_on_every_step_and_never_switches_a_band_off(monkeypatch):
+    monkeypatch.setattr(DraftChoice, "ALWAYS", True)
+    choice = DraftChoice()
+    for _ in range(3 * DraftChoice.MIN_STEPS + DraftChoice.EXPLORE):
+        for running in (1, 8):
+            assert choice.draft(running) is True  # no plain step: the target's row count stays the same
+            choice.observe(running, True, 0.020, 1)
+            choice.observe(running, False, 0.010, 1)  # plain clearly cheaper, as measured elsewhere
+    assert not choice.off(1) and not choice.off(8)
+
+
 def test_a_step_the_drafter_did_not_choose_is_not_counted():
     L = Fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
