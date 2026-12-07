@@ -1,5 +1,6 @@
 """Kernels per decode step from an nsys SQLite export (Q4 session 4): the steps are the runs of kernels that end in the
-engine's on-device argmax; prints the median step's kernel count, span and busy time, and its kernels by name.
+engine's on-device argmax. A benchmark's decode steps at one width share one kernel count, so the most frequent count
+(among steps of at most 50 ms) is taken as the steady decode step; prints its span and its kernels by name.
 
   python lab/q4/step_kernels.py k_q4f1.sqlite
 """
@@ -19,24 +20,26 @@ def main(path: str) -> None:
     steps = []
     for a, b in zip(ends, ends[1:]):
         seg = rows[a + 1:b + 1]
-        span = (seg[-1][1] - seg[0][0]) / 1e6
-        if len(seg) > 300 and span < 50:  # a target step (draft calls and prompts excluded)
+        if len(seg) > 300 and (seg[-1][1] - seg[0][0]) / 1e6 < 50:
             steps.append(seg)
     if not steps:
         print("no decode steps found")
         return
-    counts = sorted(len(s) for s in steps)
-    mid = sorted(steps, key=len)[len(steps) // 2]
-    spans = [(s[-1][1] - s[0][0]) / 1e6 for s in steps]
-    print(f"steps {len(steps)}  kernels/step median {statistics.median(counts)} (min {counts[0]}, max {counts[-1]})  "
-          f"span ms median {statistics.median(spans):.3f}")
+    counts = collections.Counter(len(s) for s in steps)
+    print("kernel counts (count: steps):", ", ".join(f"{n}: {c}" for n, c in counts.most_common(6)))
+    mode = counts.most_common(1)[0][0]
+    group = [s for s in steps if len(s) == mode]
+    spans = [(s[-1][1] - s[0][0]) / 1e6 for s in group]
+    busy = [sum(e - b for b, e, _ in s) / 1e6 for s in group]
+    print(f"steady step: {mode} kernels, {len(group)} steps, span ms median {statistics.median(spans):.3f} "
+          f"(min {min(spans):.3f}), busy ms median {statistics.median(busy):.3f}")
     agg: dict[str, list[float]] = collections.defaultdict(lambda: [0.0, 0])
-    for start, end, name in mid:
-        agg[name][0] += (end - start) / 1e3
-        agg[name][1] += 1
-    print(f"median step: {len(mid)} kernels, busy {sum(v[0] for v in agg.values()) / 1e3:.3f} ms")
-    for name, (us, n) in sorted(agg.items(), key=lambda kv: -kv[1][1])[:30]:
-        print(f"{n:5d} {us:9.1f} us  {name[:80]}")
+    for s in group:
+        for start, end, name in s:
+            agg[name][0] += (end - start) / 1e3 / len(group)
+            agg[name][1] += 1 / len(group)
+    for name, (us, n) in sorted(agg.items(), key=lambda kv: -kv[1][0])[:30]:
+        print(f"{n:6.0f} {us:9.1f} us  {name[:80]}")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,15 @@
 6a7
 > #include "hc-mix.cuh"
-2464a2466,2597
+2464a2466,2598
 > // IronMule Q4F1: qwen4exp's hyper-connection mix (build_hc_mix with the merged down/inject weight) for a few tokens:
 > // RMS_NORM -> MUL(w_norm) -> RESHAPE -> RESHAPE -> MUL_MAT(w_down) -> SCALE -> VIEW -> SILU -> MUL_MAT(w_up) -> RESHAPE
 > // -> DSV4_HC_PRE (gated). The SCALE output stays an output: the inject view of hc_combine reads it later.
-> // GGML_CUDA_HC_MIX=0 turns it off; GGML_CUDA_HC_MIX_DEBUG=1 says why a chain that ends in DSV4_HC_PRE was not fused.
+> // Opt-in (GGML_CUDA_HC_MIX=1): on an RTX PRO 6000 its two kernels were slower than the chain from 8 tokens on (session
+> // 4). GGML_CUDA_HC_MIX_DEBUG=1 says why a chain that ends in DSV4_HC_PRE was not fused.
 > static int ggml_cuda_try_fuse_hc_mix(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
 >     static const bool enabled = [] {
 >         const char * env = getenv("GGML_CUDA_HC_MIX");
->         return env == nullptr || atoi(env) != 0;
+>         return env != nullptr && atoi(env) != 0;
 >     }();
 >     static const bool debug = [] {
 >         const char * env = getenv("GGML_CUDA_HC_MIX_DEBUG");
@@ -133,7 +134,7 @@
 >     return n - 1;
 > }
 > 
-2471a2605,2610
+2471a2606,2611
 > 
 >     if (node->op == GGML_OP_RMS_NORM) {
 >         if (int n = ggml_cuda_try_fuse_hc_mix(cuda_ctx, cgraph, i)) {

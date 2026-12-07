@@ -1,4 +1,4 @@
-6348a6349,6410
+6348a6349,6411
 > // IronMule Q4F1: qwen4exp's hyper-connection mix (build_hc_mix, merged down/inject weight) with the inject view read
 > // after it, as hc_combine does; the CUDA backend fuses it into two kernels for up to 64 tokens
 > struct test_hc_mix : public test_case {
@@ -16,7 +16,8 @@
 >     std::vector<ggml_tensor *> fusion_test_nodes() override { return verify; }
 > 
 >     double max_nmse_err() override {
->         return type_down == GGML_TYPE_F32 && type_up == GGML_TYPE_F32 ? 1e-6 : 5e-4;
+>         // the CPU reference quantizes the activations of a quantized matmul, the fused kernels do not
+>         return type_down == GGML_TYPE_F32 && type_up == GGML_TYPE_F32 ? 1e-6 : 2e-3;
 >     }
 > 
 >     std::string vars() override {
@@ -61,7 +62,7 @@
 >     }
 > };
 > 
-16313a16376,16383
+16313a16377,16384
 > 
 >     // IronMule Q4F1 hyper-connection mix; 65 tokens take the unfused path
 >     for (int64_t T : { 1, 2, 4, 8, 13, 32, 64, 65 }) {

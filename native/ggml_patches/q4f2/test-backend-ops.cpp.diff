@@ -1,4 +1,4 @@
-16375a16376,16381
+16376a16377,16382
 >     // IronMule Q4F2: prompts take the fused conv state too, in chunks of 64 tokens
 >     for (int64_t Ts : { 64, 65, 455, 2048 }) {
 >         test_cases.emplace_back(new test_ssm_conv_state(1024, Ts, 2, true, false));
