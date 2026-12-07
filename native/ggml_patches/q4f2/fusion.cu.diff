@@ -1,0 +1,8 @@
+2002c2002
+<     if (n_conv != 3 || w->ne[0] != n_conv + 1 || w->ne[1] != C || C % 128 != 0 || n_t < 1 || n_t > 32 || cat->ne[3] != 1 ||
+---
+>     if (n_conv != 3 || w->ne[0] != n_conv + 1 || w->ne[1] != C || C % 128 != 0 || n_t < 1 || n_t > GGML_CUDA_SSM_CONV_STATE_MAX_T || cat->ne[3] != 1 ||
+2100c2100
+<     if (n_conv != 3 || w->ne[0] != n_conv + 1 || w->ne[1] != C || C % 128 != 0 || n_t < 1 || n_t > 32 || cat->ne[3] != 1 ||
+---
+>     if (n_conv != 3 || w->ne[0] != n_conv + 1 || w->ne[1] != C || C % 128 != 0 || n_t < 1 || n_t > GGML_CUDA_SSM_CONV_STATE_MAX_T || cat->ne[3] != 1 ||

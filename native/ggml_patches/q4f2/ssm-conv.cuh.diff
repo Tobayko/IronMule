@@ -1,0 +1,4 @@
+4a5,7
+> // IronMule Q4F2: the fused conv state also for prompts, up to one ubatch's tokens a sequence
+> #define GGML_CUDA_SSM_CONV_STATE_MAX_T 8192
+> 

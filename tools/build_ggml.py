@@ -75,7 +75,7 @@ VERSION = "0.3.16"
 # in top_k, where the selection is the whole causal prefix) and #33819 (a TOP_K fast path). Q4F1 (2026-12-07, IronMule):
 # qwen4exp's hyper-connection mix in two kernels for up to 64 tokens (ggml-cuda/hc-mix.cu; GGML_CUDA_HC_MIX=0 off).
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -135,6 +135,9 @@ PATCH_SETS = {
              []),
     "q4f1": ([("ggml/src/ggml-cuda/fusion.cu", "fusion.cu.diff"), ("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")],
              [(h, f"ggml/src/ggml-cuda/{h}") for h in ("hc-mix.cu", "hc-mix.cuh")]),  # after q4u1
+    # Q4F2 (2026-12-07): #33868's fused conv state also for prompts (up to 8,192 tokens a sequence, in chunks of 64)
+    "q4f2": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("fusion.cu", "ssm-conv.cu", "ssm-conv.cuh")]
+             + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f1
 }
 
 
