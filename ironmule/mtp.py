@@ -315,23 +315,27 @@ class MtpDrafter:
         self._step = (True, seconds)
         return {seq: drafts for seq, drafts in out.items() if drafts}
 
-    def settle(self, seq: int, used: int, accepted: int) -> None:
-        """The target verified `used` drafts of `seq` and accepted `accepted`: keep the accepted token's row."""
+    pads = True  # PAD5: the engine may fill these drafts with guesses and says how far the request moved
+
+    def settle(self, seq: int, used: int, accepted: int, advanced: int | None = None) -> None:
+        """The target verified `used` drafts of `seq` and accepted `accepted`: keep the accepted token's row. With
+        PAD5's guesses behind the drafts, `advanced` (accepted drafts and guesses) says which row that is."""
         pos0 = self.pending.pop(seq, None)
         rows = self.rows.get(seq)
         self.stop.drafted += used
         self.stop.accepted += accepted
         if pos0 is None or rows is None or self.first.get(seq) != pos0:
             return
-        keep = pos0 + accepted  # the last accepted position
+        step = accepted if advanced is None else max(accepted, advanced)
+        keep = pos0 + step  # the last accepted position
         if self.dev:
             beg, n, call = rows
             if call != self.calls:  # another target call overwrote the rows: start the request's MTP cache afresh
                 self._drop(seq)
                 return
-            self.L.llama_get_embeddings_nextn_rows(self.e.ctx, beg + min(accepted, n - 1), 1, self._ptr(self.kept[seq]))
+            self.L.llama_get_embeddings_nextn_rows(self.e.ctx, beg + min(step, n - 1), 1, self._ptr(self.kept[seq]))
         else:
-            self.kept[seq] = rows[min(accepted, len(rows) - 1)]
+            self.kept[seq] = rows[min(step, len(rows) - 1)]
         if self.last[seq] > keep:
             self.L.llama_memory_seq_rm(self.memory, seq, keep + 1, -1)
             self.last[seq] = keep

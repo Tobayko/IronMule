@@ -75,6 +75,10 @@ PAD = os.environ.get("IRONMULE_GGML_PAD", "")
 # running sequences, emptied whole) and placeholder streams that bring a step to a row count measured cheaper;
 # IRONMULE_GGML_FILL=0 turns both off
 FILL = os.environ.get("IRONMULE_GGML_FILL", "1") != "0"
+# PAD5 (2026-12-07): with one KV stream per sequence, MTP drafts of different lengths in one step are padded with
+# guesses (the last token again) to the longest, so the step stays one pass; KG3 alone cut every request to the
+# shortest, and one request without drafts left the whole step without any. IRONMULE_GGML_PAD5=0 turns it off.
+PAD5 = os.environ.get("IRONMULE_GGML_PAD5", "1") != "0"
 # KVD1 (experiment): llama.cpp's KV defragmentation threshold (0 = off, its default). Every step attends over the cells
 # up to the highest one in use, so a pool whose kept and running sequences drift up the cache pays for its holes.
 DEFRAG = float(os.environ.get("IRONMULE_GGML_DEFRAG", 0) or 0)
@@ -2353,11 +2357,24 @@ class GgmlEngine:
                 else:
                     ks = self.policy.choose(offers) if self.policy is not None and order else [0] * len(order)
                 streams = getattr(self, "settings", None) is not None and not self.settings.get("kv_unified")
+                drafted = list(ks)
+                if (modelled and streams and PAD5 and getattr(self.drafter, "pads", False) and ks
+                        and len(set(ks)) > 1):
+                    # PAD5: the shorter MTP drafts are filled with guesses to the longest (within each request's room)
+                    top = max(ks)
+                    for i, sq in enumerate(order):
+                        job = active[sq]
+                        cap = min(MAX_DRAFT, job.limit - len(job.tokens) - 1, self.seq_ctx - len(job.ids) - len(job.tokens))
+                        k = min(top, cap)
+                        if ks[i] < k:
+                            offers[i] = (list(offers[i][0][:ks[i]]) + [job.tokens[-1]] * (k - ks[i]), offers[i][1])
+                            self.padded += k - ks[i]
+                            ks[i] = k
                 if ks and streams and len(set(ks)) > 1:
                     # KG3: with one KV stream per sequence llama.cpp splits a call whose sequences carry different token
                     # counts into a pass per count; every sequence verifies as many drafts as the one with the fewest
                     ks = [min(ks)] * len(ks)
-                real = list(ks)
+                real = [min(d, k) for d, k in zip(drafted, ks)]
                 pad_to = getattr(self, "pad_to", None)
                 want = pad_to.get(len(order) + sum(ks)) if pad_to else None
                 if want and streams:
@@ -2537,7 +2554,10 @@ class GgmlEngine:
                     at += k + 1
                     produced += len(new)
                     if seq in modelled:
-                        self.drafter.settle(seq, r, min(r, len(new) - 1))
+                        if getattr(self.drafter, "pads", False):  # PAD5: an accepted guess still moves the request on
+                            self.drafter.settle(seq, r, min(r, len(new) - 1), advanced=len(new) - 1)
+                        else:
+                            self.drafter.settle(seq, r, min(r, len(new) - 1))
                     elif r and self.policy is not None:  # PAD1's guesses are not the drafts' acceptance
                         self.policy.observe_drafts(bucket, r, min(r, len(new) - 1))
                     if (k and not self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions

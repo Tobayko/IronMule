@@ -273,3 +273,18 @@ def test_a_band_where_plain_is_clearly_cheaper_goes_off_and_its_requests_skip_th
     mtp.release(0)  # the request ended: the slot's next request has MTP again
     target_call(L, mtp, [(30, 0, 0, True)])
     assert len(L.calls) == calls + 1 and mtp.last[0] == 0
+
+
+@pytest.mark.parametrize("fake", [Fake, FakeDev])
+def test_pad5_guesses_behind_the_drafts_move_the_kept_row_but_not_the_acceptance(fake):
+    L = fake()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=3)
+    assert mtp.pads is True
+    target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, True)])
+    assert mtp.draft({0: ([10, 11, 12, 50], 1)}, running=1) == {0: [51]}  # room for one draft
+    # the engine filled the step with two guesses (50 again); 51 and the first guess were accepted
+    target_call(L, mtp, [(50, 3, 0, True), (51, 4, 0, True), (50, 5, 0, True), (50, 6, 0, True)])
+    mtp.settle(0, used=1, accepted=1, advanced=2)
+    assert mtp.stop.drafted == 1 and mtp.stop.accepted == 1  # the guesses are not the drafts' acceptance
+    assert mtp.last[0] == 5 and L.removed[-1] == (0, 6) and mtp.kept[0][0] == 150.0  # the row of position 5
+    assert mtp.draft({0: ([10, 11, 12, 50, 51, 50, 77], 2)}, running=1) == {0: [78, 79]}
