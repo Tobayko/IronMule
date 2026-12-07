@@ -49,6 +49,17 @@ class _Counts:
                 "draft_ms_per_step": round(1e3 * self.seconds / self.steps, 3) if self.steps else None}
 
 
+def parse_ks(text: str) -> dict[int, int]:
+    """GS2: "band:drafts,..." as {band: drafts}; bands are DraftChoice.BANDS, drafts 0 or more."""
+    table: dict[int, int] = {}
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        band, _, drafts = part.partition(":")
+        if int(band) not in DraftChoice.BANDS or int(drafts) < 0:
+            raise ValueError(f"IRONMULE_GGML_MTP_KS: {part!r} is not band:drafts with a band of {DraftChoice.BANDS}")
+        table[int(band)] = int(drafts)
+    return table
+
+
 class DraftChoice:
     """Per load band, an exponential average of seconds per produced token with MTP drafts and without; each side
     measured MIN_STEPS times first, then the cheaper one, the other every EXPLORE-th step of the band."""
@@ -63,13 +74,30 @@ class DraftChoice:
     # with IRONMULE_GGML_MTP_ALWAYS_UPTO=n, the bands above n are off from the start: no drafts and no catch-up there
     # (RTX PRO 6000, s4d: drafts on every step gained at 1 request and lost at 8)
     ALWAYS_UPTO = int(os.environ.get("IRONMULE_GGML_MTP_ALWAYS_UPTO") or 0)
+    # GS2 (2026-12-07, opt-in IRONMULE_GGML_MTP_KS, e.g. "1:3,4:1,64:0"): drafts on every step, with a fixed number of
+    # drafts per load band: the entry of the largest band at or below the running requests' band (the drafter's k
+    # below the first entry); a band with 0 drafts is off from the start, as GS1's limit. With 8 or more requests a
+    # verify step of 4 rows a request reads most of the 256 experts (RTX PRO 6000: 32 rows 20.4 ms against 10.8 ms
+    # for 8), while 2 rows a request is the step the server already pads to with guesses (pad_to 8 -> 16).
+    KS = os.environ.get("IRONMULE_GGML_MTP_KS", "")
 
     def __init__(self) -> None:
         self.cost: dict[tuple[int, bool], float] = {}
         self.count: dict[tuple[int, bool], int] = {}
         self.steps: dict[int, int] = {}
+        self.ks: dict[int, int] = parse_ks(self.KS)
         self.off_bands: set[int] = ({b for b in self.BANDS if b > self.ALWAYS_UPTO}
                                     if self.ALWAYS and self.ALWAYS_UPTO > 0 else set())
+        if self.ks:
+            self.off_bands = {b for b in self.BANDS if self.k_for(b, 1) == 0}
+
+    def k_for(self, running: int, default: int) -> int:
+        """GS2: the drafts a step of this load gets (the drafter's own k without a table)."""
+        if not self.ks:
+            return default
+        band = self.band(running)
+        below = [b for b in self.ks if b <= band]
+        return self.ks[max(below)] if below else default
 
     def off(self, running: int) -> bool:
         return self.band(running) in self.off_bands
@@ -81,7 +109,7 @@ class DraftChoice:
         band = self.band(running)
         if band in self.off_bands:
             return False
-        if self.ALWAYS:
+        if self.ALWAYS or self.ks:
             return True
         self.steps[band] = n = self.steps.get(band, 0) + 1
         for side in (True, False):  # drafts first: their acceptance is the unknown
@@ -98,7 +126,7 @@ class DraftChoice:
         self.cost[key] = per if key not in self.cost else (1 - self.WEIGHT) * self.cost[key] + self.WEIGHT * per
         self.count[key] = self.count.get(key, 0) + 1
         band = key[0]
-        if not self.ALWAYS and (all(self.count.get((band, side), 0) >= self.MIN_STEPS for side in (True, False))
+        if not self.ALWAYS and not self.ks and (all(self.count.get((band, side), 0) >= self.MIN_STEPS for side in (True, False))
                 and self.cost[(band, False)] < self.OFF_MARGIN * self.cost[(band, True)]):
             self.off_bands.add(band)
 
@@ -286,6 +314,7 @@ class MtpDrafter:
             self._step = (False, 0.0)
             return {}
         L = self.L
+        k = self.choice.k_for(running, self.k)  # GS2: the band's drafts, else the drafter's k
         started = time.perf_counter()
         going: dict[int, tuple[int, int]] = {}  # sequence -> (position of its next draft row, drafts wanted)
         L.llama_batch_ext_clear(self.batch)
@@ -295,7 +324,7 @@ class MtpDrafter:
             if room < 1 or self.last[seq] != pos0 - 1:  # the MTP cache is not at this request's text
                 continue
             index[seq] = self._add(context[-1], pos0, seq, True, self._ptr(self.kept[seq]))
-            going[seq] = (pos0, min(room, self.k))
+            going[seq] = (pos0, min(room, k))
             self.pending[seq] = pos0
         out: dict[int, list[int]] = {seq: [] for seq in going}
         states: list[Any] = []

@@ -239,6 +239,30 @@ def test_gs1_with_a_limit_drafts_on_every_step_up_to_it_and_is_off_above_from_th
     assert not choice.off(1) and not choice.off(2)
 
 
+def test_gs2_drafts_a_fixed_number_per_band_on_every_step_and_a_zero_band_is_off_from_the_start(monkeypatch):
+    from ironmule.mtp import parse_ks
+
+    assert parse_ks("1:3, 8:1,64:0") == {1: 3, 8: 1, 64: 0}
+    with pytest.raises(ValueError):
+        parse_ks("3:1")  # not a band
+    monkeypatch.setattr(DraftChoice, "KS", "2:3,8:1,64:0")
+    choice = DraftChoice()
+    assert [choice.k_for(r, 5) for r in (1, 2, 3, 8, 9, 32, 64, 200)] == [5, 3, 3, 1, 1, 1, 0, 0]
+    for _ in range(3 * DraftChoice.MIN_STEPS + DraftChoice.EXPLORE):
+        for running in (1, 8, 32):
+            assert choice.draft(running) is True
+            choice.observe(running, True, 0.030, 1)
+            choice.observe(running, False, 0.010, 1)  # plain clearly cheaper: the table still decides
+    assert choice.off(64) and choice.off(100) and not choice.draft(64) and not choice.off(32)
+
+    L = Fake()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=3)
+    mtp.choice = choice
+    target_call(L, mtp, [(10, 0, 0, True)])
+    assert mtp.draft({0: ([10, 11], 4)}, running=8) == {0: [12]}  # band 8: one draft
+    assert mtp.draft({0: ([10, 11], 4)}, running=2) == {0: [12, 13, 14]}  # band 2: three
+
+
 def test_a_step_the_drafter_did_not_choose_is_not_counted():
     L = Fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
