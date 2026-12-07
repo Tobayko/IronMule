@@ -75,6 +75,13 @@ PAD = os.environ.get("IRONMULE_GGML_PAD", "")
 # running sequences, emptied whole) and placeholder streams that bring a step to a row count measured cheaper;
 # IRONMULE_GGML_FILL=0 turns both off
 FILL = os.environ.get("IRONMULE_GGML_FILL", "1") != "0"
+# PK8 (2026-12-07): on a recurrent model a placeholder stream stays in its slot from step to step ("parked"), continuing
+# the stream it found, instead of starting again at position 0 every step. A sequence that starts a step anew makes
+# llama.cpp gather every recurrent state of the step instead of updating them in place (llama_memory_recurrent's
+# get_rs_in_place with rs_z >= 0): on an RTX PRO 6000 a 32-request Qwen4-35B-A3B step with one placeholder took 22.0 ms
+# against 17.2 ms (docs/LAB.md, Q4 session 11). A parked slot is cleared when a request claims it and when the run
+# ends. Placeholders compute no logits and touch no other stream, so answers do not change. IRONMULE_GGML_PARK=0: off.
+PARK = os.environ.get("IRONMULE_GGML_PARK", "1") != "0"
 # LP1 (2026-12-07, opt-in IRONMULE_GGML_PAD_LAST=1): with MTP drafts, a request one token from its length limit gets
 # PAD5's guess rows like the others instead of none. KG3 gives every sequence of a step the fewest drafts any of them
 # has, so one request at its limit took the drafts of all 32 for that step; the rows past the limit are verified and
@@ -1543,6 +1550,7 @@ class GgmlEngine:
             self.collective = CollectiveIndex()  # SP4: drafts from other requests' answers
         self._free = list(range(seqs))
         self._kept: dict[int, list[int]] = {}  # free sequence -> the tokens its KV still holds (prefix reuse)
+        self._parked: set[int] = set()  # PK8: free sequences whose streams hold placeholder rows
         self.pool = SharedPool(self, seqs * seq_ctx, self.cap, ids, MAX_DRAFT_SLACK) if shared else None
         if shared:
             self.settings["shared_prefix"] = True
@@ -1909,6 +1917,9 @@ class GgmlEngine:
     def _claim(self, seq: int, keep: int) -> int:
         """Take `seq` off the free list with its first `keep` positions; returns the positions really kept."""
         self._free.remove(seq)
+        if seq in getattr(self, "_parked", ()):  # PK8: the placeholder rows go before a request takes the stream
+            self._parked.discard(seq)
+            self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
         held = self._kept.pop(seq, None)
         if held is not None and len(held) > keep:
             if keep == 0 or not self.L.llama_memory_seq_rm(self.memory, seq, keep, -1):
@@ -2101,6 +2112,8 @@ class GgmlEngine:
 
         served: list[Job] = list(jobs)
         pending = list(jobs)
+        if not hasattr(self, "_parked"):  # PK8 (engines built without __init__, as tests do)
+            self._parked = set()
         admission_observer = getattr(self, "admission_observer", None)
         cohort = None
         active: dict[int, Job] = {}
@@ -2508,10 +2521,17 @@ class GgmlEngine:
                             rows += by_seq[sq]
                             continue
                         held = int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
-                        if recurrent or held + per > self.seq_ctx:  # the stream gives up its kept prefix for it
+                        if recurrent and PARK and held + per <= self.seq_ctx:
+                            # PK8: the placeholder continues the stream (its kept prefix goes) and stays parked
+                            self._kept.pop(sq, None)
+                            self._parked.add(sq)
+                        elif recurrent or held + per > self.seq_ctx:  # the stream gives up its kept prefix for it
                             self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
                             self._kept.pop(sq, None)
+                            self._parked.discard(sq)
                             held = 0
+                            if recurrent and PARK:
+                                self._parked.add(sq)
                         rows += [(bos, held + j, sq, False) for j in range(per)]
                         fillers.append((sq, held))
                 fill_to = getattr(self, "fill_to", None)
@@ -2529,11 +2549,17 @@ class GgmlEngine:
                         if extra and extra[-1] < self.seqs and all(sq in self._free for sq in extra):
                             bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
                             for sq in extra:
-                                held = 0 if recurrent else int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
-                                if recurrent or held + per > self.seq_ctx:
+                                held = int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
+                                if recurrent and PARK and held + per <= self.seq_ctx:  # PK8, as above
+                                    self._kept.pop(sq, None)
+                                    self._parked.add(sq)
+                                elif recurrent or held + per > self.seq_ctx:
                                     self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
                                     self._kept.pop(sq, None)
+                                    self._parked.discard(sq)
                                     held = 0
+                                    if recurrent and PARK:
+                                        self._parked.add(sq)
                                 rows += [(bos, held + j, sq, False) for j in range(per)]
                                 fillers.append((sq, held))
                             self.filled += len(extra) * per
@@ -2557,8 +2583,9 @@ class GgmlEngine:
                 mark("native")
                 if prof is not None and not fresh and not batched and len(rows) == len(order) >= 8:
                     prof["_keep"] = 1
-                for sq, held in fillers:  # KG3: the placeholders leave nothing behind
-                    self.L.llama_memory_seq_rm(self.memory, sq, held, -1)
+                for sq, held in fillers:  # KG3: the placeholders leave nothing behind (PK8: parked streams keep them)
+                    if sq not in self._parked:
+                        self.L.llama_memory_seq_rm(self.memory, sq, held, -1)
                 self._fill_seqs = set()
                 if self.policy is not None and decode_rows and not batched:  # a prompt in the call is not a step's price
                     self.policy.observe_step(decode_rows, seconds, any(ks))
@@ -2622,6 +2649,10 @@ class GgmlEngine:
                 scope.end()
             for seq in list(active):  # a run that ends here leaves no KV it cannot vouch for
                 finish(seq, active[seq], active[seq].reason or "cancelled", keep=False)
+            for seq in sorted(getattr(self, "_parked", ())):  # PK8: no placeholder rows outlive the run
+                self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+            if getattr(self, "_parked", None):
+                self._parked.clear()
             if emitter is not None:  # DH2: every token delivered before the run returns
                 failing = sys.exc_info()[0] is not None  # an engine error already on its way out wins
                 try:

@@ -1021,6 +1021,45 @@ def test_kg3_a_request_that_takes_a_free_id_mid_run_is_not_overwritten_by_a_plac
     assert not late and all(len(j.tokens) == j.limit for j in (a, b, c))
 
 
+def test_pk8_a_recurrent_placeholder_stays_parked_and_is_cleared_when_its_id_is_taken(monkeypatch):
+    from ironmule import ggml_engine
+    from ironmule.ggml_engine import Job
+
+    def serve(park):
+        monkeypatch.setattr(ggml_engine, "PARK", park)
+        engine, fed, removed = _streams_engine()
+        engine.recurrent = True
+        a, b, c = Job([1, 2], 8), Job([3, 4], 2), Job([5, 6], 8)
+        late = [Job([7, 8, 9, 10, 11], 3)]
+
+        def admit(room):  # b's id parks a placeholder for a few steps, then a new request takes it
+            return [late.pop()] if late and len(a.tokens) >= 5 and room else []
+
+        engine.run([a, b, c], admit=admit)  # the stub refuses any row that does not continue its stream
+        fills = [call[1][1] for call in fed if [s for _, _, s in call] == [0, 1, 2] and call[1][0] == 1]
+        return [j.tokens for j in (a, b, c)], fills, removed, engine
+
+    tokens_off, fills_off, _, _ = serve(False)
+    tokens_on, fills_on, removed, engine = serve(True)
+    assert tokens_on == tokens_off  # placeholders change no answer
+    assert all(pos == 0 for pos in fills_off)  # without PK8 every placeholder starts its stream again
+    assert len(fills_on) >= 2 and fills_on == list(range(fills_on[0], fills_on[0] + len(fills_on)))  # it continues
+    assert (1, -1, -1) in removed and not engine._parked  # cleared for the request that took id 1
+
+
+def test_pk8_parked_streams_are_cleared_when_the_run_ends(monkeypatch):
+    from ironmule import ggml_engine
+    from ironmule.ggml_engine import Job
+
+    monkeypatch.setattr(ggml_engine, "PARK", True)
+    engine, fed, removed = _streams_engine()
+    engine.recurrent = True
+    a, b, c = Job([1, 2], 6), Job([3, 4], 2), Job([5, 6], 6)
+    engine.run([a, b, c])
+    assert [call for call in fed if [s for _, _, s in call] == [0, 1, 2] and call[1][0] == 1]
+    assert not engine._parked and engine.L.llama_memory_seq_pos_max(None, 1) == -1  # nothing outlives the run
+
+
 def test_kg3_a_new_request_takes_the_lowest_free_stream():
     engine, _, _ = _stub_engine()
     engine.settings = {"kv_unified": False}
