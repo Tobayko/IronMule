@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f8"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -155,6 +155,12 @@ PATCH_SETS = {
     # Q4F6 (2026-12-07): no madvise prefetch of embedding rows for calls of more than 4,096 rows (LLAMA_PREFETCH_MAX_ROWS);
     # Qwen4-35B-A3B's PLE rows cost 12.9 ms of host time before a 6,576-token prompt pass (docs/LAB.md, Q4 session 8)
     "q4f6": ([("src/llama-impl.cpp", "llama-impl.cpp.diff")], []),
+    # Q4F8 (2026-12-07, opt-in GGML_CUDA_HC_POST_NORM=1): qwen4exp's hc_combine (DSV4_HC_POST with its sigmoid gate) and
+    # the next hyper-connection mix's RMS norm times its weight as one kernel, with the unfused kernels' arithmetic; the
+    # 80 RMS norms of a 6,576-token prompt pass read about 215 MB each that hc_post had just written (docs/LAB.md, Q4
+    # session 8: rms_norm_f32 37.8 ms of the 380 ms pass)
+    "q4f8": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("dsv4-hc.cu", "dsv4-hc.cuh", "fusion.cu")]
+             + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f5 and q4f4
 }
 
 
