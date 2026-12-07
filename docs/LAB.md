@@ -5757,3 +5757,65 @@ What follows: the +10 % is not reached on this host at any width. At 8 requests 
 milliseconds. The candidates are the host gap (1.4 ms), the 163 small BF16 hyper-connection matmuls and the MoE
 kernels. At 32 requests both the prompt pass (MMQ plus the bandwidth-bound norm and hyper-connection passes) and the
 decode MMQ with its stream-k fixup must shrink.
+
+### 2026-12-07 — Q4 session 8 on an RTX PRO 6000: the prompt call's host time, Q4F5/Q4F6/GA1; same-host HTTP 1.05 / 0.88 / 0.69x vLLM
+
+RunPod secure (US-KS-2), RTX PRO 6000 Blackwell Server Edition at 600 W (logged before every arm), driver 595.112.07.
+Pod 13:35-14:15 UTC, about 1.8 USD. Scripts `lab/q4/s8.sh` and `s8b.sh` to `s8d.sh` on the same pod. Results are in
+`lab/q4/results/rtx6000_s8/`.
+
+**Where the prompt call's host time goes** (diagnostic timers `lab/q4/q4p1_decode_prof.diff`, engine at 8 and 32 requests):
+
+- llama.cpp splits a packed prompt call of mixed lengths into two passes. Hybrid memory needs an equal split, so 32
+  requests (16 short, 16 long prompts) run as 32 × 33 and then 16 × 411 rows; 8 requests run as 264 and 1,644 rows.
+- Before each pass the GPU idles while the host:
+  - builds the graph: 7-13 ms a pass;
+  - sets the inputs: 9 ms for 8 requests, 18 ms for 32. Most of that is the PLE n-gram input, 12.9 ms for 6,576
+    tokens, spent in one `madvise(MADV_WILLNEED)` per merged row range of the PLE table.
+- nsys at 32 requests: two passes of 78 ms and 380 ms of kernels. The 380 ms pass keeps the GPU busy throughout;
+  before it the GPU waits about 30 ms.
+
+**Changes:**
+
+- **Q4F6:** no row prefetch for calls of more than 4,096 rows. Input setup fell from 8.3 to 0.5 ms (8 requests) and
+  from 18.3 to 1.4 ms (32). Exact, since prefetch only touches pages.
+- **Q4F5:** `hc_pre` / `hc_post` with four columns a thread. test-backend-ops 20/20 and 22/22 OK, engine digests
+  identical. `hc_post` went from 26.6 to 24.3 ms a 6,576-token pass; `hc_pre` was unchanged. Both move about 560 MB a
+  call (four f32 streams of 2,048 per token), so they already run at about 1.6-1.85 TB/s. Only fewer bytes would help.
+- **Engine with both** (2 repeats): 8 requests 557-565 tok/s (as before); 32 requests 961-963 → 966-971 tok/s, prompt
+  call 0.49-0.51 → 0.48 s.
+- **GA1** (`IRONMULE_GGML_GATHER_ADAPT=3`):
+  - The server's traced bursts reached the engine with gaps of at most 3.4 ms between arrivals. The gather window
+    then still waited its 25 ms of quiet, about 25 of the 190 ms to the first token at 8 clients.
+  - With the window ending after 3 × the burst's widest gap (at least 6 ms), the first token at 8 clients came at
+    168-173 ms instead of 188-190.
+
+**Tried and dropped:**
+
+- **MTP with one draft from 4 requests on** (GS2 "1:3,4:1"), now with Q4F4. Still slower than plain decoding:
+  - 8 requests: 525-539 against 557-564 tok/s. The step count fell from 31 to 21-22 (acceptance 80 %), but the draft
+    calls cost 2.7 ms a step and the MTP catch-up of the prompt about 30 ms.
+  - 32 requests: 885-913 against 960.
+- **Q4F7** (tiling instead of stream-k for MoE products): identical tokens, +1 % at 32 requests, within noise. The
+  259 stream-k fixups of a 32-request step (2.1 ms of 16.1 ms) belong to the dense products. Their tiles would cover
+  about 64 of the 188 SMs, which is why llama.cpp uses stream-k there.
+
+**HTTP on the same host**, 3 repeats, medians (ranges):
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 159.0 (145.2-173.2) | 576.5 (522.0-614.4) | 1,234.1 (1,179.5-1,293.4) |
+| IronMule, Q4F5+Q4F6, GS2 1:3,2:0, GA1 | 166.7 (166.2-170.3) | 510.2 (506.3-518.3) | 850.8 (759.5-851.3) |
+| IronMule / vLLM | 1.05x | 0.88x | 0.69x |
+
+- The same server without GA1 (traced, s8b, 2 repeats): 162.7-165.1 / 485.1-488.3 / 766.9-849.6.
+- Facts 18/18 on both.
+- The FP8 download for vLLM overlapped s8c's engine arms, not the HTTP runs.
+
+What follows: the +10 % is still not reached at any width. At 8 and 32 clients the gap is the prompt pass:
+
+- the second ubatch of the equal split;
+- the host time before each pass;
+- about 245 ms of bandwidth-bound f32 hyper-connection, norm and MoE helper kernels per 6,576 tokens.
+
+Decode per token is close to vLLM's at both widths.

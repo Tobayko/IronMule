@@ -1,0 +1,36 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 97251 MiB):
+  Device 0: NVIDIA RTX PRO 6000 Blackwell Server Edition, compute capability 12.0, VMM: yes, VRAM: 97251 MiB
+Testing 2 devices
+
+Backend 1/2: CUDA0
+  Device description: NVIDIA RTX PRO 6000 Blackwell Server Edition
+  Device memory: 97251 MB (96693 MB free)
+
+  DSV4_HC_POST(n_embd=1,n_tokens=1,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=31,n_tokens=17,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=128,n_tokens=257,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=4096,n_tokens=21,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=31,n_tokens=17,identity=1,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=4096,n_tokens=21,identity=1,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=31,n_tokens=17,identity=1,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=2560,n_tokens=21,identity=1,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=31,n_tokens=17,identity=0,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=4096,n_tokens=1,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=2560,n_tokens=1,identity=1,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=2048,n_tokens=1000,identity=1,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=2048,n_tokens=8,identity=1,gated=1): [1;32mOK[0m
+  DSV4_HC_POST(n_embd=2048,n_tokens=33,identity=0,gated=0): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=96,n_tokens=1,gated_pre=1,identity_post=1): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=96,n_tokens=1,gated_pre=0,identity_post=0): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=96,n_tokens=64,gated_pre=1,identity_post=1): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=96,n_tokens=64,gated_pre=0,identity_post=0): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=256,n_tokens=1,gated_pre=1,identity_post=1): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=256,n_tokens=1,gated_pre=0,identity_post=0): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=256,n_tokens=64,gated_pre=1,identity_post=1): [1;32mOK[0m
+  DSV4_HC_POST(wtype=q4_0,n_embd=256,n_tokens=64,gated_pre=0,identity_post=0): [1;32mOK[0m
+  22/22 tests passed
+  Backend CUDA0: [1;32mOK[0m
+Backend 2/2: CPU
+  Skipping
+2/2 backends passed
+[1;32mOK[0m
