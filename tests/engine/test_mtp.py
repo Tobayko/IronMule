@@ -332,3 +332,37 @@ def test_pad5_guesses_behind_the_drafts_move_the_kept_row_but_not_the_acceptance
     assert mtp.stop.drafted == 1 and mtp.stop.accepted == 1  # the guesses are not the drafts' acceptance
     assert mtp.last[0] == 5 and L.removed[-1] == (0, 6) and mtp.kept[0][0] == 150.0  # the row of position 5
     assert mtp.draft({0: ([10, 11, 12, 50, 51, 50, 77], 2)}, running=1) == {0: [78, 79]}
+
+
+def test_mf1_the_catch_up_goes_with_the_next_draft_call_and_its_first_draft_row_stays(monkeypatch):
+    monkeypatch.setattr(MtpDrafter, "MERGE", True)
+    L = FakeDev()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
+    assert mtp.merge
+    target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, True)])  # a prompt of three tokens
+    assert L.calls == [] and mtp.last[0] == 2 and mtp.kept[0][0] == 112.0  # deferred, the kept row already read
+
+    drafts = mtp.draft({0: ([10, 11, 12, 50], 7)}, running=1)
+    assert drafts == {0: [51, 52]}
+    first = L.calls[0]  # the prompt's catch-up and the first draft row in one call
+    assert [(e["token"], e["pos"], e["state"], e["out"]) for e in first] == [
+        (10, 0, 0.0, False), (11, 1, 110.0, False), (12, 2, 111.0, False), (50, 3, 112.0, True)]
+    assert len(L.calls) == 2  # then the second draft alone
+    assert L.removed[-1] == (0, 4) and mtp.last[0] == 3  # position 3 had the target's inputs: it stays
+
+    # the verify call: 50 (already in the MTP cache), 51, 52; 51 accepted, 52 rejected
+    target_call(L, mtp, [(50, 3, 0, True), (51, 4, 0, True), (52, 5, 0, True)])
+    assert len(L.calls) == 2  # deferred again
+    mtp.settle(0, used=2, accepted=1)
+    assert mtp.last[0] == 4 and mtp.kept[0][0] == 151.0 and mtp.limit == {0: 4}
+    nxt = mtp.draft({0: ([10, 11, 12, 50, 51, 77], 1)}, running=1)  # 77: the target's token after 51
+    assert nxt == {0: [78]}
+    call = L.calls[2]  # 50 skipped (already there), 51 with the row of 50, the rejected 52 left out, then the draft
+    assert [(e["token"], e["pos"], e["state"], e["out"]) for e in call] == [(51, 4, 150.0, False), (77, 5, 151.0, True)]
+    assert len(L.calls) == 3 and mtp.last[0] == 5 and mtp.extra == {0: 5}
+
+    # a step without drafts: the engine flushes the deferred catch-up before its next target call
+    target_call(L, mtp, [(77, 5, 0, True), (78, 6, 0, True)])
+    mtp.settle(0, used=1, accepted=1)
+    mtp.flush()
+    assert [(e["token"], e["pos"], e["state"]) for e in L.calls[-1]] == [(78, 6, 177.0)] and mtp.defer is None

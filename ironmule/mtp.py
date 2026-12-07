@@ -137,6 +137,14 @@ class DraftChoice:
 
 
 class MtpDrafter:
+    # MF1 (2026-12-07, opt-in IRONMULE_GGML_MTP_MERGE=1, device rows only): the catch-up of a target call waits for the
+    # next draft call and goes with it. Its first draft row (the sampled token at the next position, paired with the
+    # target's row of the last accepted token) is the row the next catch-up would add, so it stays in the MTP cache and
+    # the next catch-up starts one position later; the catch-up adds only the accepted rows (`settle` sets the limit).
+    # A step at 1 request ran the verify call, the catch-up call and 3 draft calls of about 1 ms each (docs/LAB.md, Q4
+    # session 4); this saves one of them, and the separate catch-up call after a prompt.
+    MERGE = os.environ.get("IRONMULE_GGML_MTP_MERGE") == "1"
+
     def __init__(self, engine: Any, gguf: str, k: int = 3, max_running: int | None = None):
         import numpy as np
 
@@ -214,6 +222,10 @@ class MtpDrafter:
         self.stop = _Counts()
         self.choice = DraftChoice()
         self._step: tuple[bool, float] | None = None  # this step's side and its draft seconds, for end_step
+        self.merge = self.MERGE and self.dev  # MF1
+        self.defer: tuple[list[tuple[int, int, int, bool]], dict[int, list[int]], set[int]] | None = None
+        self.limit: dict[int, int] = {}  # MF1: sequence -> the last position its deferred catch-up adds (settle)
+        self.extra: dict[int, int] = {}  # MF1: sequence -> the position of the draft row it kept in the MTP cache
         self._pos = (ctypes.c_int32 * 1)()
 
     # -- one MTP call ------------------------------------------------------------------------------------------------
@@ -228,16 +240,39 @@ class MtpDrafter:
         L.llama_batch_ext_set_embd_state(self.batch, idx, L.llama_embd(state, 1, self.n_embd))
         return idx
 
-    def _add_row(self, token: int, pos: int, seq: int, row: int) -> None:
+    def _add_row(self, token: int, pos: int, seq: int, row: int, out: bool = False) -> int:
         L = self.L
         idx = L.llama_batch_ext_add_token(self.batch, seq, token)
         if idx < 0:
             raise RuntimeError(f"the MTP batch refused a token ({idx})")
         self._pos[0] = pos
         L.llama_batch_ext_set_pos(self.batch, idx, self._pos)
-        L.llama_batch_ext_set_output_logits(self.batch, idx, False)
+        L.llama_batch_ext_set_output_logits(self.batch, idx, out)
         if not L.llama_batch_ext_set_embd_state_row(self.batch, idx, row):
             raise RuntimeError("the MTP batch refused a device state row")
+        return idx
+
+    def _catchup_rows(self) -> int:
+        """MF1: the deferred catch-up's rows into the (cleared) batch, up to each sequence's limit; how many."""
+        rows, spans, skip = self.defer
+        self.defer = None
+        added = 0
+        for i, (token, pos, seq, _) in enumerate(rows):
+            span = spans.get(seq)
+            if span is None or (seq in skip and i == span[0]) or pos > self.limit.get(seq, rows[span[1]][1]):
+                continue
+            self._add_row(token, pos, seq, self.n_batch + seq if i == span[0] else i - 1)
+            added += 1
+        self.limit.clear()
+        return added
+
+    def flush(self) -> None:
+        """MF1: a deferred catch-up that no draft call took goes on its own, before the target's rows change."""
+        if self.defer is None:
+            return
+        self.L.llama_batch_ext_clear(self.batch)
+        if self._catchup_rows():
+            self._process()
 
     def _process(self) -> None:
         self.stop.calls += 1
@@ -281,12 +316,21 @@ class MtpDrafter:
             else:  # llama.cpp's driver needs a sequence's tokens consecutive in a call; the engine builds them so
                 raise RuntimeError("a target call held a sequence's tokens apart; MTP cannot pair them")
         L.llama_batch_ext_clear(self.batch)
+        skip: set[int] = set()
         for seq, (beg, _) in spans.items():
-            if rows[beg][1] != self.last[seq] + 1:  # a gap: a new or reused sequence starts from an empty kept row
+            if self.merge and self.extra.pop(seq, None) == rows[beg][1] == self.last[seq]:
+                skip.add(seq)  # MF1: the draft call already added this position with the same inputs
+            elif rows[beg][1] != self.last[seq] + 1:  # a gap: a new or reused sequence starts from an empty kept row
                 self.kept[seq] = 0.0
                 if self.last[seq] >= 0:
                     L.llama_memory_seq_rm(self.memory, seq, -1, -1)
-        if self.dev:
+        if self.merge:  # MF1: the rows wait for the next draft call (or `flush`); the kept rows go up now
+            self.flush()
+            for seq, (beg, _) in spans.items():
+                if seq not in skip:
+                    L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
+            self.defer, self.limit = (list(rows), dict(spans), skip), {}
+        elif self.dev:
             for seq, (beg, _) in spans.items():
                 L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
             for i, (token, pos, seq, _) in enumerate(rows):
@@ -295,7 +339,8 @@ class MtpDrafter:
             for i, (token, pos, seq, _) in enumerate(rows):
                 state = self.kept[seq] if i == spans[seq][0] else h[i - 1]
                 self._add(token, pos, seq, False, self._ptr(state))
-        self._process()
+        if not self.merge:
+            self._process()
         for seq, (beg, end) in spans.items():
             # host: the call's rows; device: where they are, and in which call (see settle)
             self.rows[seq] = (beg, end - beg + 1, self.calls) if self.dev else h[beg:end + 1].copy()
@@ -318,16 +363,29 @@ class MtpDrafter:
         started = time.perf_counter()
         going: dict[int, tuple[int, int]] = {}  # sequence -> (position of its next draft row, drafts wanted)
         L.llama_batch_ext_clear(self.batch)
+        catchup = self._catchup_rows() if self.defer is not None else 0  # MF1: the deferred catch-up goes along
+        merged: set[int] = set()
         index: dict[int, int] = {}
         for seq, (context, room) in wants.items():
             pos0 = len(context) - 1  # the last sampled token: the target's next row
             if room < 1 or self.last[seq] != pos0 - 1:  # the MTP cache is not at this request's text
                 continue
-            index[seq] = self._add(context[-1], pos0, seq, True, self._ptr(self.kept[seq]))
+            rows = self.rows.get(seq)
+            if self.merge and rows is not None and rows[2] == self.calls and 0 <= pos0 - 1 - self.first[seq] < rows[1]:
+                # MF1: the target's own row of the last accepted token, where the last call left it on the device
+                index[seq] = self._add_row(context[-1], pos0, seq, rows[0] + pos0 - 1 - self.first[seq], out=True)
+                merged.add(seq)
+            elif self.merge:  # MF1: no device row of this call: the kept row through the sequence's slot
+                L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
+                index[seq] = self._add_row(context[-1], pos0, seq, self.n_batch + seq, out=True)
+            else:
+                index[seq] = self._add(context[-1], pos0, seq, True, self._ptr(self.kept[seq]))
             going[seq] = (pos0, min(room, k))
             self.pending[seq] = pos0
         out: dict[int, list[int]] = {seq: [] for seq in going}
         states: list[Any] = []
+        if catchup and not index:
+            self._process()
         while index:
             self._process()
             nxt: dict[int, int] = {}
@@ -347,7 +405,11 @@ class MtpDrafter:
                 nxt[seq] = self._add(token, pos0 + len(out[seq]), seq, True, self._ptr(row))
             index = nxt
         for seq, (pos0, _) in going.items():  # the target's next call brings these positions with its own rows
-            L.llama_memory_seq_rm(self.memory, seq, pos0, -1)
+            if seq in merged:  # MF1: but the first had the target's inputs already: it stays
+                L.llama_memory_seq_rm(self.memory, seq, pos0 + 1, -1)
+                self.last[seq], self.extra[seq] = pos0, pos0
+            else:
+                L.llama_memory_seq_rm(self.memory, seq, pos0, -1)
         seconds = time.perf_counter() - started
         self.stop.seconds += seconds
         self.stop.steps += 1
@@ -375,7 +437,10 @@ class MtpDrafter:
             self.L.llama_get_embeddings_nextn_rows(self.e.ctx, beg + min(step, n - 1), 1, self._ptr(self.kept[seq]))
         else:
             self.kept[seq] = rows[min(step, len(rows) - 1)]
-        if self.last[seq] > keep:
+        if self.defer is not None and seq in self.defer[1]:  # MF1: not added yet; the catch-up stops at keep
+            self.limit[seq] = keep
+            self.last[seq] = min(self.last[seq], keep)
+        elif self.last[seq] > keep:
             self.L.llama_memory_seq_rm(self.memory, seq, keep + 1, -1)
             self.last[seq] = keep
 
@@ -385,6 +450,9 @@ class MtpDrafter:
         self.lost.discard(seq)  # the slot's next request starts with MTP again
 
     def _drop(self, seq: int) -> None:
+        if self.defer is not None:  # MF1: its deferred rows go too
+            self.defer[1].pop(seq, None)
+        self.extra.pop(seq, None)
         if 0 <= seq < self.n_seq:
             self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
             self.kept[seq] = 0.0
@@ -393,6 +461,8 @@ class MtpDrafter:
             self.pending.pop(seq, None)
 
     def clear(self) -> None:
+        self.defer = None
+        self.extra.clear()
         self.L.llama_memory_clear(self.memory, True)
         self.kept[:] = 0.0
         self.last = [-1] * self.n_seq

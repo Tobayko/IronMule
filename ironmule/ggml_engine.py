@@ -1745,8 +1745,10 @@ class GgmlEngine:
             greedy[seq] = chain
 
     def _decode_once(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
-        out = self._decode_native(rows, evict=evict)
         mtp = getattr(self, "mtp", None)
+        if mtp is not None and getattr(mtp, "defer", None) is not None:
+            mtp.flush()  # MF1: a deferred catch-up reads the target's rows of the last call, before they change
+        out = self._decode_native(rows, evict=evict)
         if mtp is not None:  # Q4: the MTP layer's cache follows every target call (placeholder rows excepted)
             fill = getattr(self, "_fill_seqs", None)
             mtp.process([r for r in rows if r[2] not in fill] if fill else rows)
