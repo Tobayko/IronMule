@@ -230,6 +230,15 @@ def test_gs1_always_drafts_on_every_step_and_never_switches_a_band_off(monkeypat
     assert not choice.off(1) and not choice.off(8)
 
 
+def test_gs1_with_a_limit_drafts_on_every_step_up_to_it_and_is_off_above_from_the_start(monkeypatch):
+    monkeypatch.setattr(DraftChoice, "ALWAYS", True)
+    monkeypatch.setattr(DraftChoice, "ALWAYS_UPTO", 2)
+    choice = DraftChoice()
+    assert choice.draft(1) and choice.draft(2)
+    assert choice.off(3) and choice.off(32) and not choice.draft(8)  # no drafts and no catch-up from 3 requests on
+    assert not choice.off(1) and not choice.off(2)
+
+
 def test_a_step_the_drafter_did_not_choose_is_not_counted():
     L = Fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)

@@ -60,12 +60,16 @@ class DraftChoice:
     # call whose row count changes from the last one rebuilds llama.cpp's graph and runs without its CUDA graph (one
     # step of single launches, one of capture); alternating 1-row plain and 4-row verify steps never replay one.
     ALWAYS = os.environ.get("IRONMULE_GGML_MTP_ALWAYS") == "1"
+    # with IRONMULE_GGML_MTP_ALWAYS_UPTO=n, the bands above n are off from the start: no drafts and no catch-up there
+    # (RTX PRO 6000, s4d: drafts on every step gained at 1 request and lost at 8)
+    ALWAYS_UPTO = int(os.environ.get("IRONMULE_GGML_MTP_ALWAYS_UPTO") or 0)
 
     def __init__(self) -> None:
         self.cost: dict[tuple[int, bool], float] = {}
         self.count: dict[tuple[int, bool], int] = {}
         self.steps: dict[int, int] = {}
-        self.off_bands: set[int] = set()
+        self.off_bands: set[int] = ({b for b in self.BANDS if b > self.ALWAYS_UPTO}
+                                    if self.ALWAYS and self.ALWAYS_UPTO > 0 else set())
 
     def off(self, running: int) -> bool:
         return self.band(running) in self.off_bands
@@ -74,11 +78,11 @@ class DraftChoice:
         return next((b for b in self.BANDS if running <= b), self.BANDS[-1])
 
     def draft(self, running: int) -> bool:
-        if self.ALWAYS:
-            return True
         band = self.band(running)
         if band in self.off_bands:
             return False
+        if self.ALWAYS:
+            return True
         self.steps[band] = n = self.steps.get(band, 0) + 1
         for side in (True, False):  # drafts first: their acceptance is the unknown
             if self.count.get((band, side), 0) < self.MIN_STEPS:

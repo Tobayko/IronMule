@@ -73,9 +73,11 @@ VERSION = "0.3.16"
 # Q4U1 (2026-12-07): three upstream pull requests that were open at 0c602eb, for qwen4exp on CUDA: #33868 (the GDN conv
 # state and prologue chains fused, up to 32 tokens), #33873 (the QSA lightning indexer bypassed while every k-pool fits
 # in top_k, where the selection is the whole causal prefix) and #33819 (a TOP_K fast path). Q4F1 (2026-12-07, IronMule):
-# qwen4exp's hyper-connection mix in two kernels for up to 64 tokens (ggml-cuda/hc-mix.cu; GGML_CUDA_HC_MIX=0 off).
+# qwen4exp's hyper-connection mix in two kernels for up to 64 tokens (ggml-cuda/hc-mix.cu; GGML_CUDA_HC_MIX=1 on).
+# Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
+# its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -138,6 +140,9 @@ PATCH_SETS = {
     # Q4F2 (2026-12-07): #33868's fused conv state also for prompts (up to 8,192 tokens a sequence, in chunks of 64)
     "q4f2": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("fusion.cu", "ssm-conv.cu", "ssm-conv.cuh")]
              + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f1
+    # Q4F3 (2026-12-07): kpool_pad 512; RTX PRO 6000, 32 requests: 20.4-21.1 ms a decode step against 21.2-21.6,
+    # same tokens (docs/LAB.md, Q4 session 4)
+    "q4f3": ([("src/llama-memory-hybrid-idx.cpp", "llama-memory-hybrid-idx.cpp.diff")], []),  # after q4u1
 }
 
 
