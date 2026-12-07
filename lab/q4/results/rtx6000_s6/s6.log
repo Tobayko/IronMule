@@ -1,0 +1,75 @@
+== 11:59:18 IronMule 810d19ac lab/q4/s6.sh: the server against the engine at 1 client (GS2), with py-spy
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 40
+22.29 23.00 22.15 112/10171 1224
+== 11:59:18 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+==> /work/s6/dl_gguf.log <==
+rc=0
+
+==> /work/s6/dl_fp8.log <==
+rc=0
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  7 12:05 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 12:05:08 E: engine at 1 request, the benchmark's sequences and context against the server's
+power 450.00 W 
+ks1_32 0 1 143.86 ttft 46.9 step_ms 11.1 rows 3.8 prefill_s 0.384 445ea3425cca5b00
+ks1_32 1 1 142.91 ttft 52.8 step_ms 11.54 rows 3.9 prefill_s 0.416 b4963e9b7960a155
+ks1_32 2 1 149.12 ttft 43.3 step_ms 9.79 rows 3.8 prefill_s 0.337 53544d31a9e321b2
+ks1_32 drafts {'drafted': 861, 'accepted': 441, 'acceptance': 0.5122, 'draft_ms_per_step': 2.641, 'skipped_calls': 0}
+ks1_64 0 1 149.51 ttft 44.7 step_ms 10.5 rows 3.8 prefill_s 0.372 445ea3425cca5b00
+ks1_64 1 1 163.15 ttft 44.3 step_ms 10.1 rows 3.9 prefill_s 0.346 b4963e9b7960a155
+ks1_64 2 1 145.63 ttft 43.1 step_ms 9.99 rows 3.8 prefill_s 0.339 53544d31a9e321b2
+ks1_64 drafts {'drafted': 861, 'accepted': 441, 'acceptance': 0.5122, 'draft_ms_per_step': 2.724, 'skipped_calls': 0}
+plain_64 0 1 131.98 ttft 43.4 step_ms 6.28 rows 1.0 prefill_s 0.34 cf59b66894d98438
+plain_64 1 1 136.54 ttft 43.4 step_ms 6.07 rows 1.0 prefill_s 0.341 52d41375ae917a1f
+plain_64 2 1 141.72 ttft 40.2 step_ms 5.92 rows 1.0 prefill_s 0.316 fb104aa399c834c9
+== 12:07:33 I: IronMule over HTTP at 1 client, with a py-spy profile of the worker
+== 12:14:10 IronMule ironmule_ks1 up after 397 s: PK1_SPEC=1 IRONMULE_GGML_MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_MTP_KS=1:3,2:0
+power 450.00 W 
+ironmule_ks1 1.685
+ironmule_ks1 (0, 1, 146.42, 56.4, [68.1, 73.1], [147.3, 166.0])
+ironmule_ks1 (0, 8, 424.87, 240.6, [222.7, 227.8], [348.0, 354.2])
+ironmule_ks1 (0, 32, 634.86, 681.3, [655.9, 693.7], [784.4, 814.2])
+ironmule_ks1 (1, 1, 148.32, 68.0, [67.3, 68.4], [142.7, 165.5])
+ironmule_ks1 (1, 8, 440.69, 221.5, [210.4, 219.5], [340.7, 344.0])
+ironmule_ks1 (1, 32, 645.43, 691.3, [663.9, 709.2], [668.4, 848.5])
+ironmule_ks1 (2, 1, 150.28, 67.1, [67.7, 70.0], [145.2, 169.0])
+ironmule_ks1 (2, 8, 433.67, 241.7, [222.0, 229.9], [329.9, 330.8])
+ironmule_ks1 (2, 32, 669.95, 645.3, [587.9, 615.3], [801.1, 1167.2])
+"quality": "18/18"
+Caused by:
+    Permission denied (os error 13)
+== 12:21:08 IronMule ironmule_ks1_dh2 up after 357 s: PK1_SPEC=1 IRONMULE_GGML_MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_MTP_KS=1:3,2:0 IRONMULE_GGML_DH2=1
+power 450.00 W 
+ironmule_ks1_dh2 1.581
+ironmule_ks1_dh2 (0, 1, 139.04, 58.5, [71.2, 97.2], [154.8, 175.7])
+ironmule_ks1_dh2 (0, 8, 387.42, 245.8, [231.3, 236.1], [383.6, 419.0])
+ironmule_ks1_dh2 (0, 32, 633.99, 694.8, [660.3, 705.6], [673.3, 882.5])
+ironmule_ks1_dh2 (1, 1, 138.35, 66.8, [69.5, 71.2], [161.5, 174.3])
+ironmule_ks1_dh2 (1, 8, 389.37, 241.2, [224.3, 238.9], [314.9, 408.8])
+ironmule_ks1_dh2 (1, 32, 628.62, 689.1, [658.5, 696.2], [677.9, 861.1])
+ironmule_ks1_dh2 (2, 1, 137.6, 67.8, [71.3, 77.1], [155.0, 187.1])
+ironmule_ks1_dh2 (2, 8, 329.7, 238.9, [210.4, 215.9], [415.5, 544.7])
+ironmule_ks1_dh2 (2, 32, 672.31, 643.0, [586.4, 637.3], [673.9, 1274.6])
+"quality": "18/18"
+Caused by:
+    Permission denied (os error 13)
+== 12:22:10 V: vLLM with MTP on this host
+rc=0
+== 12:25:56 vLLM up
+power 450.00 W 
+vllm_mtp 0.125
+vllm_mtp (0, 1, 119.09, 78.5, None, None)
+vllm_mtp (0, 8, 496.0, 176.2, None, None)
+vllm_mtp (0, 32, 1155.89, 286.8, None, None)
+vllm_mtp (1, 1, 139.9, 72.0, None, None)
+vllm_mtp (1, 8, 422.89, 213.3, None, None)
+vllm_mtp (1, 32, 1007.37, 364.0, None, None)
+vllm_mtp (2, 1, 103.87, 148.9, None, None)
+vllm_mtp (2, 8, 327.05, 345.2, None, None)
+vllm_mtp (2, 32, 917.21, 426.3, None, None)
+"quality": "18/18"
+== 12:26:17 S6-DONE

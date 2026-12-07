@@ -5672,3 +5672,30 @@ HTTP at 450 W, medians of 3 (all repeats in the files):
 What follows: on this host IronMule is behind at every width. The engine alone is ahead of vLLM's HTTP rate only at
 1 request with GS2 (169-178 against 145.7) and close at 8 (506 against 515). The HTTP path still costs 15-20 %, and
 32 clients need faster prompt passes and decode steps.
+
+### 2026-12-07 — Q4 session 6 on an RTX PRO 6000: GS2 at 1 client over HTTP 1.25x vLLM on this host; 8 clients 1.03x, 32 clients 0.64x
+
+RunPod secure (US-MO-2), RTX PRO 6000 Blackwell Server Edition at 450 W (enforced, logged before every arm), load
+average about 22. Same build as session 5. Pod 11:59-12:31 UTC, about 1.5 USD. Script `lab/q4/s6.sh`; results
+`lab/q4/results/rtx6000_s6/`. py-spy could not attach (no ptrace in the container).
+
+Engine at 1 request, 3 repeats: GS2 1:3,2:0 with 32 sequences of 1,024 tokens 143.9 / 142.9 / 149.1, with the
+server's 64 of 4,096 149.5 / 163.2 / 145.6; plain with 64 of 4,096 132.0 / 136.5 / 141.7. The server's sequence
+count and context do not slow it. The engine itself runs slower on this host than in session 5 (169-178).
+
+HTTP, 3 repeats, medians:
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 119.1 (103.9-139.9) | 422.9 (327.1-496.0) | 1,007.4 (917.2-1,155.9) |
+| IronMule, GS2 1:3,2:0 | 148.3 (146.4-150.3) | 433.7 (424.9-440.7) | 645.4 (634.9-670.0) |
+| IronMule, GS2 1:3,2:0 + DH2 | 138.4 | 387.4 | 634.0 |
+| GS2 / vLLM | 1.25x | 1.03x | 0.64x |
+
+- Facts 18/18 on all three arms.
+- DH2 (delivery on an emitter thread) was slower at every width again; it stays off.
+- At 1 client the server ran as fast as the engine on this host (148 against 143-163), so session 5's gap there was
+  mostly the host's spread. vLLM's own spread was the largest seen (its 1-client repeats 104-140).
+
+What follows: 1 client passes the +10 % on this host, 8 clients do not (1.03x), 32 clients are at 0.64x. 8 and 32
+clients need faster decode steps and prompt passes on the engine, not the HTTP path.
