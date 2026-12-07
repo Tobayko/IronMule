@@ -26,9 +26,13 @@ JOBS=$(awk '$1 != "max" {print int($1 / $2)}' /sys/fs/cgroup/cpu.max 2>/dev/null
 echo "jobs $JOBS"; cat /proc/loadavg
 G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
 MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf
-dl() {
+dl() {  # retried: a data center's shared IP can hit Hugging Face's rate limit (429), as EUR-IS-2 did
   local repo=$1 dir=$2; shift 2
-  python3 -c "import sys; from huggingface_hub import snapshot_download as s; print(s(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None, max_workers=16))" "$repo" "$dir" "$@"
+  for try in $(seq 1 20); do
+    python3 -c "import sys; from huggingface_hub import snapshot_download as s; print(s(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None, max_workers=8))" "$repo" "$dir" "$@" && return 0
+    echo "download try $try failed"; sleep 60
+  done
+  return 1
 }
 if [[ $PHASES == *B* ]]; then
   stamp "B: downloads, build"
@@ -145,6 +149,8 @@ pack
 stamp "S10-DONE"
 # a pod left running costs while nobody fetches it (session 9: two idle hours): 40 minutes to fetch the results, then
 # the pod removes itself where RunPod's pod-scoped runpodctl is there
+# (touch /work/keep to keep it; killing the wait instead removes the pod at once)
 if command -v runpodctl > /dev/null && [ -n "${RUNPOD_POD_ID:-}" ]; then
-  sleep 2400; runpodctl remove pod "$RUNPOD_POD_ID"
+  for i in $(seq 1 240); do [ -f /work/keep ] && exit 0; sleep 10; done
+  runpodctl remove pod "$RUNPOD_POD_ID"
 fi
