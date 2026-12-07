@@ -1,0 +1,192 @@
+== 12:35:40 IronMule 45923a46 lab/q4/s7.sh: decode-step and prompt-pass profiles at 8 and 32 requests; step_kernels.py takes multi-row steps and the longest pass
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 13
+9.24 7.03 5.80 19/7484 464
+== 12:35:40 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+==> /work/s7/dl_gguf.log <==
+rc=0
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  7 12:39 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 12:39:56 K: profiles
+power 600.00 W 
+longest pass: 54845 kernels, span ms 183.5, busy ms 175.6
+  9544     68.94 ms  mul_mat_vec_q
+  5598     30.28 ms  mul_mat_vec_f
+  9624     15.12 ms  quantize_q8_1
+  3540      8.14 ms  rms_norm_f32
+  2871      7.00 ms  k_get_rows_float
+   870      4.44 ms  ssm_conv_state_f32
+  3370      4.18 ms  k_bin_bcast
+   870      3.76 ms  gated_delta_net_cuda
+  1132      3.52 ms  topk_moe_cuda
+  2264      3.36 ms  dsv4_hc_post_f32
+  3490      3.05 ms  unary_op_kernel
+   290      2.95 ms  flash_attn_ext_f16
+  2292      2.68 ms  dsv4_hc_pre_f32
+  2614      2.58 ms  scale_f32
+   223      2.40 ms  mul_mat_q_few
+  1171      1.89 ms  unary_gated_op_kernel
+    80      1.71 ms  mul_mat_vec_q_moe
+  1160      1.68 ms  k_set_rows
+  1132      1.65 ms  moe_weighted_reduction_f32
+   580      1.39 ms  rms_norm_mul_rope_f32
+   290      0.78 ms  rope_multi
+   223      0.74 ms  quantize_mmq_few_q8_1
+    81      0.72 ms  mul_mat_f
+   290      0.44 ms  cpy_scalar
+   290      0.41 ms  flash_attn_stream_k_fixup_uniform
+kernel counts (count: steps): 2091: 27, 3070: 22, 1924: 11, 1926: 8, 2085: 6, 2086: 6
+steady step: 2091 kernels, 27 steps, span ms median 8.756 (min 8.302), busy ms median 11.028
+   218    2291.0 us  mul_mat_q_few
+    80    2166.4 us  mul_mat_vec_q_moe
+    82    1041.8 us  mul_mat_vec_f
+    81     712.2 us  mul_mat_f
+    30     551.8 us  gated_delta_net_cuda
+   218     543.8 us  quantize_mmq_few_q8_1
+    85     428.4 us  mul_mat_vec_q
+   165     416.7 us  quantize_q8_1
+     8     359.7 us  argmax_f32
+   124     339.3 us  rms_norm_f32
+   150     238.0 us  k_bin_bcast
+    30     214.4 us  ssm_conv_state_f32
+   110     190.2 us  unary_op_kernel_strided
+    60     189.2 us  k_get_rows_float_vec
+    44     168.8 us  k_get_rows_float
+    93     161.5 us  scale_f32
+    80     145.8 us  dsv4_hc_post_f32
+    10     135.0 us  flash_attn_ext_f16
+    40     131.0 us  topk_moe_cuda
+    80      92.8 us  dsv4_hc_pre_f32
+    40      92.2 us  kernel
+    40      68.5 us  k_set_rows
+    20      62.7 us  rms_norm_mul_rope_f32
+    40      61.5 us  moe_weighted_reduction_f32
+    51      58.7 us  unary_gated_op_kernel
+     1      37.2 us  im2col_kernel
+    46      36.8 us  unary_op_kernel
+    10      36.6 us  rope_multi
+    10      18.0 us  cpy_scalar
+    10      17.3 us  flash_attn_mask_to_KV_max
+{"width": 8, "requests": 8, "prompt_tokens": 1908, "tokens": 192, "wall_s": 0.3911, "tok_s": 490.98, "ttft_p50_ms": 150.1, "ttft_p95_ms": 150.1, "digest": "c2e8f4b85a3db202", "label": "k8", "repeat": 0, "decode_steps": 23, "decode_ms": 10.41, "decode_rows": 8.0, "prefill_calls": 1, "prefill_s": 0.15
+kernels gap_ms span_ms graph_launches kernel_launches sync_ms
+2526 69.694 12.273 75 5051 51.57
+2527 69.7 12.461 75 5053 52.804
+2528 70.858 12.718 75 5055 53.879
+2529 72.048 12.829 75 5057 55.068
+2530 72.826 13.059 75 5059 56.247
+2793 74.07 15.863 75 5323 57.984
+2794 86.779 15.657 75 5587 67.443
+2795 86.651 15.799 75 5589 69.125
+2796 87.946 15.942 75 5591 70.453
+2886 39.712 15.943 30 5682 23.912
+2887 41.97 16.214 30 5773 24.139
+2888 90.662 16.369 75 5775 73.205
+2889 91.857 16.571 75 5777 74.169
+2890 92.869 16.8 75 5779 75.529
+3070 103.897 31.809 75 5960 85.132
+1926 2.944 7.459 0 1926 0.429
+3162 33.847 41.818 45 5088 26.22
+1924 3.163 7.434 0 1924 0.442
+15281 23.423 170.034 360 30393 61.985
+3116 46.577 34.764 45 5209 28.437
+2905 24.827 98.776 0 2905 34.24
+2091 4.412 8.742 0 2091 1.236
+3118 32.015 31.9 30 5209 18.725
+2905 10.409 98.676 0 2905 34.132
+2091 4.219 8.75 0 2091 1.219
+2171 166.377 9.997 255 4262 146.684
+longest pass: 2974 kernels, span ms 390.4, busy ms 390.5
+   379    144.70 ms  mul_mat_q
+   184     36.84 ms  rms_norm_f32
+    80     27.84 ms  dsv4_hc_pre_f32
+    80     26.57 ms  dsv4_hc_post_f32
+    30     21.42 ms  gdn_single
+   379     20.30 ms  quantize_mmq_q8_1
+    40     13.74 ms  moe_weighted_reduction_f32
+   210     13.50 ms  k_bin_bcast
+   130     11.66 ms  convert_unary_cont_vec4
+    79     11.23 ms  mm_ids_helper
+    30      9.76 ms  ssm_conv_state_f32
+    40      6.08 ms  Kernel2
+    41      5.77 ms  cpy_scalar
+   141      5.36 ms  unary_op_kernel_strided
+    39      5.21 ms  nvjet_sm120_tss_mma_128x256x64_2_64x64x64_tmaAB_alignCD4_bz_TNNN
+    10      4.89 ms  lightning_indexer_kernel_tile
+    10      3.13 ms  flash_attn_ext_f16
+    51      2.79 ms  unary_gated_op_kernel
+   219      2.09 ms  mul_mat_q_stream_k_fixup
+    39      2.00 ms  nvjet_sm120_sss_tf32_mma_128x80x32_3_32x40x32_tmaAB_alignCD4_bz_TNNN
+    30      1.76 ms  rms_norm_mul_rope_f32
+    40      1.52 ms  mul_mat_vec_f
+     1      1.23 ms  im2col_kernel
+    30      1.16 ms  gated_delta_net_cuda
+     3      1.06 ms  kernel
+kernel counts (count: steps): 2890: 32, 3070: 22, 1924: 11, 1926: 8, 2085: 6, 2086: 6
+steady step: 2890 kernels, 32 steps, span ms median 17.083 (min 16.355), busy ms median 17.547
+   383    7282.0 us  mul_mat_q
+    30    1933.1 us  gated_delta_net_cuda
+    32    1449.6 us  argmax_f32
+   262    1428.3 us  mul_mat_q_stream_k_fixup
+   383     401.4 us  quantize_mmq_q8_1
+   124     372.4 us  rms_norm_f32
+    41     364.6 us  mul_mat_vec_f
+    30     358.2 us  ssm_conv_state_f32
+    62     347.3 us  k_get_rows_float_vec
+    52     275.6 us  k_get_rows_float
+    10     250.5 us  flash_attn_ext_f16
+    40     249.9 us  Kernel2
+   131     245.1 us  splitKreduce_kernel
+   150     236.8 us  k_bin_bcast
+    80     217.1 us  dsv4_hc_post_f32
+    41     215.8 us  nvjet_sm120_tss_mma_64x32x64_8_16x32x64_tmaAB_alignCD4_bz_TNNN
+   110     200.6 us  unary_op_kernel_strided
+    40     167.1 us  nvjet_sm120_sss_tf32_mma_32x32x64_6_16x16x64_tmaAB_alignCD4_splitK_TNNN
+    40     154.4 us  topk_moe_cuda
+    93     154.2 us  scale_f32
+    80     136.8 us  mm_ids_helper
+    40     136.2 us  top_k_radix_select
+    80     122.1 us  dsv4_hc_pre_f32
+   132      99.2 us  convert_unary_cont_vec4
+    30      88.6 us  rms_norm_mul_rope_f32
+    10      66.6 us  lightning_indexer_kernel_tile
+    40      64.8 us  moe_weighted_reduction_f32
+    40      62.4 us  k_set_rows
+    30      62.1 us  nvjet_sm120_tss_mma_32x16x128_8_16x8x128_tmaAB_alignCD4_splitK_TNNN
+     1      48.4 us  im2col_kernel
+{"width": 32, "requests": 32, "prompt_tokens": 7632, "tokens": 768, "wall_s": 0.9551, "tok_s": 804.12, "ttft_p50_ms": 506.2, "ttft_p95_ms": 506.2, "digest": "aed1d2098eb10192", "label": "k32", "repeat": 0, "decode_steps": 23, "decode_ms": 19.4, "decode_rows": 32.0, "prefill_calls": 1, "prefill_s": 0
+kernels gap_ms span_ms graph_launches kernel_launches sync_ms
+2526 72.916 12.431 75 5051 51.03
+2527 71.28 12.786 75 5053 52.348
+2528 72.429 12.9 75 5055 53.655
+2529 74.722 13.037 75 5057 54.611
+2530 74.754 13.209 75 5059 56.16
+2793 76.285 16.186 75 5323 57.589
+2794 88.887 15.687 75 5587 66.876
+2795 89.276 15.896 75 5589 68.418
+2796 91.044 16.27 75 5591 69.439
+2886 40.984 16.06 30 5682 23.779
+2887 40.977 16.437 30 5773 23.978
+2888 92.071 16.521 75 5775 72.762
+2889 98.751 16.788 75 5777 73.419
+2890 94.895 16.926 75 5779 74.373
+3070 105.689 31.974 75 5960 84.842
+1926 3.16 7.577 0 1926 0.412
+3162 36.784 41.896 45 5088 26.062
+1924 3.339 7.473 0 1924 0.433
+15281 23.402 172.798 360 30393 60.22
+3107 67.651 77.811 45 5200 41.972
+2974 25.176 390.553 0 2974 123.132
+2890 6.18 16.409 0 2890 5.597
+3107 64.993 76.998 30 5997 42.341
+2974 88.593 389.1 0 2974 122.829
+2890 5.969 16.666 0 2890 5.856
+2890 326.922 18.489 255 5780 297.309
+# stepprof {"steps": 3, "accept_take": 0.048, "native": 10.158, "observe": 0.008, "offers_rows": 0.027, "pilot_admit": 0.065, "select": 0.002, "tail": 0.001} 1702718.339183
+# stepprof {"steps": 31, "accept_take": 0.014, "native": 9.751, "observe": 0.003, "offers_rows": 0.014, "pilot_admit": 0.03, "select": 0.001, "tail": 0.0} 1702718.805006
+# stepprof {"steps": 31, "accept_take": 0.014, "native": 9.777, "observe": 0.003, "offers_rows": 0.015, "pilot_admit": 0.032, "select": 0.001, "tail": 0.0} 1702719.272439
+{"width": 8, "requests": 8, "prompt_tokens": 1908, "tokens": 256, "wall_s": 0.4654, "tok_s": 550.03, "ttft_p50_ms": 149.8, "ttft_p95_ms": 149.8, "digest": "9c9a67516a5e7f25", "label": "dh1", "repeat": 0, "decode_steps": 31, "decode_ms": 10.1, "decode_rows": 8.0, "prefill_calls": 1, "prefill_s": 0.14
+{"width": 8, "requests": 8, "prompt_tokens": 1908, "tokens": 256, "wall_s": 0.4669, "tok_s": 548.3, "ttft_p50_ms": 149.5, "ttft_p95_ms": 149.5, "digest": "8178b71ad670ed5d", "label": "dh1", "repeat": 1, "decode_steps": 31, "decode_ms": 10.15, "decode_rows": 8.0, "prefill_calls": 1, "prefill_s": 0.14
+== 12:41:20 S7-DONE

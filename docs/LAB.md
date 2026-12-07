@@ -5699,3 +5699,61 @@ HTTP, 3 repeats, medians:
 
 What follows: 1 client passes the +10 % on this host, 8 clients do not (1.03x), 32 clients are at 0.64x. 8 and 32
 clients need faster decode steps and prompt passes on the engine, not the HTTP path.
+
+### 2026-12-07 — Q4 session 7 on an RTX PRO 6000: where the step time goes at 8 and 32 requests; Q4F4 argmax exact and +2 / +4 %; same-host HTTP 0.98 / 0.87 / 0.71x vLLM
+
+RunPod secure (US-NC-2, US-MO-2 had no capacity), RTX PRO 6000 Blackwell Server Edition at 600 W (logged before every
+arm), 16 vCPU, driver 595.112.07. Pod 12:33-13:25 UTC, about 2.3 USD. Script `lab/q4/s7.sh` (profiles). Parts B (Q4F4
+engine A/B) and C (HTTP against vLLM) ran as inline commands on the pod, sourcing `lab/q4/s5.sh`'s helpers. Their logs
+are `s7b.log` and `s7c.log`, and all results are in `lab/q4/results/rtx6000_s7/`.
+
+Profiles (nsys, engine, `lab/q4/step_kernels.py`):
+
+- 8 requests, steady decode step: 2,091 kernels with a kernel span of 8.76 ms, while the engine's step takes 10.1 ms,
+  so about 1.4 ms is host time.
+  - `mul_mat_q_few`: 2.29 ms
+  - `mul_mat_vec_q_moe`: 2.17 ms
+  - BF16 hyper-connection matmuls (`mul_mat_vec_f` + `mul_mat_f`): 1.75 ms over 163 calls
+  - `gated_delta_net`: 0.55 ms
+  - argmax: 8 × 45 µs
+- 32 requests, steady decode step: 2,890 kernels, 17.1 ms.
+  - `mul_mat_q`: 7.28 ms
+  - stream-k fixup: 1.43 ms
+  - `gated_delta_net`: 1.93 ms
+  - argmax: 1.45 ms (32 single-block kernels over 248k columns)
+- 32 requests, longest prompt pass: 390 ms.
+  - `mul_mat_q`: 144.7 ms
+  - `rms_norm`: 36.8 ms
+  - `hc_pre`: 27.8 ms
+  - `hc_post`: 26.6 ms
+  - `gdn_single`: 21.4 ms
+  - `quantize_mmq`: 20.3 ms
+  - The norms and the hyper-connection kernels are bandwidth-bound passes over the 4 × 2,048 streams.
+
+Q4F4 (new patch set `native/ggml_patches/q4f4`): CUDA argmax split across blocks for rows of at least 16,384 columns
+(order-preserving 64-bit keys, `atomicMax`, lowest index on ties).
+
+- test-backend-ops ARGMAX: 13/13 OK.
+- Engine digests are identical to the base build at 1, 8 and 32 requests.
+
+| engine, 2 repeats | 1 | 8 | 32 |
+| --- | ---: | ---: | ---: |
+| base (q4u1, q4f2, q4f3) | 158.5 / 159.2 | 554.7 / 554.4 | 917.7 / 924.6 |
+| + Q4F4 | 159.0 / 160.1 | 566.2 / 566.1 | 957.6 / 965.4 |
+
+HTTP, same host, 3 repeats, medians (ranges):
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 175.3 (164.1-177.5) | 581.5 (568.0-621.8) | 1,225.6 (1,206.5-1,340.1) |
+| IronMule Q4F4, GS2 1:3,2:0 | 172.0 (171.8-178.9) | 506.7 (498.7-508.6) | 865.0 (786.5-887.7) |
+| IronMule / vLLM | 0.98x | 0.87x | 0.71x |
+
+- Facts 18/18 on both.
+- At 600 W, vLLM gains more than IronMule over the 450 W hosts of sessions 5 and 6. Its 1-client rate rises from
+  119-146 to 175, while IronMule's stays at 148-172.
+
+What follows: the +10 % is not reached on this host at any width. At 8 requests the step needs about 15 % fewer
+milliseconds. The candidates are the host gap (1.4 ms), the 163 small BF16 hyper-connection matmuls and the MoE
+kernels. At 32 requests both the prompt pass (MMQ plus the bandwidth-bound norm and hyper-connection passes) and the
+decode MMQ with its stream-k fixup must shrink.
