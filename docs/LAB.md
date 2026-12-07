@@ -5862,3 +5862,47 @@ Build: Q4U1, Q4F1 (off), Q4F2-Q4F6.
 
 What follows: the +10 % holds at 1 client on this host. 8 clients are at +8 % with overlapping spreads. 32 clients
 need the prompt-pass work named in session 8.
+
+### 2026-12-07 — Q4 session 10 on an RTX PRO 6000: LP1 lets every request draft at 32, MTP still loses there; same-host HTTP 1.02 / 0.94 / 0.67x
+
+Pods and cost:
+
+- A first pod (EUR-IS-2) got HTTP 429 from Hugging Face on its shared IP and loaded no model. Killing its wait set
+  off the new self-removal: about 0.4 USD.
+- The second pod (US-NC-2), 18:26-18:45 UTC, cost about 0.9 USD.
+
+Script `lab/q4/s10.sh`: retried downloads, and the pod removes itself 40 minutes after its run unless `/work/keep`
+exists. Results are in `lab/q4/results/rtx6000_s10/`. Build: Q4U1, Q4F1 (off), Q4F2-Q4F6.
+
+**LP1** (`IRONMULE_GGML_PAD_LAST=1`): a request one token from its length limit carries PAD5's guess rows. Without
+it, KG3 had cut the step's drafts to zero.
+
+Engine, 2 rounds alternating, medians, tok/s:
+
+| arm | 8 requests | 32 requests |
+| --- | ---: | ---: |
+| plain | 570.5 | 981.5 |
+| GS2 1:3,4:1 | 565.2 | 908.5 |
+| + LP1 | 558.0 | 937.4 |
+| + LP1 + MF1 | 535.7 | 845.0 |
+
+- LP1 does what it is meant to at 32 requests: 47.2 → 55.9 rows a step and 24 → 21 steps, at an acceptance of
+  0.77.
+- MTP at 32 still loses to plain decoding. A verify step of 56 rows costs 24 ms plus about 2.5 ms of draft calls,
+  against 17.75 ms for 32 plain rows: the 1.48x fewer steps cost 1.49x more each.
+- MF1 is worse at 8 and 32: its merged calls carry the prompt's catch-up.
+
+**HTTP on the same host** (plain at 8 and 32, GS2 1:3 at 1 request, GA1), 3 repeats, medians:
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 173.2 | 577.1 | 1,345.2 |
+| IronMule | 177.4 | 543.4 | 895.7 |
+| IronMule / vLLM | 1.02x | 0.94x | 0.67x |
+
+- Facts 18/18 on both.
+- IronMule runs as on session 9's host (177-178 / 537-543 / 896); vLLM runs faster here (173 / 577 / 1,345
+  against 155 / 500 / 1,217 on US-NE-1).
+
+What follows: MTP does not help at 8 or 32 while a 2x-row verify step costs 1.35x a plain one. The 32-client gap is
+the prompt pass and the verify cost; see the open levers in [OPTIMIZATION_PLAYBOOK.md](OPTIMIZATION_PLAYBOOK.md).

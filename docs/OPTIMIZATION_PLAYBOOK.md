@@ -80,6 +80,9 @@ Further rules:
 | GS2 MTP drafts per band (`IRONMULE_GGML_MTP_KS=1:3,2:0`) | 3 drafts at 1 request, none from 2 | +19 % engine at 1 request | yes |
 | GA1 adaptive gather (`IRONMULE_GGML_GATHER_ADAPT=3`) | burst window ends at 3 x widest gap, at least 6 ms | first token at 8 clients 190 -> 170 ms | yes |
 
+The same build measured 1.02 / 0.94 / 0.67x on US-NC-2 (session 10), where vLLM itself runs about 10 % faster:
+host choice moves the ratio as much as most code changes.
+
 The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q4F6, GS2 1:3,2:0 and GA1:
 
 | clients | IronMule against vLLM |
@@ -92,7 +95,7 @@ The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q
 
 | lever | result | why |
 | --- | --- | --- |
-| MTP drafts at 8 and 32 requests (GS2 1:3,4:1), even after Q4F4 | -4 to -8 % | separate draft calls 2.7 ms a step; MTP catch-up of the prompt about 30 ms; verify rows double the expert reads |
+| MTP drafts at 8 and 32 requests (GS2 1:3,4:1), even after Q4F4 and with LP1 (all requests drafting) | -2 to -8 % | separate draft calls 2.5 ms a step; MTP catch-up of the prompt about 30 ms; a 56-row verify step costs 24 ms against 17.75 for 32 rows, which eats the 1.48x fewer steps (session 10) |
 | MF1 merged catch-up + first draft (`IRONMULE_GGML_MTP_MERGE`) | no change at 1 request | one call fewer, but the merged call is longer |
 | 4 drafts at 1 request | slower | acceptance 0.42 against 0.55 |
 | DraftChoice exploring per band | lost | alternating steps make drafted steps look expensive; fixed counts (GS2) win |
@@ -118,8 +121,8 @@ The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q
    - Expected: about -50 ms per 6,576 tokens.
 4. **Faster prompt matmuls.** MMQ runs at about 25-35 % of the int8 peak.
 5. **MTP at 32 that pays.**
-   - What: draft and catch-up in one cheap call, all requests drafting.
-   - Expected: optimistic arithmetic puts decode at 32 near 0.44 s per wave against 0.6 s.
+   - LP1 already lets all requests draft. It still needs a verify step of 2x rows that costs well under 1.35x a plain
+     one; that cost lies in the expert and dense matmuls.
 
 Even 1-5 together reach only about 0.96x at 32 clients by the session 8 arithmetic. 1.10x at 32 needs the prompt
 pass about 3x faster, which means a prompt path built for this architecture: fused, in 16 bits, a single pass.
