@@ -143,6 +143,12 @@ GATHER_BURST_MEMORY_S = float(os.environ.get("IRONMULE_GGML_GATHER_BURST_MEMORY_
 # without it, but no wave-time gain resolved against the packed call's own spread, and a lone request within the
 # memory waits up to the burst limit; so it stays off by default.
 PK1C = os.environ.get("IRONMULE_GGML_PK1C", "0") == "1"
+# GA1 (2026-12-07, opt-in IRONMULE_GGML_GATHER_ADAPT=<factor>): within a burst the quiet gap that ends the window is
+# factor x the largest gap between the burst's arrivals so far, at least GATHER_ADAPT_MIN_S and at most the burst's quiet
+# gap. RTX PRO 6000 (Q4 session 8): 8- and 32-request bursts reached the engine with gaps of at most 3.4 ms, then the
+# window waited out its 25 ms of quiet before the prompt pass (25 of the 190 ms to the first token at 8 clients).
+GATHER_ADAPT = float(os.environ.get("IRONMULE_GGML_GATHER_ADAPT", 0) or 0)
+GATHER_ADAPT_MIN_S = float(os.environ.get("IRONMULE_GGML_GATHER_ADAPT_MIN_MS", 6)) / 1000
 GATHER_EXPECT_QUIET_S = float(os.environ.get("IRONMULE_GGML_GATHER_EXPECT_QUIET_MS", 120)) / 1000
 UBATCH = int(os.environ.get("IRONMULE_GGML_UBATCH", 0) or 0)
 # PX1 (2026-11-24): with one KV stream per sequence llama.cpp splits a packed call sequentially: a pass takes the run of
@@ -2201,6 +2207,9 @@ class GgmlEngine:
                         expect = (min(self._burst_peak, self._slots())
                                   if PK1C and started_wait - self._burst_at < GATHER_BURST_MEMORY_S else 0)
                         # SV2 (2026-11-23): a burst that already fills every free sequence has nothing to wait for
+                        widest = 0.0  # GA1: the largest gap between this burst's arrivals
+                        if GATHER_ADAPT > 0 and len(pending) > 1:  # GA1: a burst from the start, no gap seen yet
+                            quiet = min(quiet, max(GATHER_ADAPT_MIN_S, GATHER_ADAPT * widest))
                         while (time.monotonic() - started_wait < limit and room() and len(pending) < self._slots()
                                and not (expect and len(pending) >= expect)):
                             got = admit(room())
@@ -2209,9 +2218,12 @@ class GgmlEngine:
                                 served.extend(got)
                                 pending.extend(got)
                                 arrived += len(got)
+                                widest = max(widest, now - last)
                                 last = now
                                 if len(pending) > 1:  # PK1-B: a burst; wait for the rest of it
                                     limit, quiet = max(limit, GATHER_BURST_S), max(quiet, GATHER_BURST_QUIET_S)
+                                    if GATHER_ADAPT > 0:  # GA1: as long as the burst's own gaps suggest
+                                        quiet = min(GATHER_BURST_QUIET_S, max(GATHER_ADAPT_MIN_S, GATHER_ADAPT * widest))
                             elif now - last >= (max(quiet, GATHER_EXPECT_QUIET_S) if expect else quiet):
                                 break
                             else:

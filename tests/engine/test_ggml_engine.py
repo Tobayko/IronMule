@@ -1397,6 +1397,43 @@ def test_gb1_after_a_burst_a_lone_arrival_waits_for_the_rest_of_the_next_one(mon
     assert len(first_call_seqs(True)) == 2  # after a burst it waits with the burst's window and both start together
 
 
+def test_ga1_a_burst_window_ends_after_a_multiple_of_its_own_widest_gap(monkeypatch):
+    import time
+
+    from ironmule import ggml_engine as ge
+    from ironmule.ggml_engine import Job
+
+    monkeypatch.setattr(ge, "GATHER_S", 0.02)
+    monkeypatch.setattr(ge, "GATHER_QUIET_S", 0.004)
+    monkeypatch.setattr(ge, "GATHER_BURST_S", 0.5)
+    monkeypatch.setattr(ge, "GATHER_BURST_QUIET_S", 0.2)
+    monkeypatch.setattr(ge, "GATHER_ADAPT_MIN_S", 0.006)
+
+    def wave(adapt: float) -> tuple[float, int]:
+        monkeypatch.setattr(ge, "GATHER_ADAPT", adapt)
+        engine, fed, _ = _stub_engine(8)
+        engine.pack, engine.settings, engine.batch_cap = True, {"kv_unified": False}, 256
+        started = time.monotonic()
+        late = [Job([5, 6, 7], 2), Job([6, 7, 8], 2)]
+        times = iter((0.004, 0.008))
+        due = next(times)
+
+        def admit(room):  # two more requests of the burst, 4 and 8 ms after the first two
+            nonlocal due
+            if late and time.monotonic() - started > due:
+                due = next(times, 1e9)
+                return [late.pop()]
+            return []
+
+        engine.run([Job([1, 2, 3], 2), Job([2, 3, 4], 2)], admit=admit)
+        return time.monotonic() - started, len({s for _, _, s in fed[0]})
+
+    slow, together = wave(0)  # the burst's 200 ms quiet gap after its last arrival
+    assert together == 4 and slow > 0.2
+    fast, together = wave(3)  # 3 x its widest gap (about 4 ms): about 12 ms after the last arrival
+    assert together == 4 and fast < 0.15
+
+
 def test_pk1c_the_window_expects_the_last_waves_size_and_ends_when_it_is_there(monkeypatch):
     import time
 
