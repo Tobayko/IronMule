@@ -1,7 +1,7 @@
 #include "hc-mix.cuh"
 
 // IronMule Q4F1, see hc-mix.cuh. Each lane takes 4 consecutive inputs of a weight row a step; the inputs of a step lie
-// in one stream (n_embd % 4 == 0) and, for Q8_0, in one block of 32.
+// in one stream (n_embd % 4 == 0) and, for Q8_0, in one block of 32. Kernel 1 needs hc*n_embd % 1024 == 0.
 
 static constexpr int HC_MIX_WARPS = 8;  // warps per block: one weight row (kernel 1) or one channel (kernel 2) each
 static constexpr int HC_MIX_NT    = 8;  // tokens per block
@@ -38,7 +38,8 @@ static __device__ __forceinline__ void hc_mix_load4(const char * row, const int6
 }
 
 // kernel 1: rinv[s][t] = 1/sqrt(mean_i x[i,s,t]^2 + eps), out[r,t] = scale * sum_k W[k,r] * x[k,t]*rinv*w_norm[k]
-template <ggml_type type>
+// A block takes R rows; its warps split K (K % (HC_MIX_WARPS*128) == 0) and add their partial sums in shared memory.
+template <ggml_type type, int R>
 static __global__ void hc_mix_down_kernel(
         const float * x, const int64_t sx1, const int64_t sx2,
         const float * wn,
@@ -52,8 +53,10 @@ static __global__ void hc_mix_down_kernel(
     const int lane = threadIdx.x % WARP_SIZE;
     const int t0   = blockIdx.y * HC_MIX_NT;
     const int nt   = min(HC_MIX_NT, T - t0);
+    const int r0   = blockIdx.x * R;
 
     __shared__ float rinv_s[GGML_CUDA_HC_MIX_MAX_HC*HC_MIX_NT];
+    __shared__ float part_s[HC_MIX_WARPS][R][HC_MIX_NT];
 
     ggml_cuda_pdl_sync();
 
@@ -61,10 +64,11 @@ static __global__ void hc_mix_down_kernel(
     for (int p = warp; p < hc*nt; p += HC_MIX_WARPS) {
         const int s = p % hc;
         const int t = p / hc;
-        const float * xs = x + s*sx1 + (t0 + t)*sx2;
+        const float4 * xs = (const float4 *) (x + s*sx1 + (t0 + t)*sx2);
         float sum = 0.0f;
-        for (int i = lane; i < n_embd; i += WARP_SIZE) {
-            sum += xs[i] * xs[i];
+        for (int i = lane; i < n_embd/4; i += WARP_SIZE) {
+            const float4 v = xs[i];
+            sum += v.x*v.x + v.y*v.y + v.z*v.z + v.w*v.w;
         }
         sum = warp_reduce_sum(sum);
         if (lane == 0) {
@@ -79,45 +83,72 @@ static __global__ void hc_mix_down_kernel(
         }
     }
 
-    const int r = blockIdx.x*HC_MIX_WARPS + warp;
-    if (r >= n_down) {
-        return;
-    }
+    const int64_t K  = (int64_t) hc*n_embd;
+    const int64_t kw = K / HC_MIX_WARPS;
 
-    const int64_t K = (int64_t) hc*n_embd;
-    const char * row = w + r*sw1;
-
-    float acc[HC_MIX_NT];
+    float acc[R][HC_MIX_NT];
 #pragma unroll
-    for (int t = 0; t < HC_MIX_NT; ++t) {
-        acc[t] = 0.0f;
+    for (int r = 0; r < R; ++r) {
+#pragma unroll
+        for (int t = 0; t < HC_MIX_NT; ++t) {
+            acc[r][t] = 0.0f;
+        }
     }
 
-    for (int64_t k = 4*lane; k < K; k += 4*WARP_SIZE) {
-        float wv[4];
-        hc_mix_load4<type>(row, k, wv);
-
+#pragma unroll 2
+    for (int64_t k = warp*kw + 4*lane; k < (warp + 1)*kw; k += 4*WARP_SIZE) {
         const int s = k / n_embd;
         const int i = k % n_embd;
         const float4 g = *(const float4 *) (wn + k);
-        wv[0] *= g.x; wv[1] *= g.y; wv[2] *= g.z; wv[3] *= g.w;
 
+        float xv[HC_MIX_NT][4];
 #pragma unroll
         for (int t = 0; t < HC_MIX_NT; ++t) {
             if (t < nt) {
                 const float4 v = *(const float4 *) (x + i + s*sx1 + (t0 + t)*sx2);
-                acc[t] += rinv_s[s + hc*t] * (wv[0]*v.x + wv[1]*v.y + wv[2]*v.z + wv[3]*v.w);
+                const float  f = rinv_s[s + hc*t];
+                xv[t][0] = v.x*f*g.x; xv[t][1] = v.y*f*g.y; xv[t][2] = v.z*f*g.z; xv[t][3] = v.w*f*g.w;
+            }
+        }
+#pragma unroll
+        for (int r = 0; r < R; ++r) {
+            if (r0 + r < n_down) {
+                float wv[4];
+                hc_mix_load4<type>(w + (r0 + r)*sw1, k, wv);
+#pragma unroll
+                for (int t = 0; t < HC_MIX_NT; ++t) {
+                    if (t < nt) {
+                        acc[r][t] += wv[0]*xv[t][0] + wv[1]*xv[t][1] + wv[2]*xv[t][2] + wv[3]*xv[t][3];
+                    }
+                }
             }
         }
     }
 
 #pragma unroll
-    for (int t = 0; t < HC_MIX_NT; ++t) {
-        if (t < nt) {
-            const float sum = warp_reduce_sum(acc[t]);
-            if (lane == 0) {
-                out[r + (t0 + t)*so1] = scale * sum;
+    for (int r = 0; r < R; ++r) {
+#pragma unroll
+        for (int t = 0; t < HC_MIX_NT; ++t) {
+            if (t < nt) {
+                const float sum = warp_reduce_sum(acc[r][t]);
+                if (lane == 0) {
+                    part_s[warp][r][t] = sum;
+                }
             }
+        }
+    }
+    __syncthreads();
+
+    if (threadIdx.x < R*HC_MIX_NT) {
+        const int r = threadIdx.x / HC_MIX_NT;
+        const int t = threadIdx.x % HC_MIX_NT;
+        if (t < nt && r0 + r < n_down) {
+            float sum = 0.0f;
+#pragma unroll
+            for (int ww = 0; ww < HC_MIX_WARPS; ++ww) {
+                sum += part_s[ww][r][t];
+            }
+            out[r0 + r + (t0 + t)*so1] = scale * sum;
         }
     }
 }
@@ -211,23 +242,33 @@ bool ggml_cuda_hc_mix_type_supported(ggml_type type) {
     return type == GGML_TYPE_Q8_0 || type == GGML_TYPE_BF16 || type == GGML_TYPE_F16 || type == GGML_TYPE_F32;
 }
 
-template <ggml_type type>
-static void hc_mix_down(ggml_backend_cuda_context & ctx, const ggml_cuda_hc_mix_args & a, float * rinv) {
+template <ggml_type type, int R>
+static void hc_mix_down_rows(ggml_backend_cuda_context & ctx, const ggml_cuda_hc_mix_args & a, float * rinv) {
     const ggml_tensor * x = a.x;
     const int n_embd = x->ne[0];
     const int hc     = x->ne[1];
     const int T      = x->ne[2];
     const int n_down = a.w_down->ne[1];
 
-    const dim3 grid((n_down + HC_MIX_WARPS - 1)/HC_MIX_WARPS, (T + HC_MIX_NT - 1)/HC_MIX_NT, 1);
+    const dim3 grid((n_down + R - 1)/R, (T + HC_MIX_NT - 1)/HC_MIX_NT, 1);
     const dim3 block(HC_MIX_WARPS*WARP_SIZE, 1, 1);
-    ggml_cuda_kernel_launch(hc_mix_down_kernel<type>, ggml_cuda_kernel_launch_params(grid, block, 0, ctx.stream()),
+    ggml_cuda_kernel_launch(hc_mix_down_kernel<type, R>, ggml_cuda_kernel_launch_params(grid, block, 0, ctx.stream()),
             (const float *) x->data, (int64_t) (x->nb[1]/sizeof(float)), (int64_t) (x->nb[2]/sizeof(float)),
             (const float *) a.w_norm->data,
             (const char *) a.w_down->data, (int64_t) a.w_down->nb[1],
             (float *) a.down_out->data, (int64_t) (a.down_out->nb[1]/sizeof(float)),
             rinv,
             n_embd, hc, n_down, T, a.eps, a.scale_down);
+}
+
+// a block re-reads x for every token it holds: more rows a block where there are more tokens
+template <ggml_type type>
+static void hc_mix_down(ggml_backend_cuda_context & ctx, const ggml_cuda_hc_mix_args & a, float * rinv) {
+    if (a.x->ne[2] <= 2) {
+        hc_mix_down_rows<type, 2>(ctx, a, rinv);
+    } else {
+        hc_mix_down_rows<type, 4>(ctx, a, rinv);
+    }
 }
 
 template <ggml_type type>

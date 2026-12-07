@@ -83,18 +83,37 @@ if [[ $PHASES == *E* ]]; then
   tail -n 1 $W/eb_q4f1_mtp.jsonl | grep -o '"draft_model": {.*' | cut -c1-700
   pack
 fi
+# the HTTP arms keep the hyper-connection fusion only where the engine A/B found it faster (summed tok/s, 1/8/32)
+HCMIX=$(/opt/im/bin/python -c "
+import json, statistics, sys
+def rate(label):
+    try:
+        rows = [r for r in map(json.loads, open(f'$W/eb_{label}.jsonl')) if 'width' in r]
+    except OSError:
+        return None
+    return sum(statistics.median(r['tok_s'] for r in rows if r['width'] == w) for w in {r['width'] for r in rows})
+on, off = rate('q4f1'), rate('nohc')
+print(1 if on is None or off is None or on > off else 0)
+")
+echo "hyper-connection fusion for HTTP: GGML_CUDA_HC_MIX=$HCMIX"
+export GGML_CUDA_HC_MIX=$HCMIX
 if [[ $PHASES == *K* ]]; then
   stamp "K: kernels per decode step"
   command -v nsys > /dev/null || (apt-get install -y -qq cuda-nsight-systems-$(echo $CUDA_VERSION | cut -d. -f1-2 | tr . -)) \
     > $W/nsys_install.log 2>&1
   for arm in stock q4f1; do
     envf=$W/ggml.env; [ $arm = stock ] && envf=$W/ggml_stock.env
-    (source $envf; env $PLAIN GGML_CUDA_HC_MIX_DEBUG=1 PK1_LABEL=k_$arm timeout 900 nsys profile -t cuda --cuda-graph-trace=node \
+    (source $envf; env $PLAIN GGML_CUDA_HC_MIX=1 GGML_CUDA_HC_MIX_DEBUG=1 PK1_LABEL=k_$arm timeout 900 nsys profile -t cuda --cuda-graph-trace=node \
        -f true -o $W/k_$arm $EB --widths 1 --repeats 1 --limit 16 > $W/k_$arm.jsonl 2> $W/k_$arm.err)
     nsys export -t sqlite -f true -o $W/k_$arm.sqlite $W/k_$arm.nsys-rep > /dev/null 2>&1
     /opt/im/bin/python lab/q4/step_kernels.py $W/k_$arm.sqlite | tee $W/k_$arm.txt | head -30
     grep -h "not fused" $W/k_$arm.err | sed 's/at node [0-9]*/at node N/' | sort | uniq -c | head -10
   done
+  # 32 requests: the steps of the widest load
+  (source $W/ggml.env; env $PLAIN PK1_LABEL=k32 timeout 900 nsys profile -t cuda --cuda-graph-trace=node -f true -o $W/k32 \
+     $EB --widths 32 --repeats 1 --limit 12 > $W/k32.jsonl 2> $W/k32.err)
+  nsys export -t sqlite -f true -o $W/k32.sqlite $W/k32.nsys-rep > /dev/null 2>&1
+  /opt/im/bin/python lab/q4/step_kernels.py $W/k32.sqlite | tee $W/k32.txt | head -40
   pack
 fi
 if [[ $PHASES == *I* ]]; then
