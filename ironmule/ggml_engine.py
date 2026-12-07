@@ -75,6 +75,12 @@ PAD = os.environ.get("IRONMULE_GGML_PAD", "")
 # running sequences, emptied whole) and placeholder streams that bring a step to a row count measured cheaper;
 # IRONMULE_GGML_FILL=0 turns both off
 FILL = os.environ.get("IRONMULE_GGML_FILL", "1") != "0"
+# LP1 (2026-12-07, opt-in IRONMULE_GGML_PAD_LAST=1): with MTP drafts, a request one token from its length limit gets
+# PAD5's guess rows like the others instead of none. KG3 gives every sequence of a step the fewest drafts any of them
+# has, so one request at its limit took the drafts of all 32 for that step; the rows past the limit are verified and
+# dropped (`take` ends the request at its limit). RTX PRO 6000, 32 requests of 32 tokens, one draft each: 47-54 rows a
+# step on average instead of 64 (docs/LAB.md, Q4 session 8).
+PAD_LAST = os.environ.get("IRONMULE_GGML_PAD_LAST") == "1"
 # PAD5 (2026-12-07): with one KV stream per sequence, MTP drafts of different lengths in one step are padded with
 # guesses (the last token again) to the longest, so the step stays one pass; KG3 alone cut every request to the
 # shortest, and one request without drafts left the whole step without any. IRONMULE_GGML_PAD5=0 turns it off.
@@ -2378,7 +2384,9 @@ class GgmlEngine:
                     top = max(ks)
                     for i, sq in enumerate(order):
                         job = active[sq]
-                        cap = min(MAX_DRAFT, job.limit - len(job.tokens) - 1, self.seq_ctx - len(job.ids) - len(job.tokens))
+                        cap = min(MAX_DRAFT, self.seq_ctx - len(job.ids) - len(job.tokens))
+                        if not PAD_LAST:  # LP1: a request at its length limit may still carry guess rows
+                            cap = min(cap, job.limit - len(job.tokens) - 1)
                         k = min(top, cap)
                         if ks[i] < k:
                             offers[i] = (list(offers[i][0][:ks[i]]) + [job.tokens[-1]] * (k - ks[i]), offers[i][1])

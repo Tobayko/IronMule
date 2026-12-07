@@ -1771,3 +1771,41 @@ def test_start_up_measurements_keep_a_sequences_outputs_within_the_backend_sampl
         outputs = [pos for _, pos, _, out in rows if out]
         expected = min(len(rows), ge.MAX_OUTPUTS_PER_SEQ) if greedy else len(rows)
         assert len(outputs) == expected and outputs[-1] == rows[-1][1]  # always the last rows
+
+
+def test_lp1_a_request_at_its_limit_keeps_the_steps_drafts_with_guess_rows(monkeypatch):
+    import types
+
+    from ironmule import ggml_engine as ge
+    from ironmule.ggml_engine import Job
+
+    class Drafter:  # MTP-like: one draft (the stub's argmax, so it is accepted) for every request with room
+        pads, held = True, {0: (), 1: ()}
+        stop = types.SimpleNamespace(accepted=0, drafted=0)
+
+        def draft(self, wants, running):
+            return {seq: [7] for seq, (_, room) in wants.items() if room > 0}
+
+        def settle(self, seq, used, accepted, advanced=None):
+            pass
+
+        def end_step(self, *args):
+            pass
+
+        def release(self, seq):
+            pass
+
+    def run(pad_last: bool):
+        monkeypatch.setattr(ge, "PAD_LAST", pad_last)
+        engine, fed, _ = _stub_engine(2)
+        engine.drafter, engine.max_rows, engine.settings, engine.speculate = Drafter(), 8, {"kv_unified": False}, True
+        engine.padded = engine.filled = 0
+        jobs = engine.run([Job([1, 2, 3], 4), Job([4, 5, 6], 7)])
+        return jobs, [len(call) for call in fed]
+
+    jobs, calls = run(False)
+    assert [j.tokens for j in jobs] == [[7] * 4, [7] * 7]
+    without = calls
+    jobs, calls = run(True)
+    assert [j.tokens for j in jobs] == [[7] * 4, [7] * 7]  # the same answers, each cut at its own limit
+    assert len(calls) < len(without)  # the step where the first request had one token left kept its drafts
