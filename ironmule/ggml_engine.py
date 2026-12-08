@@ -132,6 +132,12 @@ SPLIT = os.environ.get("IRONMULE_GGML_SPLIT", "layer")
 # give the prompt matmuls more rows per weight read. "1" turns packing on; the agent may choose it per machine.
 PACK = os.environ.get("IRONMULE_GGML_PACK", "") == "1"
 PACK_TOKENS = int(os.environ.get("IRONMULE_GGML_PACK_TOKENS", 8192))
+# TF1 (2026-12-08): first tokens early. A packed burst (PK1) goes in several native calls instead of one, cut where the
+# uncached prompt length changes (GG2 admits the shortest prompts first, so they hold the lowest sequence ids), until
+# n // 2 + 1 requests are covered; the rest share the last call. Each call's first tokens are streamed as soon as it
+# returns, instead of after the burst's last pass. The median time to the first token falls (lab/q4/sim_ttft.py: 515 ->
+# about 118 ms at 32 clients on an RTX PRO 6000, Qwen4-35B-A3B), at one more pass a burst. "1" turns it on.
+TF1 = os.environ.get("IRONMULE_GGML_TF1", "0") == "1"
 # PK1: from idle, a packed engine gathers arrivals for up to GATHER_MS (until GATHER_QUIET_MS pass without one), so a
 # burst that reaches the server over a few milliseconds is prefilled in one call instead of one prompt first
 GATHER_S = float(os.environ.get("IRONMULE_GGML_GATHER_MS", 20)) / 1000
@@ -2047,6 +2053,23 @@ class GgmlEngine:
         self.px1_evened = getattr(self, "px1_evened", 0) + 1
         return out
 
+    def _ttft_parts(self, group: list[tuple[int, Job, int]]) -> list[list[tuple[int, Job, int]]]:
+        """TF1: `group` (ascending sequence ids) cut where the uncached length changes, until n // 2 + 1 prompts are in
+        earlier parts; the rest is the last part. One part when TF1 is off or the group has fewer than three prompts."""
+        if not getattr(self, "tf1", TF1) or len(group) < 3:
+            return [group]
+        need, parts, start = len(group) // 2 + 1, [], 0
+        while start < min(need, len(group)):
+            end, length = start + 1, len(group[start][1].ids) - group[start][2]
+            while end < min(need, len(group)) and len(group[end][1].ids) - group[end][2] == length:
+                end += 1
+            parts.append(group[start:end])
+            start = end
+        if start < len(group):
+            parts.append(group[start:])
+        self.tf1_parts = getattr(self, "tf1_parts", 0) + len(parts) - 1
+        return parts
+
     def _pack_prefill(self, group: list[tuple[int, Job, int]]) -> list[int]:
         """PK1: the prompts of `group` (ascending sequence ids) in as few native calls as the logical batch allows."""
         picks: list[int] = []
@@ -2457,8 +2480,9 @@ class GgmlEngine:
                     group = self._even_reuse(sorted(fresh, key=lambda item: item[0]))  # PX1
                     for sq, other, _ in group:
                         active[sq] = other
-                    for (sq, other, _), pick in zip(group, self._pack_prefill(group), strict=True):
-                        take(sq, other, pick)
+                    for part in self._ttft_parts(group):  # TF1: each part's first tokens leave as it returns
+                        for (sq, other, _), pick in zip(part, self._pack_prefill(part), strict=True):
+                            take(sq, other, pick)
                     singles = []
                 elif self.prefill_batch and streams and len(fresh) > 1:
                     def deliver_group(group):

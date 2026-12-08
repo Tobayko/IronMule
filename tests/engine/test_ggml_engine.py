@@ -1848,3 +1848,42 @@ def test_lp1_a_request_at_its_limit_keeps_the_steps_drafts_with_guess_rows(monke
     jobs, calls = run(True)
     assert [j.tokens for j in jobs] == [[7] * 4, [7] * 7]  # the same answers, each cut at its own limit
     assert len(calls) < len(without)  # the step where the first request had one token left kept its drafts
+
+
+def test_tf1_a_packed_burst_is_cut_where_the_length_changes_until_more_than_half_is_covered():
+    from ironmule.ggml_engine import Job
+
+    engine, _, _ = _stub_engine()
+    engine.tf1 = True
+    group = [(s, Job([1] * 3, 2), 0) for s in range(4)] + [(s, Job([1] * 9, 2), 0) for s in range(4, 8)]
+    parts = engine._ttft_parts(group)
+    assert [[s for s, _, _ in part] for part in parts] == [[0, 1, 2, 3], [4], [5, 6, 7]]
+    engine.tf1 = False
+    assert engine._ttft_parts(group) == [group]
+    engine.tf1 = True
+    assert engine._ttft_parts(group[:2]) == [group[:2]]  # two prompts: llama.cpp's own split is as good
+    same = [(s, Job([1] * 5, 2), 0) for s in range(6)]
+    assert [len(p) for p in engine._ttft_parts(same)] == [4, 2]  # one length: the first n // 2 + 1, then the rest
+
+
+def test_tf1_the_short_prompts_first_tokens_leave_before_the_long_prompts_are_computed():
+    from ironmule.ggml_engine import Job
+
+    engine, fed, _ = _streams_engine()
+    engine.pack, engine.batch_cap, engine.tf1 = True, 256, True
+    events: list[tuple[str, int]] = []
+    decode = engine.L.llama_decode
+
+    def logged(ctx, b):
+        events.append(("call", b.n_tokens))
+        return decode(ctx, b)
+
+    engine.L.llama_decode = logged
+    jobs = [Job([1, 2, 3], 2, emit=lambda t, k=k: events.append(("token", k))) for k in range(2)]
+    jobs += [Job(list(range(1, 10)), 2, emit=lambda t, k=k: events.append(("token", k))) for k in range(2, 4)]
+    engine.run(jobs)
+    calls = [n for kind, n in events if kind == "call"]
+    assert calls[:3] == [6, 9, 9]  # the two short prompts, then each long one alone (n // 2 + 1 = 3 covered)
+    first_long_call = events.index(("call", 9))
+    assert {("token", 0), ("token", 1)} <= set(events[:first_long_call])  # streamed before the long prompts ran
+    assert all(len(j.tokens) == 2 for j in jobs)
