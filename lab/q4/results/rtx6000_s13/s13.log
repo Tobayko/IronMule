@@ -1,0 +1,224 @@
+== 20:32:34 IronMule 720f6d8e Q4U2 (unsloth PR #264, MoE ids counting sort) as a patch set; a wave time-budget simulation; s13 measures the ranked levers
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 13 vllm 1
+4.58 5.05 5.75 10/4577 2709
+== 20:32:34 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+extra targets rc=0
+==> /work/s13/dl_gguf.log <==
+rc=0
+
+==> /work/s13/nsys_install.log <==
+nsys: /usr/local/bin/nsys
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  8 20:36 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 20:36:26 T: test-backend-ops
+MUL_MAT_ID: 1564 OK, 0 FAIL;   1563/1563 tests passed
+GET_ROWS: 364 OK, 0 FAIL;   363/363 tests passed
+== 20:37:10 E: Q4U2 against the old MoE ids kernel
+power 600.00 W 
+old_a 0 8 577.44 ttft 142.2 step_ms 9.66 rows 8.0 prefill_s 0.142 9c9a67516a5e7f25
+old_a 0 32 991.45 ttft 472.8 step_ms 17.95 rows 32.0 prefill_s 0.469 7ba3769bd558928f
+new_a 0 8 578.8 ttft 140.0 step_ms 9.7 rows 8.0 prefill_s 0.14 9c9a67516a5e7f25
+new_a 0 32 1001.16 ttft 464.7 step_ms 17.89 rows 32.0 prefill_s 0.462 7ba3769bd558928f
+old_b 0 8 570.51 ttft 144.7 step_ms 9.74 rows 8.0 prefill_s 0.144 9c9a67516a5e7f25
+old_b 0 32 992.02 ttft 472.6 step_ms 17.93 rows 32.0 prefill_s 0.47 7ba3769bd558928f
+new_b 0 8 579.54 ttft 141.0 step_ms 9.64 rows 8.0 prefill_s 0.141 9c9a67516a5e7f25
+new_b 0 32 1001.06 ttft 463.1 step_ms 17.94 rows 32.0 prefill_s 0.46 7ba3769bd558928f
+old_c 0 8 577.62 ttft 142.1 step_ms 9.65 rows 8.0 prefill_s 0.142 9c9a67516a5e7f25
+old_c 0 32 994.25 ttft 470.7 step_ms 17.93 rows 32.0 prefill_s 0.468 7ba3769bd558928f
+new_c 0 8 579.48 ttft 140.0 step_ms 9.68 rows 8.0 prefill_s 0.14 9c9a67516a5e7f25
+new_c 0 32 1001.41 ttft 464.4 step_ms 17.9 rows 32.0 prefill_s 0.462 7ba3769bd558928f
+width 8: old 577.44 new 579.48 x1.004; prefill_s old 0.142 new 0.14; digests equal
+width 32: old 992.02 new 1001.16 x1.009; prefill_s old 0.469 new 0.462; digests equal
+Q4U2 kept
+power 600.00 W 
+== 20:38:02 P: nsys
+longest pass: 3222 kernels, span ms 369.0, busy ms 368.8
+   379    143.75 ms  mul_mat_q
+    78     35.96 ms  dsv4_hc_post_rms_norm_f32
+    80     27.78 ms  dsv4_hc_pre_f32_v4
+    30     21.36 ms  gdn_single
+   379     20.73 ms  quantize_mmq_q8_1
+   106     15.43 ms  rms_norm_f32
+    40     13.74 ms  moe_weighted_reduction_f32
+   210     13.43 ms  k_bin_bcast
+   130     11.57 ms  convert_unary_cont_vec4
+    30      9.75 ms  ssm_conv_state_f32
+    40      6.02 ms  Kernel2
+    41      5.70 ms  cpy_scalar
+   140      5.35 ms  unary_op_kernel_strided
+    39      5.21 ms  nvjet_sm120_tss_mma_128x256x64_21...
+    10      4.85 ms  lightning_indexer_kernel_tile
+    10      3.12 ms  flash_attn_ext_f16
+    51      2.78 ms  unary_gated_op_kernel
+    39      2.10 ms  nvjet_sm120_sss_tf32_mma_128x8_22...
+   219      2.07 ms  mul_mat_q_stream_k_fixup
+    78      2.03 ms  mm_ids_tile_spec
+    30      1.74 ms  rms_norm_mul_rope_f32
+    40      1.52 ms  mul_mat_vec_f
+     1      1.22 ms  im2col_kernel
+    30      1.16 ms  gated_delta_net_cuda
+     3      1.05 ms  kernel
+kernel counts (count: steps): 2991: 22, 1847: 8, 1995: 4, 2332: 4, 2749: 4, 2779: 4
+steady step: 2991 kernels, 22 steps, span ms median 15.408 (min 15.394), busy ms median 15.995
+   377    7682.8 us  mul_mat_q
+   259    2080.0 us  mul_mat_q_stream_k_fixup
+   210     580.1 us  k_bin_bcast
+    30     559.9 us  ssm_conv_state_f32
+    30     499.7 us  gdn_single
+   377     473.7 us  quantize_mmq_q8_1
+     5     400.0 us  mul_mat_vec_q
+   139     381.2 us  unary_op_kernel_strided
+   106     349.8 us  rms_norm_f32
+    78     278.6 us  dsv4_hc_post_rms_norm_f32
+   118     268.0 us  splitKreduce_kernel
+    39     253.6 us  Kernel2
+    78     227.3 us  mm_ids_helper
+    37     201.2 us  nvjet_sm120_sss_tf32_mma_64x32_3...
+    37     194.6 us  nvjet_sm120_tss_mma_64x64x64_6_2...
+    93     194.3 us  scale_f32
+    80     180.2 us  dsv4_hc_pre_f32_v4
+    10     176.0 us  flash_attn_ext_f16
+   133     173.5 us  k_get_rows_float
+    77     167.2 us  unary_op_kernel
+    40     164.8 us  topk_moe_cuda
+    30     152.9 us  gated_delta_net_cuda
+   161     127.7 us  fill_kernel
+    45     122.8 us  mul_mat_vec_f
+   119     113.1 us  convert_unary_cont_vec4
+    40      86.4 us  moe_weighted_reduction_f32
+    40      69.7 us  k_set_rows
+    11      67.1 us  cpy_scalar
+    50      65.4 us  unary_gated_op_kernel
+    20      63.2 us  rms_norm_mul_rope_f32
+longest pass: 3232 kernels, span ms 378.5, busy ms 368.2
+   382    142.27 ms  mul_mat_q
+    78     36.26 ms  dsv4_hc_post_rms_norm_f32
+    80     28.15 ms  dsv4_hc_pre_f32_v4
+    30     20.99 ms  gdn_single
+   382     20.70 ms  quantize_mmq_q8_1
+   106     15.44 ms  rms_norm_f32
+    40     13.94 ms  moe_weighted_reduction_f32
+   210     13.54 ms  k_bin_bcast
+   131     11.84 ms  convert_unary_cont_vec4
+    30      9.67 ms  ssm_conv_state_f32
+    40      6.02 ms  Kernel2
+    41      5.70 ms  cpy_scalar
+    40      5.31 ms  nvjet_sm120_tss_mma_128x256x64_34...
+   140      5.31 ms  unary_op_kernel_strided
+    10      4.75 ms  lightning_indexer_kernel_tile
+    10      3.05 ms  flash_attn_ext_f16
+    51      2.79 ms  unary_gated_op_kernel
+    40      2.16 ms  nvjet_sm120_sss_tf32_mma_128x8_35...
+   221      2.07 ms  mul_mat_q_stream_k_fixup
+    80      2.03 ms  mm_ids_tile_spec
+    30      1.70 ms  rms_norm_mul_rope_f32
+    40      1.54 ms  mul_mat_vec_f
+     1      1.23 ms  im2col_kernel
+    30      1.16 ms  gated_delta_net_cuda
+     3      1.06 ms  kernel
+kernel counts (count: steps): 2991: 790, 2796: 288, 2768: 138, 2798: 102, 2766: 96, 2349: 48
+steady step: 2991 kernels, 790 steps, span ms median 15.400 (min 15.374), busy ms median 15.997
+   377    7259.1 us  mul_mat_q
+   259    2006.6 us  mul_mat_q_stream_k_fixup
+   210     569.2 us  k_bin_bcast
+    30     558.8 us  ssm_conv_state_f32
+   377     460.6 us  quantize_mmq_q8_1
+    30     449.6 us  gdn_single
+     5     399.2 us  mul_mat_vec_q
+   139     379.7 us  unary_op_kernel_strided
+   106     332.5 us  rms_norm_f32
+   118     269.1 us  splitKreduce_kernel
+    78     261.4 us  dsv4_hc_post_rms_norm_f32
+    39     247.5 us  Kernel2
+    78     210.9 us  mm_ids_helper
+    39     210.5 us  nvjet_sm120_sss_tf32_mma_64x32_3...
+    39     203.7 us  nvjet_sm120_tss_mma_64x64x64_6_2...
+    93     195.8 us  scale_f32
+   133     173.8 us  k_get_rows_float
+    10     170.7 us  flash_attn_ext_f16
+    77     167.2 us  unary_op_kernel
+    80     166.2 us  dsv4_hc_pre_f32_v4
+    40     165.1 us  topk_moe_cuda
+    30     153.8 us  gated_delta_net_cuda
+   161     127.7 us  fill_kernel
+    45     121.5 us  mul_mat_vec_f
+   119     110.6 us  convert_unary_cont_vec4
+    40      82.3 us  moe_weighted_reduction_f32
+    40      69.3 us  k_set_rows
+    30      63.6 us  nvjet_sm120_tss_mma_32x16x128__1...
+    50      63.5 us  unary_gated_op_kernel
+    20      62.1 us  rms_norm_mul_rope_f32
+== 20:40:00 D: server against engine
+== 20:44:01 warm up after 241 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1789 bytes
+== 20:45:44 agent up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1789 bytes
+d_agent 1.164
+d_agent (0, 8, 509.78, 173.2, [324.2, 325.5])
+d_agent (0, 32, 897.08, 519.0, [608.7, 612.5])
+d_agent (1, 8, 530.45, 163.3, [316.6, 317.1])
+d_agent (1, 32, 869.4, 522.6, [613.6, 616.3])
+d_agent (2, 8, 530.78, 162.1, [317.1, 317.5])
+d_agent (2, 32, 918.5, 514.0, [588.1, 590.2])
+  seqs 8: 101 calls, host gap 0.301 ms, call 9.753 (llama_decode 0.503, readback 9.188)
+  seqs 32: 98 calls, host gap 0.635 ms, call 18.429 (llama_decode 1.220, readback 17.023)
+== 20:47:33 noagent up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1789 bytes
+d_noagent 1.051
+d_noagent (0, 8, 518.03, 166.0, [324.6, 326.2])
+d_noagent (0, 32, 898.74, 520.9, [605.6, 608.3])
+d_noagent (1, 8, 532.58, 162.0, [316.2, 317.0])
+d_noagent (1, 32, 868.06, 524.8, [611.2, 613.8])
+d_noagent (2, 8, 529.94, 162.5, [317.4, 317.8])
+d_noagent (2, 32, 910.99, 517.6, [595.0, 598.0])
+  seqs 8: 101 calls, host gap 0.306 ms, call 9.779 (llama_decode 0.520, readback 9.209)
+  seqs 32: 98 calls, host gap 0.718 ms, call 18.397 (llama_decode 1.256, readback 17.072)
+ggml.kernel_profile = {"profile": "conservative", "flags": {"IRONMULE_PS1": "0", "IRONMULE_PK6": "0", "IRONMULE_PS1_WARM": "0", "IRONMULE_PS1_CONCAT": "0", "IRONMULE_GGML_DH2": "0", "IRONMULE_SV5": "0"}, "gguf_sha256": "ba9bb68792a0fbe7217234c00dd7b81bd7254da29b19d282a0641cffbbf163a0", "fallback": false}
+ggml.sequences = {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 956.3606289779996, "16": 1592.2881905776794, "32": 2073.756023831643, "64": 2778.2652184156595}, "reason": "the widest width whose doubling still bought the gain rule"}
+ggml.sequences.sequences = 64
+server sequences: 64
+-- engine, seqs 64
+  seqs 8: 101 calls, host gap 0.102 ms, call 9.254 (llama_decode 0.451, readback 8.626)
+  seqs 32: 101 calls, host gap 0.157 ms, call 17.368 (llama_decode 0.991, readback 16.213)
+== 20:48:04 H: default server, untraced
+power 600.00 W 
+== 20:49:39 final up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1789 bytes
+final 1.064
+final (0, 1, 185.07, 43.9, [123.9, 141.0])
+final (0, 8, 526.38, 165.8, [317.1, 317.6])
+final (0, 32, 903.33, 515.7, [605.5, 608.9])
+final (1, 1, 184.38, 53.5, [121.1, 143.2])
+final (1, 8, 532.77, 162.7, [315.0, 315.5])
+final (1, 32, 871.05, 514.9, [618.5, 622.2])
+final (2, 1, 187.35, 53.6, [115.1, 154.7])
+final (2, 8, 534.72, 162.5, [313.0, 313.4])
+final (2, 32, 924.03, 511.9, [584.7, 587.5])
+"quality": "18/18"
+power 600.00 W 
+== 20:49:58 V: vLLM on this host
+power 600.00 W 
+rc=0
+== 20:51:53 vLLM up
+power 600.00 W 
+vllm_mtp 0.063
+vllm_mtp (0, 1, 164.78, 43.3)
+vllm_mtp (0, 8, 627.38, 84.9)
+vllm_mtp (0, 32, 1230.56, 266.6)
+vllm_mtp (1, 1, 178.54, 48.0)
+vllm_mtp (1, 8, 581.7, 80.8)
+vllm_mtp (1, 32, 1216.92, 230.9)
+vllm_mtp (2, 1, 176.54, 43.9)
+vllm_mtp (2, 8, 543.08, 80.7)
+vllm_mtp (2, 32, 1153.83, 225.0)
+"quality": "18/18"
+power 600.00 W 
+== 20:52:07 S13-DONE

@@ -6032,3 +6032,58 @@ What follows:
 - The server-versus-engine difference needs a trace that leaves out the start-up probes (start each traced server on
   a warm state directory).
 - The prompt pass stays the main gap at 32 clients: IronMule takes 543-568 ms to the first token, vLLM 283-328 ms.
+
+### 2026-12-08 — Q4 session 13 on an RTX PRO 6000: Q4U2 exact, +0.4 / +0.9 %; the server's extra step time is mostly the KV length crossing 256; same-host HTTP 1.05 / 0.92 / 0.74x
+
+RunPod secure, US-NC-1 (US-NC-2, US-NE-1, US-KS-2 and the community cloud had no capacity), RTX PRO 6000 Blackwell
+Server Edition at 600 W, driver 595.112.07. Pod 20:18-20:53 UTC at 2.69 USD/h, about 1.6 USD. Script `lab/q4/s13.sh`
+(VLLM=1); results in `lab/q4/results/rtx6000_s13/`. The first start of the script failed: a parallel nsys install held
+the dpkg lock, so `nvml.h` was missing for the build; the script now installs one package after the other.
+
+**Q4U2** (port of unslothai/llama.cpp PR #264: the MoE ids of a matmul sorted by expert with a counting sort):
+- test-backend-ops: MUL_MAT_ID 1563/1563 and GET_ROWS 363/363 passed.
+- Engine, 3 rounds each, old kernel (`GGML_CUDA_MM_IDS_SORT=0`) against new: 577.44 -> 579.48 tok/s at 8 requests
+  (x1.004), 992.02 -> 1,001.16 at 32 (x1.009). Prompt pass at 32: 0.469 -> 0.462 s. Digests equal.
+- Kept (the rule fixed in the script: at least 0.99x at 8 and 32 with equal digests).
+
+**Where a 32-request prompt pass goes** (nsys, 369 ms): mul_mat_q 143.8 ms, dsv4_hc_post_rms_norm 36.0, hc_pre 27.8,
+gdn_single 21.4, quantize_mmq 20.7, rms_norm 15.4, moe_weighted_reduction 13.7, bin_bcast 13.4, convert 11.6, ssm_conv
+9.8. The matmuls are less than 40 %; most of the rest is f32 hyper-connection and norm traffic. A steady 32-row decode
+step: 15.4 ms on the GPU, mul_mat_q 7.3 ms, stream-k fixup 2.0 ms. The verify-step profile (v32) took the plain steps,
+so it shows nothing about the verify cost.
+
+**Server against engine** (traced, warm state directory, agent on and off, the same 64 sequences):
+
+| | host gap 8 / 32 rows | call 8 / 32 rows |
+| --- | ---: | ---: |
+| server, agent on | 0.30 / 0.64 ms | 9.75 / 18.43 ms |
+| server, agent off | 0.31 / 0.72 ms | 9.78 / 18.40 ms |
+| engine | 0.10 / 0.16 ms | 9.25 / 17.37 ms |
+
+- The agent changes nothing.
+- Most of the 1 ms extra per call is not the server. llama.cpp pads the KV length to 256. In every wave, once the
+  longest sequence passes 256 cells:
+  - the next step rebuilds the graph: llama_decode takes 10-17 ms instead of about 1, and the step costs 4-7 ms more;
+  - every later step costs more: +0.5-0.8 ms at 8 rows, +0.5-1.3 ms at 32.
+- The HTTP prompts are 11 tokens longer (250 against 239 on average), so the server crosses at step 8, the engine at
+  step 19. Before the crossing the two are within 0.2 ms at 8 rows and about 0.6 ms at 32; afterwards within 0.2-0.5
+  ms (table in `kv256_steps.txt`).
+- What is left for the server is the host gap: about 0.2 ms a step at 8, 0.5 ms at 32.
+- A wave also rebuilds the graph on its first step (21 ms against 17-18 at 32 rows).
+
+**HTTP on the same host**, 3 repeats, medians, untraced default server (QS1 + Q4U2); facts 18/18 on both:
+
+| | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM, MTP | 176.5 (44 ms) | 581.7 (81 ms) | 1,216.9 (231 ms) |
+| IronMule | 185.1 (54 ms) | 532.8 (163 ms) | 903.3 (515 ms) |
+| IronMule / vLLM | 1.05x | 0.92x | 0.74x |
+
+The first token is the gap: at 8 and 32 clients vLLM's first token comes in half the time.
+
+What follows:
+- The KV-256 crossing costs a wave about 20 ms at 8 clients (4 %) and 25-30 ms at 32 (3 %).
+  - Removing the step penalty after the crossing needs a profile of the step before and after it (s14).
+  - Avoiding the rebuild needs the graph for 512 cells kept beside the one for 256.
+- Even with that, the time-budget simulation (`lab/q4/sim_budget.py`) gives no way to 1.10x at 8 or 32 clients on this
+  host without a prompt pass about 2x faster: vLLM's first token at 8 clients is 81 ms against IronMule's 163.

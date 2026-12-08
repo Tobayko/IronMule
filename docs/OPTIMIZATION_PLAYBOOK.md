@@ -89,6 +89,7 @@ Further rules:
 | GA1 adaptive gather (`IRONMULE_GGML_GATHER_ADAPT=3`) | burst window ends at 3 x widest gap, at least 6 ms | first token at 8 clients 190 -> 170 ms | yes |
 | Q4F8 hc_post + RMS norm fused (on; `GGML_CUDA_HC_POST_NORM=0` off) | hc_combine and the next mix's norm in one kernel | engine +0.7 / +2.8 / +1.4 % at 1 / 8 / 32 requests | yes |
 | PK8 parked placeholders (on; `IRONMULE_GGML_PARK=0` off) | a recurrent model's placeholder stream continues instead of restarting each step | a 32-request step with one ended request 22.0 -> 17.2 ms; that wave 810 -> 870 tok/s | yes |
+| Q4U2 MoE ids counting sort (port of unslothai/llama.cpp PR #264; `GGML_CUDA_MM_IDS_SORT=0` off) | the expert ids of a MoE matmul sorted with a counting sort | engine +0.4 / +0.9 % at 8 / 32 requests, prompt pass 469 -> 462 ms, digests equal (session 13) | yes |
 
 The same build measured 1.02 / 0.94 / 0.67x on US-NC-2 (session 10), where vLLM itself runs about 10 % faster:
 host choice moves the ratio as much as most code changes. With Q4F8 and PK8, US-NC-2 measured 1.06 / 0.92 / 0.66x
@@ -161,6 +162,14 @@ step has room for it.
 | CPU threads beside the GPU engine: `IRONMULE_GGML_POLL=0`, `IRONMULE_GGML_THREADS=4` | within noise over HTTP, equal on the engine (session 12) | the busy-waiting threads were not shown to slow the server |
 
 ## Open levers, by expected size (Qwen4-35B-A3B)
+
+0. **The KV length crossing 256** (session 13).
+   - What: llama.cpp pads the KV length to 256. When the longest sequence passes 256 cells, the next step rebuilds
+     the graph (4-7 ms), and every later step costs 0.5-1.3 ms more. A wave also rebuilds on its first step.
+   - Expected: about -20 ms a wave at 8 clients (4 %), -25 to -30 ms at 32 (3 %), if the graph for 512 cells is kept
+     and the per-step penalty comes from work that can skip the padded cells. Profile the step before and after the
+     crossing first.
+   - This, not the HTTP server, explains most of the 1 ms a step that the server seemed to add (sessions 11-12).
 
 1. **One prompt pass for mixed lengths.**
    - What: ragged-sequence variants of the GDN and ssm_conv kernels, and of qwen4exp's reshapes.
