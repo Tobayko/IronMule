@@ -1,0 +1,6 @@
+def 1: tok/s 166.23 first token p50 58.4 p95 69.1 ms (repeats: [50.3, 58.4, 60.4])
+def 8: tok/s 507.02 first token p50 166.7 p95 168.1 ms (repeats: [168.4, 166.7, 164.9])
+def 32: tok/s 895.93 first token p50 518.5 p95 521.6 ms (repeats: [513.9, 545.8, 518.5])
+tf1 1: tok/s 168.11 first token p50 56.2 p95 72.6 ms (repeats: [51.2, 56.2, 60.4])
+tf1 8: tok/s 505.6 first token p50 110.2 p95 169.8 ms (repeats: [121.0, 110.2, 107.0])
+tf1 32: tok/s 831.89 first token p50 121.2 p95 559.7 ms (repeats: [129.9, 121.2, 119.8])

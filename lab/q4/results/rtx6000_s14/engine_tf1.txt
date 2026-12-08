@@ -1,0 +1,2 @@
+width 8: tok/s base 565.64 tf1 552.03 x0.976; first token p50 base 142.3 tf1 90.9 ms; digests DIFFER
+width 32: tok/s base 978.13 tf1 958.86 x0.980; first token p50 base 473.4 tf1 76.9 ms; digests DIFFER

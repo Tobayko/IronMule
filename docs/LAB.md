@@ -6087,3 +6087,46 @@ What follows:
   - Avoiding the rebuild needs the graph for 512 cells kept beside the one for 256.
 - Even with that, the time-budget simulation (`lab/q4/sim_budget.py`) gives no way to 1.10x at 8 or 32 clients on this
   host without a prompt pass about 2x faster: vLLM's first token at 8 clients is 81 ms against IronMule's 163.
+
+### 2026-12-08 — Q4 session 14 on an RTX PRO 6000: TF1 brings the median first token at 32 clients from 518 to 121 ms (vLLM 264), facts 18/18, but costs 2-7 % tok/s there
+
+RunPod secure, US-KS-2, RTX PRO 6000 Blackwell Server Edition at 600 W, driver 595.112.07, 16 vCPUs. Pod
+21:56-22:23 UTC at 2.69 USD/h, about 1.2 USD. Script `lab/q4/s14.sh` at eaad601 (VLLM=1); the engine file was
+updated to 9e9864e on the pod before the engine phase (TF1 below 16 prompts: only the shortest run first). Results in
+`lab/q4/results/rtx6000_s14/`.
+
+**TF1** (`IRONMULE_GGML_TF1=1`): a packed burst goes in several native calls and each call's first tokens stream as
+soon as it returns. From 16 prompts on the calls are the short prompts, then one long one, then the rest, so 17 of
+32 requests have their first token early. Below 16 only the short run goes first, so the passes stay those of
+llama.cpp's equal split. Simulated first (`lab/q4/sim_ttft.py`: 118 ms at 32 clients, 61 at 8, +32 ms of prompt work).
+
+Engine, 3 rounds alternating, medians:
+
+| | tok/s off -> on | first token p50 off -> on |
+| --- | --- | --- |
+| 8 requests | 565.6 -> 552.0 (x0.976) | 142.3 -> 90.9 ms |
+| 32 requests | 978.1 -> 958.9 (x0.980) | 473.4 -> 76.9 ms |
+
+The digests differ (other pass shapes, so other rounding), so TF1 changes tokens and needs the quality gate.
+
+HTTP on the same host, untraced, 3 repeats, medians (first token p50 / p95); facts 18/18 for all three:
+
+| | 1 client | 8 clients | 32 clients |
+| --- | --- | --- | --- |
+| vLLM, MTP | 171.6 tok/s (47 / 74 ms) | 577.2 (83 / 84) | 1,220.8 (264 / 277) |
+| IronMule default | 166.2 (58 / 69) | 507.0 (167 / 168) | 895.9 (519 / 522) |
+| IronMule TF1 | 168.1 (56 / 73) | 505.6 (110 / 170) | 831.9 (121 / 560) |
+
+- At 32 clients TF1's median first token is 121 ms, under the 150 ms target and 2.2x faster than vLLM's 264 ms on
+  this host. Its p95 is 560 ms, against vLLM's 277: the long prompts wait as long as before.
+- At 8 clients the first token falls from 167 to 110 ms at no measurable cost (walls 0.505 against 0.506 s); vLLM is
+  at 83 ms.
+- The cost at 32 clients is 2.0 % on the engine and 2-7 % over HTTP. The HTTP walls (1.142 / 1.207 / 1.143 s
+  default, 1.212 / 1.166 / 1.231 TF1) are too noisy to say where in that range it lies.
+- Rule fixed before the data: a QS1 default needed at least 0.95x the default's tok/s at 32 clients; 831.9 / 895.9 =
+  0.93x, so TF1 stays opt-in.
+
+What follows: win the extra pass back before TF1 becomes the default. The MoE gate and up products already share one
+quantization (`ffn_gate_up_exps`), so that is not a lever. Open: RMS norm and q8_1 quantization in one kernel; the
+graph rebuilds at the KV-256 crossing and at the start of a wave; a traced HTTP run to see where TF1's extra HTTP time
+goes.
