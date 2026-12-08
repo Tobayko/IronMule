@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f8"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f8", "q4u2"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -161,6 +161,14 @@ PATCH_SETS = {
     # Qwen4-35B-A3B: equal engine digests, +0.7 / +2.8 / +1.4 % at 1 / 8 / 32 requests (docs/LAB.md, Q4 session 11)
     "q4f8": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("dsv4-hc.cu", "dsv4-hc.cuh", "fusion.cu")]
              + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f5 and q4f4
+    # Q4U2 (2026-12-08): unslothai/llama.cpp PR #264 (Daniel Han), "CUDA: faster MoE prompt processing": the MoE ids of
+    # MMQ/MMF sorted by a counting sort from 512 tokens (work in the number of assignments, not experts x tokens), a
+    # device sort in the cuBLAS fallback, a faster GET_ROWS; reported 8-25 % faster MoE prompts on an RTX PRO 6000
+    # (its PR #273). Qwen4-35B-A3B: mm_ids_helper took 10.7 ms of a 6,576-row prompt pass (docs/LAB.md, Q4 session 8).
+    # GGML_CUDA_MM_IDS_SORT=0 forces the old kernel.
+    "q4u2": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("getrows.cu", "ggml-cuda.cu", "mmf.cu", "mmid.cu",
+                                                                       "mmid.cuh", "mmq.cu")]
+             + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f8
 }
 
 

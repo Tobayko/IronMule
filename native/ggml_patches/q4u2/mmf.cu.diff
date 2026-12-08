@@ -1,0 +1,4 @@
+88c88
+<         ggml_cuda_launch_mm_ids_helper(ids_d, ids_src_compact_dev.get(), ids_dst_compact_dev.get(), tile_spec_dev.get(),
+---
+>         ggml_cuda_launch_mm_ids_helper(ctx.pool(), ids_d, ids_src_compact_dev.get(), ids_dst_compact_dev.get(), tile_spec_dev.get(),
