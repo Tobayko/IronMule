@@ -1854,7 +1854,7 @@ def test_tf1_a_packed_burst_is_cut_where_the_length_changes_until_more_than_half
     from ironmule.ggml_engine import Job
 
     engine, _, _ = _stub_engine()
-    engine.tf1 = True
+    engine.tf1, engine.tf1_median_min = True, 4
     group = [(s, Job([1] * 3, 2), 0) for s in range(4)] + [(s, Job([1] * 9, 2), 0) for s in range(4, 8)]
     parts = engine._ttft_parts(group)
     assert [[s for s, _, _ in part] for part in parts] == [[0, 1, 2, 3], [4], [5, 6, 7]]
@@ -1864,13 +1864,15 @@ def test_tf1_a_packed_burst_is_cut_where_the_length_changes_until_more_than_half
     assert engine._ttft_parts(group[:2]) == [group[:2]]  # two prompts: llama.cpp's own split is as good
     same = [(s, Job([1] * 5, 2), 0) for s in range(6)]
     assert [len(p) for p in engine._ttft_parts(same)] == [4, 2]  # one length: the first n // 2 + 1, then the rest
+    engine.tf1_median_min = 16  # a smaller burst: only the shortest run goes first, no pass beyond the equal split
+    assert [[s for s, _, _ in part] for part in engine._ttft_parts(group)] == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
 
 def test_tf1_the_short_prompts_first_tokens_leave_before_the_long_prompts_are_computed():
     from ironmule.ggml_engine import Job
 
     engine, fed, _ = _streams_engine()
-    engine.pack, engine.batch_cap, engine.tf1 = True, 256, True
+    engine.pack, engine.batch_cap, engine.tf1, engine.tf1_median_min = True, 256, True, 2
     events: list[tuple[str, int]] = []
     decode = engine.L.llama_decode
 

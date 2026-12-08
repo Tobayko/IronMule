@@ -136,8 +136,11 @@ PACK_TOKENS = int(os.environ.get("IRONMULE_GGML_PACK_TOKENS", 8192))
 # uncached prompt length changes (GG2 admits the shortest prompts first, so they hold the lowest sequence ids), until
 # n // 2 + 1 requests are covered; the rest share the last call. Each call's first tokens are streamed as soon as it
 # returns, instead of after the burst's last pass. The median time to the first token falls (lab/q4/sim_ttft.py: 515 ->
-# about 118 ms at 32 clients on an RTX PRO 6000, Qwen4-35B-A3B), at one more pass a burst. "1" turns it on.
+# about 118 ms at 32 clients on an RTX PRO 6000, Qwen4-35B-A3B), at one more pass a burst (about +32 ms of prompt
+# work). Below TF1_MEDIAN_MIN prompts only the shortest run goes first: the same passes as llama.cpp's equal split,
+# so no extra work (8 clients: 163 -> about 98 ms). "1" turns it on.
 TF1 = os.environ.get("IRONMULE_GGML_TF1", "0") == "1"
+TF1_MEDIAN_MIN = int(os.environ.get("IRONMULE_GGML_TF1_MEDIAN_MIN", 16))
 # PK1: from idle, a packed engine gathers arrivals for up to GATHER_MS (until GATHER_QUIET_MS pass without one), so a
 # burst that reaches the server over a few milliseconds is prefilled in one call instead of one prompt first
 GATHER_S = float(os.environ.get("IRONMULE_GGML_GATHER_MS", 20)) / 1000
@@ -2054,11 +2057,14 @@ class GgmlEngine:
         return out
 
     def _ttft_parts(self, group: list[tuple[int, Job, int]]) -> list[list[tuple[int, Job, int]]]:
-        """TF1: `group` (ascending sequence ids) cut where the uncached length changes, until n // 2 + 1 prompts are in
-        earlier parts; the rest is the last part. One part when TF1 is off or the group has fewer than three prompts."""
+        """TF1: `group` (ascending sequence ids) cut where the uncached length changes, until n // 2 + 1 prompts (from
+        TF1_MEDIAN_MIN prompts on; below that the shortest run) are in earlier parts; the rest is the last part. One part
+        when TF1 is off or the group has fewer than three prompts."""
         if not getattr(self, "tf1", TF1) or len(group) < 3:
             return [group]
         need, parts, start = len(group) // 2 + 1, [], 0
+        if len(group) < getattr(self, "tf1_median_min", TF1_MEDIAN_MIN):
+            need = 1  # the shortest run, then the rest: no pass beyond llama.cpp's own equal split
         while start < min(need, len(group)):
             end, length = start + 1, len(group[start][1].ids) - group[start][2]
             while end < min(need, len(group)) and len(group[end][1].ids) - group[end][2] == length:
