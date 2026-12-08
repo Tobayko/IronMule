@@ -12,11 +12,13 @@
 #   H   HTTP, traced (IRONMULE_GGML_TRACE, the same in every arm), 1/8/32 clients, 2 repeats, facts at 8:
 #       qs1 (only the MTP sidecar and the context set, QS1 fills in the rest), qs1 + POLL=0, qs1 + THREADS=4
 #   F   the arm the rule below picks, untraced, 3 repeats, facts at 8
+#   V   with VLLM=1 (a data center without vLLM numbers): vLLM FP8 with MTP on this host, 3 repeats, facts at 8
 # Rule, fixed before the data: an arm replaces qs1 only if its HTTP medians are at least 0.99x qs1's at 8 and 32 clients
 # and 0.98x at 1, at least 1.02x at 8 or 32, facts 18/18, equal engine digests and an engine prefill at most 2 % slower.
 set -uo pipefail
 SHA=0c602eb629d974b6aa6642bb83a98a49a2a172c3
-PHASES=${PHASES:-BEHF}
+PHASES=${PHASES:-BEHFV}
+VLLM=${VLLM:-0}
 W=${W:-/work/s12}
 mkdir -p $W /models
 cd /work/IronMule
@@ -43,6 +45,7 @@ dl() {
 }
 if [[ $PHASES == *B* ]]; then
   stamp "B: downloads, build"
+  [ "$VLLM" = 1 ] && ( dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "rc=$?" >> $W/dl_fp8.log ) &
   [ -f $G ] || ( dl ggml-org/Qwen4-35B-A3B-GGUF /models/gguf 'Qwen4-35B-A3B-Q4_K_M-*' 'mtp-Qwen4-35B-A3B-Q8_0.gguf' \
       > $W/dl_gguf.log 2>&1; echo "rc=$?" >> $W/dl_gguf.log ) &
   command -v git > /dev/null || (apt-get update -qq && apt-get install -y -qq git) > $W/apt.log 2>&1
@@ -201,6 +204,28 @@ if [[ $PHASES == *F* ]]; then
     bench final_$WIN 1,8,32 3
   fi
   stop; pw; pack
+fi
+if [[ $PHASES == *V* ]] && [ "$VLLM" = 1 ]; then
+  stamp "V: vLLM on this host"; pw; tail -n 1 $W/dl_fp8.log
+  SPEC='{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+  KV="--kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8"
+  VLLM_USE_RUST_FRONTEND=1 vllm serve /models/fp8 --served-model-name compare --trust-remote-code \
+    --enable-prefix-caching --tensor-parallel-size 1 --max-model-len 4096 --max-num-seqs 32 \
+    --gpu-memory-utilization 0.90 --language-model-only --disable-flashinfer-autotune --host 127.0.0.1 --port 8001 \
+    $KV --speculative-config "$SPEC" > $W/serve_vllm_mtp.log 2>&1 &
+  VPID=$!
+  if ready http://127.0.0.1:8001 $VPID; then
+    stamp "vLLM up"; pw
+    timeout 1500 /opt/im/bin/python lab/pk1/http_bench.py --url http://127.0.0.1:8001 --engine vllm --model compare \
+      --widths 1,8,32 --repeats 3 --label vllm_mtp > $W/http_vllm_mtp.jsonl 2> $W/http_vllm_mtp.err
+    /opt/im/bin/python -c "import json,sys;[print(r.get('label'),r.get('warmup_s') or (r['repeat'],r['width'],r['tok_s'],r['ttft_p50_ms'])) for r in map(json.loads,open(sys.argv[1]))]" $W/http_vllm_mtp.jsonl
+    timeout 1500 /opt/im/bin/python lab/pk1/http_bench.py --url http://127.0.0.1:8001 --engine vllm --model compare \
+      --widths 8 --repeats 1 --quality --label vllm_mtp_q > $W/http_vllm_mtp_q.jsonl 2>> $W/http_vllm_mtp.err
+    grep -o '"quality": "[0-9/]*"' $W/http_vllm_mtp_q.jsonl
+  else
+    stamp "vLLM did not start"; grep -iE "error" $W/serve_vllm_mtp.log | tail -3
+  fi
+  kill $VPID 2>/dev/null; wait $VPID 2>/dev/null; pw
 fi
 pack
 stamp "S12-DONE"
