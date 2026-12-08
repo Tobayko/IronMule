@@ -99,6 +99,46 @@ The best same-host HTTP result so far is session 9 (US-NE-1, 600 W), with Q4F2-Q
 | 8 | 1.08x |
 | 32 | 0.74x |
 
+## Why the levers worked, and how they combine (2026-12-08)
+
+On this card and model the GPU rarely runs out of arithmetic. Most of the time goes to **fixed costs per pass, per
+kernel and per step**:
+- Decode steps are launch-bound: 2,000-3,000 kernels of 3-4 us, against 1.3 ms for the weights.
+- A burst's prompts ran as two passes, each with host preparation in front of it.
+- The f32 hyper-connection streams are read and written several times per sublayer.
+
+Every lever that worked removed one of these fixed costs, or made a step yield more tokens at almost the same cost.
+Every lever that failed added work to a step that was no longer free.
+
+| class | lever | the cost it removed | why it does not get in another lever's way |
+| --- | --- | --- | --- |
+| fewer, larger passes | PK1 + UBATCH 8192 | one native call per burst instead of one per prompt: per-call graph build and small, badly tiled matmuls | acts before the step loop; the kernels inside the call are the Q4F ones below |
+| | PAD4 | an early-ended request split a step into two passes; 28-30 rows ran slower than 32 | only on steps with gaps; leaves full steps alone |
+| | PK8 | a placeholder that restarted at position 0 every step pushed all recurrent states through a gather (+4.8 ms a step) | only on placeholder streams, which compute no logits |
+| | Q4F3 | k-pool count padded to 512: the graph keeps its shape, so its CUDA graph is replayed at 32 requests | shape only; same arithmetic |
+| fewer kernels and less host time | Q4U1, Q4F2 | fused conv-state and prologue chains (decode, then prompts) | inside the recurrent layers only |
+| | Q4F6 | no per-row madvise before a prompt pass of more than 4,096 rows (18 ms of host time at 32 requests) | host side, before the pass |
+| | Q4F8 | 80 launches a pass fewer, and one read of each 215 MB residual | starts at the hc_combine gate, ahead of the (unused) Q4F1 match; MTP digests equal |
+| fewer bytes or better parallelism | Q4F5 | hc_pre/hc_post: four columns a thread, no 64-bit division | the same arithmetic per element, so Q4F8 can keep it exactly |
+| | Q4F4 | argmax of a 248,320-wide row split across blocks instead of one block (1.45 ms of a 17 ms step) | output identical |
+| less waiting | GA1 | the gather window waited 25 ms of quiet after a burst whose arrivals were 3 ms apart | shortens the time to PK1's call; no effect on a lone request |
+| more tokens a step | GS2 1:3,2:0 | at 1 request a 4-row verify step costs about a 1-row step (launch-bound), so 2.47 tokens a step | off from 2 requests on, where rows stop being free (session 10: a verify step of 2x the rows costs 1.35x a plain one) |
+
+Where levers failed, the same reason shows from the other side:
+- MTP at 8 and 32 requests, LP1 and MF1 add rows or longer calls to steps that are no longer launch-bound.
+- DH2 and Q4F1 add host threads or kernels that cost more than they save.
+
+The table therefore also says what to try next: remove a fixed cost that is still there, or add work only where a
+step has room for it.
+
+**QS1** (`ironmule/serving_stack.py`) turns the measured combination into the default for qwen4exp on CUDA:
+- KG and W4 off, PK1 with UBATCH 8192, and GA1.
+- With an MTP sidecar, also GS2 with MAX_ROWS 128.
+- Before QS1 these were environment variables that only the benchmark scripts set, so `ironmule serve` without
+  them had no packed prefill.
+- The kernel levers (Q4U1, Q4F2-Q4F8) are in the build. PAD4, PAD5, PK8 and the device argmax are on by default.
+- Anything the caller sets wins. `IRONMULE_SERVING_STACK=0` turns the stack off.
+
 ## Levers that did not work (do not retry without a new mechanism)
 
 | lever | result | why |

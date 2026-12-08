@@ -642,6 +642,14 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
         parser.error("--speculate context needs --engine dense, --engine ggml or --agent on (SP2)")
     if (args.engine == "ggml") != (args.gguf is not None):
         parser.error("--engine ggml and --gguf go together (GG1)")
+    if args.gguf is not None:
+        # QS1: the settings measured together for this model and card, before the engine reads its environment;
+        # anything the caller set wins (IRONMULE_SERVING_STACK=0: none)
+        from ironmule.serving_stack import apply as apply_stack
+
+        stack, applied = apply_stack(args.gguf)
+        if stack is not None:
+            print(json.dumps({"serving_stack": stack, "set": applied}), flush=True)
     if args.cpu_blas != "stock" and args.gpus is not None:
         parser.error("--cpu-blas applies to CPU workers; --gpus pins workers to GPUs")
     if (args.dispatch_policy is None) != (args.dispatch_evidence is None):
