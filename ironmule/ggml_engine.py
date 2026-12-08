@@ -2064,7 +2064,9 @@ class GgmlEngine:
             return [group]
         need, parts, start = len(group) // 2 + 1, [], 0
         if len(group) < getattr(self, "tf1_median_min", TF1_MEDIAN_MIN):
-            need = 1  # the shortest run, then the rest: no pass beyond llama.cpp's own equal split
+            # the shortest run, then the rest: no pass beyond llama.cpp's own equal split
+            first = len(group[0][1].ids) - group[0][2]
+            need = next((i for i, (_, job, keep) in enumerate(group) if len(job.ids) - keep != first), len(group))
         while start < min(need, len(group)):
             end, length = start + 1, len(group[start][1].ids) - group[start][2]
             while end < min(need, len(group)) and len(group[end][1].ids) - group[end][2] == length:
