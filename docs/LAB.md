@@ -5977,3 +5977,58 @@ order:
 1. The 0.6 ms host time and 1.1 ms GPU time a step that the server adds over the engine (about 50 ms a 32-client wave).
 2. The prompt-pass levers in the playbook (one pass for mixed lengths, overlapped host prep, 16-bit hyper-connection
    streams).
+
+### 2026-12-08 — Q4 session 12 on an RTX PRO 6000: QS1 serves the measured stack by itself; the CPU-thread variants change nothing beyond noise; same-host HTTP 1.07 / 0.89 / 0.68x
+
+RunPod secure, data center not reported by the API (US-NC-2, US-NE-1 and US-KS-2 had no capacity), RTX PRO 6000
+Blackwell Server Edition at 600 W, driver 595.112.07, 32 vCPUs. The host's load average was 55-67 at the start. Pod
+18:51-19:25 UTC at 2.69 USD/h, about 1.6 USD. Script `lab/q4/s12.sh` (VLLM=1); results in
+`lab/q4/results/rtx6000_s12/`.
+
+This host is slower than session 11's, for the engine as for HTTP:
+- Engine at 32 requests: 943 against 974-1,003 tok/s.
+- HTTP at 1 client: 154-164 against 176-186 tok/s.
+
+So only comparisons within this session count. vLLM was measured here.
+
+**QS1** (`ironmule/serving_stack.py`): the server got only the MTP sidecar and the sequence context from the script.
+- Every server log shows `serving_stack: qwen4-cuda` with exactly the variables session 11 set by hand: KG=0, W4=0,
+  PACK=1, UBATCH=8192, GATHER_ADAPT=3, MTP_KS=1:3,2:0, MAX_ROWS=128.
+- Facts 18/18.
+
+**CPU threads beside the GPU engine** (hypothesis from session 11: the busy-waiting threads take the CPU from the
+server). Two variants, `IRONMULE_GGML_POLL=0` and `IRONMULE_GGML_THREADS=4`:
+
+- Engine, 2 rounds, medians: all three within 1 % at 1 / 8 / 32 requests; equal digests; prefill unchanged.
+- HTTP, traced, 2 repeats each (tok/s):
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| QS1 | 156.3 / 152.6 | 455.7 / 478.6 | 796.5 / 783.1 |
+| QS1 + POLL=0 | 163.9 / 163.4 | 472.2 / 483.5 | 807.9 / 792.7 |
+| QS1 + THREADS=4 | 157.6 / 159.9 | 459.6 / 483.6 | 804.7 / 778.1 |
+
+- The rule fixed before the data adopted POLL=0 (1.06 / 1.023 / 1.013x).
+- The untraced confirmation (3 repeats) gave 162.7 / 481.3 / 790.3 tok/s.
+- The 32-client median equals QS1's.
+- The 8-client gain (2-3 %) is smaller than QS1's own spread between two repeats (455.7-478.6).
+
+Post hoc, against the rule: POLL=0 is not adopted, and the default stays. Two repeats were too few for a 2 % threshold
+on a host this noisy. The traced per-call figures do not settle it either: the QS1 arm's trace also holds about 900
+calls of the agent's start-up probes, since it was the first server on an empty state directory. The hypothesis is
+not confirmed. The 0.6 ms host and 1.1 ms GPU difference between server and engine (session 11) remains unexplained.
+
+**Same host against vLLM** (MTP, FP8), medians of 3; facts 18/18 on both:
+
+| | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| vLLM | 144.5 | 527.2 | 1,166.6 |
+| IronMule, QS1 (traced, 2 repeats) | 154.5 | 467.1 | 789.8 |
+| IronMule, QS1 + POLL=0 (untraced, 3 repeats) | 162.7 | 481.3 | 790.3 |
+| QS1 / vLLM | 1.07x | 0.89x | 0.68x |
+
+What follows:
+- A decision rule needs at least 3 repeats per arm, and a threshold above the arm's own spread.
+- The server-versus-engine difference needs a trace that leaves out the start-up probes (start each traced server on
+  a warm state directory).
+- The prompt pass stays the main gap at 32 clients: IronMule takes 543-568 ms to the first token, vLLM 283-328 ms.

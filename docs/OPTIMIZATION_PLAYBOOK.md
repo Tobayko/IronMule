@@ -41,6 +41,9 @@ Further rules:
 - Log the enforced power limit before every arm (`nvidia-smi --query-gpu=enforced.power.limit`): it changed from
   600 to 450 W in the middle of session 5.
 - Alternate the arms of an A/B, and keep downloads and builds out of measured windows.
+- A decision rule needs at least 3 repeats per arm, and a threshold above an arm's own spread between repeats
+  (session 12: 2 repeats picked a 2 % "gain" that the confirmation run did not show).
+- Start every traced server on a warm state directory, so that the agent's start-up probes stay out of the trace.
 - A test of a CUDA kernel change runs `test-backend-ops -o <OP>` on the pod, plus equal engine digests.
 - Compile-check `.cu` changes locally before a pod session, with the scratchpad's CUDA 12.8 nvcc and
   `-arch=sm_120a`.
@@ -138,6 +141,8 @@ step has room for it.
   them had no packed prefill.
 - The kernel levers (Q4U1, Q4F2-Q4F8) are in the build. PAD4, PAD5, PK8 and the device argmax are on by default.
 - Anything the caller sets wins. `IRONMULE_SERVING_STACK=0` turns the stack off.
+- Session 12 confirmed it: a server started with only the MTP sidecar and the context set got the full stack by
+  itself (facts 18/18, 1.07 / 0.89 / 0.68x vLLM on that host).
 
 ## Levers that did not work (do not retry without a new mechanism)
 
@@ -153,6 +158,7 @@ step has room for it.
 | 10 ms burst quiet gap (instead of GA1) | noise | |
 | PLE table on the GPU, chunked GDN for sm_80 (A100) | no change | |
 | GGML_CUDA_GRAPH_OPT concurrent streams | no gain | |
+| CPU threads beside the GPU engine: `IRONMULE_GGML_POLL=0`, `IRONMULE_GGML_THREADS=4` | within noise over HTTP, equal on the engine (session 12) | the busy-waiting threads were not shown to slow the server |
 
 ## Open levers, by expected size (Qwen4-35B-A3B)
 
