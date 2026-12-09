@@ -6130,3 +6130,28 @@ What follows: win the extra pass back before TF1 becomes the default. The MoE ga
 quantization (`ffn_gate_up_exps`), so that is not a lever. Open: RMS norm and q8_1 quantization in one kernel; the
 graph rebuilds at the KV-256 crossing and at the start of a wave; a traced HTTP run to see where TF1's extra HTTP time
 goes.
+
+### 2026-12-09 — Q4 session 15 on an RTX PRO 6000: vLLM's own settings per load give at most +7 % (8 clients) and +9 % (32), nothing at 1; no path to +10 % at every width
+
+RunPod secure, EUR-IS-2, RTX PRO 6000 Blackwell Server Edition at 600 W, driver 595.91.07, vLLM
+0.1.dev26393+gf247de72b. Pod 19:34-19:57 UTC at 2.69 USD/h, about 1.0 USD. Script `lab/q4/s15.sh`; results in
+`lab/q4/results/rtx6000_s15/sweep.txt`. The question: would IronMule's controller steering vLLM's CUDA path reach
++10 % over vLLM as sessions 9-14 ran it (FP8, MTP with 3 drafts)?
+
+HTTP, 3 repeats, medians; facts 18/18 for every arm that started:
+
+| arm | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| ref (MTP, 3 drafts) | 161.1 (62 ms) | 566.4 (94) | 1,177.3 (269) |
+| no speculation | 129.2 (56) | 472.8 (167) | 1,074.4 (249) |
+| 1 draft | 149.6 (60) | 565.7 (124) | 1,258.0 (256) |
+| 2 drafts | 160.4 (62) | 608.3 (92) | 1,281.8 (262) |
+| 4 drafts | 155.6 (64) | 536.7 (97) | 1,166.0 (264) |
+| 3 drafts, 16,384 batched tokens | 160.8 (62) | 567.0 (98) | 1,282.9 (254) |
+
+- Adaptive verification does not start for this model: its attention backend cannot trim verification requests
+  (3 drafts), and the QSA ring does not divide the block size (7 drafts).
+- Best per width against ref: 1 client 1.00x, 8 clients 1.074x (2 drafts), 32 clients 1.090x (16,384 batched
+  tokens; 2 drafts 1.089x). ref's own spread at 32 clients is 1,061-1,299, so the 32-client gain is within it.
+- The rule fixed before the data (1.10x at every width) is not met. Steering vLLM's settings does not reach +10 %
+  either, and at 1 client there is nothing to gain.
