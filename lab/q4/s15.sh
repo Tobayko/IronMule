@@ -37,7 +37,7 @@ dl() {
 }
 stamp "B: download, client venv"
 dl Qwen/Qwen4-35B-A3B-FP8 /models/fp8 > $W/dl_fp8.log 2>&1; echo "download rc=$?"
-python3 -m venv /opt/im && /opt/im/bin/pip install -q -e . > $W/pip.log 2>&1; echo "pip rc=$?"
+python3 -m venv /opt/im && /opt/im/bin/pip install -q -e ".[cpu]" > $W/pip.log 2>&1; echo "pip rc=$?"
 ready() {
   local end=$(( $(date +%s) + 1500 ))
   until curl -sf $1/v1/models > /dev/null; do
