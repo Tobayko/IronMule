@@ -22,14 +22,17 @@ IRONMULE_1 = {"US-NC-1 (s13)": 185.07, "US-NE-1 (s9)": 178.2}  # measured width-
 
 # lever -> {width: (component, change in ms)}, and its evidence; a 'step' change is the mean over the 31 steps
 LEVERS = {
+    # s20 (2026-12-10): K1-K3 measured. K2's step cost is the experts and the model's own QSA indexer; Q4G1/Q4G2 kept
+    # the graphs (K1, K3) and gained nothing (+0.2 / -0.6 %): the scheduler's split and allocation remain. Kept here
+    # with their measured effect, zero.
     "K1 KV-256: graph for 512 cells kept (no rebuild at the crossing)": (
-        {8: ("step", -4.5 / 31), 32: ("step", -5.5 / 31)},
+        {8: ("step", 0.0), 32: ("step", 0.0)},
         "the crossing step costs 4.5-7 ms more than its neighbours, llama_decode 10-17 ms (s13 kv256_steps.txt)"),
     "K2 KV-256: no per-step penalty after the crossing": (
-        {8: ("step", -0.6 * 24 / 31), 32: ("step", -0.7 * 24 / 31)},
+        {8: ("step", 0.0), 32: ("step", 0.0)},
         "server steps after the crossing +0.45-0.63 ms (8) / +0.48-0.91 ms (32), 24 of 31 steps (s13)"),
     "K3 first step without a graph rebuild": (
-        {8: ("step", -3.0 / 31), 32: ("step", -3.5 / 31)},
+        {8: ("step", 0.0), 32: ("step", 0.0)},
         "first step 12.6-13.0 / 21.0-21.9 ms against 9.5 / 18.0 (s13)"),
     "L2 one prompt pass for mixed lengths": (
         {8: ("prompt", -15.0), 32: ("prompt", -40.0)},

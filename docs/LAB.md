@@ -6325,3 +6325,12 @@ What follows: the KV-256 lever is closed. Its step cost is the experts and the m
 the scheduler's per-shape work (about 3-4 ms twice a wave, 1-2 %). The remaining large levers are the ones the
 playbook lists: one prompt pass for mixed lengths and a faster prompt pass. The prompt pass is where vLLM's first
 token at 8 and 32 clients is half of IronMule's.
+
+### 2026-12-10 - the time budget after s19 and s20 (`lab/q4/sim_budget.py`, s13 calibration)
+
+With K1-K3 at their measured zero, every lever still open (L2 one prompt pass, L3b host gap, L4 overlapped graph
+build, L5 16-bit hyper-connection streams, L6 chunked GDN) projects to 1.00x vLLM at 8 clients and 0.84x at 32 on
+the s13 host. +10 % at 32 needs a 765 ms wave against 1,133 now; the prompt component (527 ms) would have to fall to
+about 160 ms, about 3.3x faster. The expert matmuls alone take 144 ms of the 369 ms pass in Q4_K MMQ at about 30 %
+of the int8 peak. vLLM serves the FP8 checkpoint with tensor-core grouped GEMMs. No millisecond lever in the current
+GGUF path closes that; it needs a different prompt path (other weight format and GEMM), not more tuning.
