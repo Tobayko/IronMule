@@ -1,0 +1,14 @@
+s19 (2026-12-10, RTX PRO 6000 Blackwell, RunPod US-NC-3, IronMule 40a64d8, Qwen4-35B-A3B Q4_K_M + Q8_0 MTP)
+HTTP, 5 alternating rounds; def = QS1 (MTP_KS 1:3,2:0), mtp8 = MTP_KS 1:3,2:2,16:0 + IRONMULE_GGML_PAD_LAST=1
+def 1 tok/s [190.98, 195.92, 192.52, 188.24, 182.47] median 190.98 first p50 43.3
+def 8 tok/s [535.48, 525.35, 526.74, 532.16, 518.56] median 526.74 first p50 164.7
+def 32 tok/s [878.11, 881.23, 855.72, 878.37, 918.46] median 878.37 first p50 511.0
+mtp8 1 tok/s [191.16, 196.66, 192.23, 187.64, 186.54] median 191.16 first p50 43.3
+mtp8 8 tok/s [587.24, 384.77, 522.67, 479.55, 551.76] median 522.67 first p50 176.2
+mtp8 32 tok/s [883.39, 891.47, 858.97, 879.23, 924.42] median 883.39 first p50 512.7
+quality: def 18/18, mtp8 18/18
+8-client finish spread [first, last request done, s]:
+ def:  [311.1,311.3] [319.4,320.1] [318.9,319.6] [313.8,314.2] [324.0,324.5]
+ mtp8: [247.9,260.6] [386.5,424.0] [228.9,311.5] [252.3,354.4] [252.1,287.1]
+Rule fixed before data: adopt if mtp8/def >= 1.03 at 8, >= 0.99 at 1 and 32, facts 18/18.
+Result: 8 clients 0.992x -> not adopted.

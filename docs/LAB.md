@@ -6260,3 +6260,25 @@ Engine tok/s, two rounds each (MTP sidecar loaded in every arm):
 
 What follows: s19 over HTTP, GS2 "1:3,2:2,16:0" with LP1 (drafts at 1-15 requests, none from 16), against the
 default, with facts; then MT2 (the draft calls cost about 3 ms a step at 8 requests with 2 drafts).
+
+## 2026-12-10 - s19: MTP drafts at 2-15 requests over HTTP (not adopted)
+
+RunPod secure, US-NC-3, RTX PRO 6000 Blackwell Server Edition at 600 W. Pod 11:56-12:31 UTC at 2.69 USD/h, about
+1.6 USD. IronMule 40a64d8, Qwen4-35B-A3B Q4_K_M with the Q8_0 MTP sidecar. Script `lab/q4/s19.sh`; results in
+`lab/q4/results/rtx6000_s19/summary.txt`. Five alternating rounds over HTTP: def (QS1, `MTP_KS=1:3,2:0`) against
+mtp8 (`MTP_KS=1:3,2:2,16:0` with LP1).
+
+| clients | def tok/s median | mtp8 tok/s median | ratio |
+| --- | --- | --- | --- |
+| 1 | 190.98 | 191.16 | 1.001 |
+| 8 | 526.74 | 522.67 (384.8-587.2) | 0.992 |
+| 32 | 878.37 | 883.39 | 1.006 |
+
+Facts 18/18 in both arms. The rule fixed before the data (at least 1.03x at 8 clients) fails, so QS1 is unchanged.
+
+- Why the engine's +4 % disappears: at 8 clients MTP spreads the requests' finish times. Under def all eight end
+  within 1 s of each other (about 311-324 s into the run). Under mtp8 the first ends at 229-252 s, but the last at
+  260-424 s. Some prompts accept few drafts, and those requests run slower than plain decoding. Wall time follows
+  the slowest request, so the median is no faster, and in one round it is 27 % slower.
+- What follows: per-request draft control (drop drafts for a request whose acceptance stays low) is the lever that
+  could keep MTP's gain for the requests that accept drafts. Simulate it on s18's acceptance before another pod run.
