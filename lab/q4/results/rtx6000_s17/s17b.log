@@ -1,0 +1,32 @@
+== 11:15:15 s17b: MTP verify cost
+v0_a 8 571.45 ttft 140.3 step_ms 9.75 rows 8.0 steps 31 prefill_s 0.14 9c9a67516a5e7f25 {}
+v0_a 32 993.99 ttft 461.3 step_ms 17.96 rows 32.0 steps 31 prefill_s 0.46 7ba3769bd558928f {}
+v1_a 8 528.53 ttft 150.8 step_ms 13.33 rows 13.0 steps 22 prefill_s 0.15 b911c8c56f4d42b2 {}
+v1_a 32 891.63 ttft 493.7 step_ms 24.38 rows 50.9 steps 23 prefill_s 0.492 e57c35f784c5102d {}
+v2_a 8 538.24 ttft 149.6 step_ms 14.76 rows 17.4 steps 18 prefill_s 0.149 3e8fb995f299c0bc {}
+v2_a 32 811.09 ttft 487.6 step_ms 28.62 rows 63.3 steps 21 prefill_s 0.487 4fc236559cc0eb79 {}
+v3_a 8 476.21 ttft 151.6 step_ms 17.06 rows 22.4 steps 18 prefill_s 0.151 fe8e3b2e3d572c22 {}
+v3_a 32 596.29 ttft 490.1 step_ms 40.24 rows 65.4 steps 23 prefill_s 0.489 d8b219d9d5d666c6 {}
+v0_b 8 565.43 ttft 140.3 step_ms 9.9 rows 8.0 steps 31 prefill_s 0.14 9c9a67516a5e7f25 {}
+v0_b 32 979.77 ttft 461.7 step_ms 18.35 rows 32.0 steps 31 prefill_s 0.461 7ba3769bd558928f {}
+v1_b 8 548.75 ttft 147.2 step_ms 12.82 rows 13.0 steps 22 prefill_s 0.147 b911c8c56f4d42b2 {}
+v1_b 32 904.31 ttft 486.0 step_ms 24.08 rows 50.9 steps 23 prefill_s 0.485 e57c35f784c5102d {}
+v2_b 8 549.78 ttft 147.6 step_ms 14.47 rows 17.4 steps 18 prefill_s 0.147 3e8fb995f299c0bc {}
+v2_b 32 818.28 ttft 485.7 step_ms 28.31 rows 63.3 steps 21 prefill_s 0.485 4fc236559cc0eb79 {}
+v3_b 8 497.32 ttft 147.2 step_ms 16.4 rows 22.4 steps 18 prefill_s 0.147 fe8e3b2e3d572c22 {}
+v3_b 32 631.48 ttft 485.2 step_ms 37.29 rows 65.4 steps 23 prefill_s 0.484 d8b219d9d5d666c6 {}
+k=0 seqs 8 rows 8: 82 calls, call 9.20 ms (llama_decode 0.53, readback 8.48)
+k=0 seqs 32 rows 32: 82 calls, call 17.58 ms (llama_decode 1.23, readback 15.94)
+k=1 seqs 8 rows 8: 24 calls, call 8.69 ms (llama_decode 3.30, readback 6.83)
+k=1 seqs 8 rows 16: 32 calls, call 12.46 ms (llama_decode 0.96, readback 11.09)
+k=1 seqs 32 rows 32: 22 calls, call 20.86 ms (llama_decode 14.31, readback 10.29)
+k=1 seqs 32 rows 64: 34 calls, call 24.28 ms (llama_decode 2.47, readback 21.74)
+k=2 seqs 8 rows 8: 28 calls, call 9.00 ms (llama_decode 7.17, readback 6.22)
+k=2 seqs 8 rows 24: 22 calls, call 14.14 ms (llama_decode 1.35, readback 11.79)
+k=2 seqs 32 rows 32: 22 calls, call 20.85 ms (llama_decode 15.11, readback 11.17)
+k=2 seqs 32 rows 96: 24 calls, call 30.56 ms (llama_decode 3.62, readback 26.56)
+k=3 seqs 8 rows 8: 22 calls, call 8.39 ms (llama_decode 0.31, readback 7.87)
+k=3 seqs 8 rows 32: 20 calls, call 17.74 ms (llama_decode 6.07, readback 11.50)
+k=3 seqs 32 rows 32: 28 calls, call 26.76 ms (llama_decode 17.22, readback 10.87)
+k=3 seqs 32 rows 128: 16 calls, call 34.47 ms (llama_decode 3.16, readback 30.95)
+== 11:20:31 S17B-DONE

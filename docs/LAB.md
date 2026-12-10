@@ -6188,3 +6188,48 @@ What follows: at 32 clients TF1 needs one pass more than llama.cpp's equal split
 must run early), and that pass costs about 22 ms of GPU time whatever launches it. A CUDA graph or an overlapped
 graph build would not remove it. Making TF1 free needs time won elsewhere: the 36-43 ms before the first call, and
 the graph rebuilds at the start of a wave and at the KV-256 crossing (about 8 ms a wave).
+### 2026-12-10 — Q4 session 17 on an RTX PRO 6000: HL2 neutral on the GPU host; MTP loses at 8 and 32 requests only in the wave's tail
+
+RunPod secure, US-NC-3, RTX PRO 6000 Blackwell Server Edition at 600 W, 16 vCPUs. Pod 10:34-11:29 UTC at 2.69 USD/h,
+about 2.5 USD. Scripts `lab/q4/s17.sh` and `lab/q4/s17b.sh`; results in `lab/q4/results/rtx6000_s17/`.
+
+**HL1/HL2** (the HTTP handler's surrogate check by regex; handlers on reused threads). Locally, with the stand-in
+worker (`lab/q4/burst_lag.py`), the last request of a 32-burst reached the worker 7 ms sooner (45.5-49.9 -> 39.9-40.9
+ms, 4 alternating rounds). On the GPU host, 5 alternating rounds, medians: 8 clients 530.0 (old) / 525.9 (HL2) tok/s,
+32 clients 874.7 / 874.0; first token unchanged (167 / 509 ms). Within noise; HL2 stays on as built (it does no harm,
+and the rule's 0.99x margin was met at 32, missed by 0.8 % at 8, inside the spread).
+
+**HL2 + TF1**: 8 clients 520.8 tok/s (0.983x old), first token 110 ms; 32 clients 881.0 (1.007x), first token 119 ms
+(vLLM measured 264 ms on session 14's host); facts 18/18. The rule (at least old's tok/s at 8 and 32) is missed at 8,
+so TF1 stays opt-in.
+
+**MTP verify cost** (s17b; engine, traced, GS2 bands 1:3,2:k, two rounds):
+
+| rows a target call, 32 requests | call time | x plain |
+| --- | ---: | ---: |
+| 32 (plain) | 17.6 ms | 1.00 |
+| 64 (1 draft) | 24.3 ms | 1.38 |
+| 96 (2 drafts) | 30.6 ms | 1.74 |
+| 128 (3 drafts) | 34.5 ms | 1.96 |
+
+At 8 requests: 16 rows 12.5 ms against 9.2 (1.35x). Engine tok/s: 32 requests plain 980-994, 1 draft 892-904, 2
+drafts 811-818, 3 drafts 596-631; 8 requests plain 565 (round b), 1 draft 529-549, 2 drafts 538-550, 3 drafts 476-497.
+
+Decode time of one wave, steady verify steps against the tail:
+
+| | plain | 1 draft | 2 drafts |
+| --- | --- | --- | --- |
+| 32 requests | 568-583 ms | 649-658: 16 steps of 25.6 ms, tail 7 calls 144 ms, gaps (draft calls) 85 ms | 768-777: 11 steps, tail 254 ms |
+| 8 requests | 307-312 ms | 320-334: 16 steps of 13.2 ms, tail 6 calls 74 ms, gaps 40 ms | 318-326: 11 steps of 14.7 ms, tail 99 ms, gaps 57 ms |
+
+- In the steady phase MTP is cheaper per token than plain decoding: at 8 requests with 2 drafts about 7.7 ms a token
+  against 9.9, at 32 with 1 draft about 16.6 (25.6 + 3.5 ms draft call for 1.75 tokens) against 18.5.
+- It loses in the tail. Once the first request of a wave ends, its sequence id is a gap; the gap gets one placeholder
+  row (PAD4), a step must give every sequence the same rows, so drafting stops. From then on the stragglers get one
+  token a call, and the row count changes from call to call (64, 32, 29, 17, 3, 1), so every call rebuilds the graph
+  (llama_decode 10-24 ms instead of 1-2).
+- The draft calls cost 1.8 ms a step at 8 requests (1 draft), 3.5 at 32 (1 draft), 6.5 at 32 (2 drafts).
+
+What follows: MT1, placeholders of k+1 rows, so drafting goes on to the end of a wave at one row count (no graph
+rebuild, the stragglers get drafts); then MT2, cheaper draft calls. Expected from these numbers: decode -15 to -25 %
+at 8 requests, -5 to -10 % at 32, before MT2.
