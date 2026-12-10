@@ -19,28 +19,29 @@ MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf
 stamp() { echo "== $(date +%H:%M:%S) $*"; }
 EB="/opt/im/bin/python lab/pk1/engine_bench.py --gguf $G --seq-ctx 1024"
 BASE="IRONMULE_KG=0 IRONMULE_W4=0 IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192 IRONMULE_GGML_GATHER_ADAPT=3"
-MTPENV="IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128"
+MTPENV="IRONMULE_GGML_MTP=$MTP IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 ${EXTRA:-}"
+T=${TAG:-}  # a suffix for this variant's files (s18: TAG=_lp1 EXTRA=IRONMULE_GGML_PAD_LAST=1)
 stamp "s17b: MTP verify cost"
 for r in a b; do
   for k in 0 1 2 3; do
-    rm -f $W/trace_v_${k}_$r.txt
-    (env $BASE $MTPENV IRONMULE_GGML_MTP_KS=1:3,2:$k PK1_SPEC=1 IRONMULE_GGML_TRACE=$W/trace_v_${k}_$r.txt \
-       PK1_LABEL=v${k}_$r timeout 1500 $EB --widths 8,32 --repeats 1 > $W/eb_v${k}_$r.jsonl 2> $W/eb_v${k}_$r.err)
+    rm -f $W/trace_v${T}_${k}_$r.txt
+    (env $BASE $MTPENV IRONMULE_GGML_MTP_KS=1:3,2:$k PK1_SPEC=1 IRONMULE_GGML_TRACE=$W/trace_v${T}_${k}_$r.txt \
+       PK1_LABEL=v${T}${k}_$r timeout 1500 $EB --widths 8,32 --repeats 1 > $W/eb_v${T}${k}_$r.jsonl 2> $W/eb_v${T}${k}_$r.err)
     /opt/im/bin/python -c "
 import json,sys
 for r in map(json.loads,open(sys.argv[1])):
     if 'width' in r: print(sys.argv[2], r['width'], r['tok_s'], 'ttft', r['ttft_p50_ms'], 'step_ms', r.get('decode_ms'), 'rows', r.get('decode_rows'), 'steps', r.get('decode_steps'), 'prefill_s', r.get('prefill_s'), r['digest'], {k: v for k, v in r.items() if 'mtp' in k or 'draft' in k or 'accept' in k})
-" $W/eb_v${k}_$r.jsonl v${k}_$r
-    grep -E "Traceback|Error" $W/eb_v${k}_$r.err | head -2
+" $W/eb_v${T}${k}_$r.jsonl v${T}${k}_$r
+    grep -E "Traceback|Error" $W/eb_v${T}${k}_$r.err | head -2
   done
 done
-/opt/im/bin/python - $W <<'PY' | tee $W/verify_calls.txt
+/opt/im/bin/python - $W "$T" <<'PY' | tee $W/verify_calls$T.txt
 import collections, statistics, sys
-W = sys.argv[1]
+W, T = sys.argv[1], sys.argv[2]
 for k in (0, 1, 2, 3):
     by = collections.defaultdict(list)
     for r in "ab":
-        for line in open(f"{W}/trace_v_{k}_{r}.txt"):
+        for line in open(f"{W}/trace_v{T}_{k}_{r}.txt"):
             if line.startswith("#") or "seqs=" not in line:
                 continue
             f = line.split()
