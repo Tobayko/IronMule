@@ -163,13 +163,11 @@ step has room for it.
 
 ## Open levers, by expected size (Qwen4-35B-A3B)
 
-0. **The KV length crossing 256** (session 13).
-   - What: llama.cpp pads the KV length to 256. When the longest sequence passes 256 cells, the next step rebuilds
-     the graph (4-7 ms), and every later step costs 0.5-1.3 ms more. A wave also rebuilds on its first step.
-   - Expected: about -20 ms a wave at 8 clients (4 %), -25 to -30 ms at 32 (3 %), if the graph for 512 cells is kept
-     and the per-step penalty comes from work that can skip the padded cells. Profile the step before and after the
-     crossing first.
-   - This, not the HTTP server, explains most of the 1 ms a step that the server seemed to add (sessions 11-12).
+0. **The KV length crossing 256** (session 13; closed by session 20).
+   - The step cost after it is the expert matmuls growing over the wave (32 requests) and the QSA indexer starting
+     (8 requests), not KV padding. Graph caches in `llama_context` (Q4G1, Q4G2) removed the uncaptured steps and the
+     rebuild but not the time: the scheduler's split and allocation per shape change remain (about 3-4 ms twice a
+     wave). See LAB s20.
 
 1. **One prompt pass for mixed lengths.**
    - What: ragged-sequence variants of the GDN and ssm_conv kernels, and of qwen4exp's reshapes.

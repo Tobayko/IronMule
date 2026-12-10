@@ -6287,3 +6287,41 @@ Facts 18/18 in both arms. The rule fixed before the data (at least 1.03x at 8 cl
   whose wall time follows the slowest request, MTP at 8 clients only pays when every request accepts drafts, or
   when a draft step costs almost nothing extra. MTP at 2-15 requests is closed for this workload. The open levers
   are the prompt pass (about 22 ms of fixed GPU cost per pass) and the KV-256 graph rebuilds.
+
+## 2026-12-10 - s20: what the KV-256 crossing costs, and two graph caches that do not remove it
+
+RunPod secure, US-NE-1, RTX PRO 6000 Blackwell Server Edition at 600 W. Pod 12:34-13:25 UTC at 2.69 USD/h, about
+2.3 USD. Scripts `lab/q4/s20.sh`, `s20b.sh`, `s20c.sh`, `kv_cross.py`, `q4g1_apply.py`, `q4g2_apply.py`,
+`q4g2_srcs.py`; results in `lab/q4/results/rtx6000_s20/summary.txt`. Engine, plain decoding.
+
+Kernels per decode step before and after the longest KV length crosses 256 (nsys; nsys 2026.5 needs
+`--cuda-graph-trace=node`, or replayed steps show no kernels):
+
+- 32 requests: +0.6-0.7 ms a step after the crossing, nearly all in the expert matmuls (`mul_mat_q` 6.8 ms early in
+  the wave, 7.6-7.9 just before, 8.2-8.4 after). They grow over the whole wave as its tokens spread over more
+  experts; attention does not grow (0.27 -> 0.24 ms). The step growth is not a KV-padding cost.
+- 8 requests: +0.6-0.7 ms a step after the crossing from the QSA indexer starting (argsort 0.2 ms, indexer, mask,
+  extra rope and matmul calls). That is the model's own attention once a sequence's k-pools exceed top_k.
+- Each wave also pays at its start and at the crossing: the graph is rebuilt, the step runs uncaptured, and the next
+  step captures again (engine call 12-13 ms against 9 at 8 requests, 21-23 against 17-18 at 32).
+
+Two graph caches in `llama_context`, against llama.cpp's two arenas, 3 alternating rounds, digests equal in all arms:
+
+| | 8 requests tok/s | 32 requests tok/s |
+| --- | --- | --- |
+| s20b: 2 arenas / Q4G1 (4 arenas, a graph in the arena of its shape) | 579.7 / 581.0 | 1008.7 / 1010.1 |
+| s20c: 2 arenas / Q4G2 (Q4G1 + a kept graph allocated again, not built) | 584.3 / 580.9 | 1013.1 / 1012.4 |
+
+- Q4G1 removes the uncaptured steps (nsys: 8.3 and 9.2 ms spans instead of 16-18), but the 4-5 ms host gap stays.
+- Q4G2 keeps the graph (counted: from the second wave on, decode and prefill graphs are reused), but the step is no
+  faster. The host cost of a shape change is the scheduler's split and allocation of an 8,000-node graph, not the
+  build.
+- Two traps for reusing a graph in llama.cpp: `ggml_backend_sched_split_graph` rewrites the caller's node sources
+  to its own input copies, and `graph_optimize` reorders the caller's node array. Both must be put back.
+- Rule fixed before the data (equal digests, not slower, at least 1 % more at 8 or 32): not met by either. Neither
+  goes into the patch sets.
+
+What follows: the KV-256 lever is closed. Its step cost is the experts and the model's own indexer, and the rest is
+the scheduler's per-shape work (about 3-4 ms twice a wave, 1-2 %). The remaining large levers are the ones the
+playbook lists: one prompt pass for mixed lengths and a faster prompt pass. The prompt pass is where vLLM's first
+token at 8 and 32 clients is half of IronMule's.
