@@ -157,6 +157,23 @@ static const q4m1_weights * q4m1_get_weights(ggml_backend_cuda_context & ctx, co
     return &(q4m1_cache[src0->data] = w);
 }
 
+// cublasLt's heuristic for one FP8 GEMM shape, asked once (s23: a query a call left the GPU idle after the sync)
+static bool q4m1_algo(cublasLtHandle_t lt, cublasLtMatmulDesc_t op, cublasLtMatrixLayout_t la, cublasLtMatrixLayout_t lb,
+                      cublasLtMatrixLayout_t ld, cublasLtMatmulPreference_t pref, int64_t K, int64_t N, int64_t rows,
+                      int64_t batch, cublasLtMatmulAlgo_t * algo) {
+    static std::unordered_map<uint64_t, std::pair<bool, cublasLtMatmulAlgo_t>> cache;
+    const uint64_t key = (uint64_t) K << 48 ^ (uint64_t) N << 32 ^ (uint64_t) rows << 12 ^ (uint64_t) batch;
+    auto it = cache.find(key);
+    if (it == cache.end()) {
+        cublasLtMatmulHeuristicResult_t res;
+        int found = 0;
+        const bool ok = cublasLtMatmulAlgoGetHeuristic(lt, op, la, lb, ld, ld, pref, 1, &res, &found) == CUBLAS_STATUS_SUCCESS && found > 0;
+        it = cache.emplace(key, std::make_pair(ok, res.algo)).first;
+    }
+    *algo = it->second.second;
+    return it->second.first;
+}
+
 #define Q4M1_LT(x) do { cublasStatus_t s_ = (x); if (s_ != CUBLAS_STATUS_SUCCESS) { \
     GGML_LOG_ERROR("q4m1: cublasLt %d at line %d\n", (int) s_, __LINE__); return false; } } while (0)
 
@@ -267,13 +284,11 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     cublasLtMatmulPreference_t pref;
     Q4M1_LT(cublasLtMatmulPreferenceCreate(&pref));
     Q4M1_LT(cublasLtMatmulPreferenceSetAttribute(pref, CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &wsz, sizeof(wsz)));
-    cublasLtMatmulHeuristicResult_t res;
-    int found = 0;
-    Q4M1_LT(cublasLtMatmulAlgoGetHeuristic(lt, op, la, lb, ld, ld, pref, 1, &res, &found));
-    bool ok = found > 0;
+    cublasLtMatmulAlgo_t algo;
+    bool ok = q4m1_algo(lt, op, la, lb, ld, pref, K, N, rows, E, &algo);
     const float one = 1.0f, zero = 0.0f;
     if (ok) {
-        Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w, la, x8.get(), lb, &zero, d16.get(), ld, d16.get(), ld, &res.algo, ws, wsz, stream));
+        Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w, la, x8.get(), lb, &zero, d16.get(), ld, d16.get(), ld, &algo, ws, wsz, stream));
     }
     // the overflow rows of the busiest experts, one GEMM each
     for (const auto & [e, r] : extra) {
@@ -284,12 +299,10 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
         Q4M1_LT(cublasLtMatrixLayoutCreate(&xa, CUDA_R_8F_E4M3, K, N, K));
         Q4M1_LT(cublasLtMatrixLayoutCreate(&xb, CUDA_R_8F_E4M3, K, r, K));
         Q4M1_LT(cublasLtMatrixLayoutCreate(&xd, CUDA_R_16BF, N, r, N));
-        cublasLtMatmulHeuristicResult_t xr;
-        int xf = 0;
-        Q4M1_LT(cublasLtMatmulAlgoGetHeuristic(lt, op, xa, xb, xd, xd, pref, 1, &xr, &xf));
-        if (xf > 0) {
+        cublasLtMatmulAlgo_t xalgo;
+        if (q4m1_algo(lt, op, xa, xb, xd, pref, K, N, r, 1, &xalgo)) {
             Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w + e * N * K, xa, x8.get() + extra_at[e] * K, xb, &zero,
-                                   d16.get() + extra_at[e] * N, xd, d16.get() + extra_at[e] * N, xd, &xr.algo, ws, wsz, stream));
+                                   d16.get() + extra_at[e] * N, xd, d16.get() + extra_at[e] * N, xd, &xalgo, ws, wsz, stream));
         } else {
             ok = false;
         }
