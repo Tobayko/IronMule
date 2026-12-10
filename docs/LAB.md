@@ -6509,6 +6509,13 @@ RunPod secure, US-NC-2, RTX PRO 6000 Blackwell Server Edition at 600 W, 22:05-22
 - What is left of the 6.4 ms: the verify rows on the target (about 1.5 ms), the MTP layer on the GPU (about 1.7), the
   two llama_process calls' host time (about 2 ms each, beyond their GPU time) and the batch building (about 0.8).
 
-What follows: the batch could be filled in one call (a native batch-from-arrays entry instead of four calls a row),
-and the draft tokens read in one call; with those and the llama_process host time halved, the simulator's +20-30 %
-for MTP at 32 comes within reach. MT4 stays (exact, faster).
+Where MTP's 32-request loss really sits (s24/s25 numbers): its decode is already faster than plain decoding (21 steps
+of 24.4 ms = 512 ms against 31 of 18.0 = 558 ms). The loss is in the prompt pass: the MTP layer catches up on every
+prompt token (7,632 rows), so the first token comes 508-517 ms after the burst against 458-466. Reading the draft
+tokens in one call would not help: every `llama_get_sampled_token_ith` synchronizes, and the first per call waits for
+the MTP layer's GPU work, which dominates the 0.06 ms mean.
+
+What follows: the MTP prompt catch-up limited to each prompt's last positions (drafts only affect acceptance; the
+target verifies every one, so the output stays the target's): about -35 ms a 32-request burst; with the llama_process
+host time halved (about -2 ms a step) MTP at 32 would reach about 1.02x plain by this arithmetic: a few percent, not
+the +10 % at 32 clients. MT4 stays (exact, faster).
