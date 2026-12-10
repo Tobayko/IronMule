@@ -25,6 +25,7 @@ if [ ! -f $SRC/.q4g1 ]; then
   /opt/im/bin/python lab/q4/q4g1_apply.py $SRC && touch $SRC/.q4g1
 fi
 [ -f $SRC/.q4g2 ] || { /opt/im/bin/python lab/q4/q4g2_apply.py $SRC && touch $SRC/.q4g2; }
+[ -f $SRC/.q4g2s ] || { /opt/im/bin/python lab/q4/q4g2_srcs.py $SRC && touch $SRC/.q4g2s; }
 diff $W/llama-context.cpp.orig $SRC/llama-context.cpp > $W/llama-context.cpp.diff
 diff $W/llama-context.h.orig $SRC/llama-context.h > $W/llama-context.h.diff
 cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama -j 13 > $W/build_q4g1.log 2>&1
@@ -51,8 +52,10 @@ W = sys.argv[1]
 for w in (8, 32):
     for s in (2, 4):
         xs = [r for f in sorted(glob.glob(f"{W}/eb_k{s}_?.jsonl")) for r in map(json.loads, open(f)) if r.get("width") == w]
+        if not xs:
+            print(f"slots {s} width {w}: no results"); continue
         print(f"slots {s} width {w}: tok/s {[r['tok_s'] for r in xs]} median {statistics.median(r['tok_s'] for r in xs)} "
-              f"step {statistics.median(r['decode_ms'] for r in xs)} digests {sorted({r['digest'] for r in xs})}")
+              f"step {statistics.median(r['decode_ms'] for r in xs) if xs else None} digests {sorted({r['digest'] for r in xs})}")
 # decode calls of each wave from the traces: step index -> median call ms, to see the wave start and the crossing
 for s in (2, 4):
     for w in (8, 32):
