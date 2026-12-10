@@ -1,0 +1,35 @@
+# s18 (US-NC-3, RTX PRO 6000 Blackwell Server Edition, 600 W, driver 595.112.07): engine, MTP sidecar loaded in every
+# arm, GS2 bands 1:3,2:k; label: arm, requests, tok/s, first token p50, step ms, rows a step, steps, prefill s, digest
+# without LP1 (vK_r) and with LP1 (v_lp1K_r, IRONMULE_GGML_PAD_LAST=1)
+v0_a 8 576.91 ttft 139.0 step_ms 9.68 rows 8.0 steps 31 prefill_s 0.139 9c9a67516a5e7f25
+v0_a 32 998.86 ttft 459.9 step_ms 17.86 rows 32.0 steps 31 prefill_s 0.459 7ba3769bd558928f
+v1_a 8 551.24 ttft 146.9 step_ms 12.76 rows 13.0 steps 22 prefill_s 0.147 b911c8c56f4d42b2
+v1_a 32 906.76 ttft 485.8 step_ms 23.96 rows 50.9 steps 23 prefill_s 0.485 e57c35f784c5102d
+v2_a 8 552.63 ttft 146.8 step_ms 14.38 rows 17.4 steps 18 prefill_s 0.146 3e8fb995f299c0bc
+v2_a 32 825.52 ttft 485.3 step_ms 27.95 rows 63.3 steps 21 prefill_s 0.485 4fc236559cc0eb79
+v3_a 8 499.37 ttft 146.0 step_ms 16.35 rows 22.4 steps 18 prefill_s 0.146 fe8e3b2e3d572c22
+v3_a 32 644.98 ttft 484.2 step_ms 36.07 rows 65.4 steps 23 prefill_s 0.483 d8b219d9d5d666c6
+v0_b 8 584.5 ttft 137.6 step_ms 9.55 rows 8.0 steps 31 prefill_s 0.137 9c9a67516a5e7f25
+v0_b 32 1006.72 ttft 458.3 step_ms 17.65 rows 32.0 steps 31 prefill_s 0.457 7ba3769bd558928f
+v1_b 8 553.77 ttft 146.6 step_ms 12.67 rows 13.0 steps 22 prefill_s 0.146 b911c8c56f4d42b2
+v1_b 32 914.46 ttft 484.5 step_ms 23.69 rows 50.9 steps 23 prefill_s 0.484 e57c35f784c5102d
+v2_b 8 552.62 ttft 147.4 step_ms 14.37 rows 17.4 steps 18 prefill_s 0.147 3e8fb995f299c0bc
+v2_b 32 828.97 ttft 484.7 step_ms 27.79 rows 63.3 steps 21 prefill_s 0.484 4fc236559cc0eb79
+v3_b 8 492.92 ttft 146.8 step_ms 16.59 rows 22.4 steps 18 prefill_s 0.147 fe8e3b2e3d572c22
+v3_b 32 635.09 ttft 485.2 step_ms 36.56 rows 65.4 steps 23 prefill_s 0.484 d8b219d9d5d666c6
+v_lp10_a 8 583.93 ttft 137.9 step_ms 9.55 rows 8.0 steps 31 prefill_s 0.138 9c9a67516a5e7f25
+v_lp10_a 32 1004.98 ttft 458.9 step_ms 17.69 rows 32.0 steps 31 prefill_s 0.458 7ba3769bd558928f
+v_lp11_a 8 573.33 ttft 146.8 step_ms 12.64 rows 14.1 steps 21 prefill_s 0.146 b911c8c56f4d42b2
+v_lp11_a 32 937.12 ttft 485.1 step_ms 24.92 rows 59.1 steps 21 prefill_s 0.484 03441a4dfb10cb15
+v_lp12_a 8 606.43 ttft 146.4 step_ms 14.37 rows 21.3 steps 16 prefill_s 0.146 3e8fb995f299c0bc
+v_lp12_a 32 867.01 ttft 485.0 step_ms 29.67 rows 82.3 steps 19 prefill_s 0.484 2bd9a134a777977d
+v_lp13_a 8 484.41 ttft 148.4 step_ms 17.1 rows 25.6 steps 18 prefill_s 0.148 fe8e3b2e3d572c22
+v_lp13_a 32 665.34 ttft 484.4 step_ms 44.04 rows 106.4 steps 19 prefill_s 0.484 bbc3990d24f81e6e
+v_lp10_b 8 580.89 ttft 139.2 step_ms 9.58 rows 8.0 steps 31 prefill_s 0.139 9c9a67516a5e7f25
+v_lp10_b 32 1006.21 ttft 458.3 step_ms 17.67 rows 32.0 steps 31 prefill_s 0.457 7ba3769bd558928f
+v_lp11_b 8 571.08 ttft 146.8 step_ms 12.73 rows 14.1 steps 21 prefill_s 0.147 b911c8c56f4d42b2
+v_lp11_b 32 936.39 ttft 484.9 step_ms 24.98 rows 59.1 steps 21 prefill_s 0.484 03441a4dfb10cb15
+v_lp12_b 8 606.02 ttft 146.5 step_ms 14.4 rows 21.3 steps 16 prefill_s 0.146 3e8fb995f299c0bc
+v_lp12_b 32 866.81 ttft 483.9 step_ms 29.75 rows 82.3 steps 19 prefill_s 0.483 2bd9a134a777977d
+v_lp13_b 8 482.98 ttft 146.9 step_ms 17.29 rows 25.6 steps 18 prefill_s 0.147 fe8e3b2e3d572c22
+v_lp13_b 32 672.33 ttft 484.9 step_ms 43.64 rows 106.4 steps 19 prefill_s 0.484 bbc3990d24f81e6e

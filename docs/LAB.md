@@ -6233,3 +6233,30 @@ Decode time of one wave, steady verify steps against the tail:
 What follows: MT1, placeholders of k+1 rows, so drafting goes on to the end of a wave at one row count (no graph
 rebuild, the stragglers get drafts); then MT2, cheaper draft calls. Expected from these numbers: decode -15 to -25 %
 at 8 requests, -5 to -10 % at 32, before MT2.
+
+### 2026-12-10 — Q4 session 18 on an RTX PRO 6000: MTP with 2 drafts and LP1 is 4 % faster than plain decoding at 8 requests (engine); 32 requests still lose
+
+RunPod secure, US-NC-3, RTX PRO 6000 Blackwell Server Edition at 600 W. Pod 11:29-11:56 UTC at 2.69 USD/h, about
+1.2 USD. Script `lab/q4/s18.sh` (s17b without and with LP1, `IRONMULE_GGML_PAD_LAST=1`); results in
+`lab/q4/results/rtx6000_s18/engine.txt`.
+
+Engine tok/s, two rounds each (MTP sidecar loaded in every arm):
+
+| drafts from 2 requests on | 8 requests | 32 requests |
+| --- | --- | --- |
+| 0 (plain) | 576.9 / 584.5 / 583.9 / 580.9 | 998.9 / 1006.7 / 1005.0 / 1006.2 |
+| 1 | 551.2 / 553.8 | 906.8 / 914.5 |
+| 1 + LP1 | 573.3 / 571.1 | 937.1 / 936.4 |
+| 2 | 552.6 / 552.6 | 825.5 / 829.0 |
+| 2 + LP1 | **606.4 / 606.0** | 867.0 / 866.8 |
+| 3 + LP1 | 484.4 / 483.0 | 665.3 / 672.3 |
+
+- LP1 does what s17 suggested: with 2 drafts at 8 requests the wave takes 16 steps instead of 18, and the engine is
+  4.0 % faster than plain (606.2 against 582.2 tok/s, medians of all plain rounds).
+- At 32 requests MTP still loses (-7 % with 1 draft): 21 steps of 24.9 ms plus the draft calls against 31 of 17.7.
+- MTP's digests differ from plain decoding's (other row counts, other rounding); LP1 does not change them. So this is
+  an output-changing path and needs the facts check over HTTP.
+- Rule fixed before the data: a band at least 3 % faster goes to an HTTP check. 8 requests with 2 drafts + LP1 does.
+
+What follows: s19 over HTTP, GS2 "1:3,2:2,16:0" with LP1 (drafts at 1-15 requests, none from 16), against the
+default, with facts; then MT2 (the draft calls cost about 3 ms a step at 8 requests with 2 drafts).
