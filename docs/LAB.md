@@ -6369,12 +6369,27 @@ Q4_K_M's 33 GB); test-backend-ops MUL_MAT mxfp4 93/93 OK.
 
 - The prompt pass is no faster, and a 32-row step is 30 % slower; the start-up step prices show the MXFP4 path
   slower from 16 rows on (32 rows 21.4 against 15.9 ms, 256 rows 39.9 against 36.2).
-- The FP4 tensor cores do not pay at these shapes: 256 experts with about 30 rows each in the prompt pass and
-  about 1 row each in a 32-row step, where the matmuls are limited by weight reads and tile overhead, not by math.
-  The Q8_0 dense tensors also read more bytes than Q4_K_M's.
+- The FP4 tensor cores do not pay here: 256 experts with about 238 rows each in the 32-request prompt pass
+  (7,632 tokens x 8) and about 1 row each in a 32-row step. llama.cpp's MoE MMQ is not limited by the multiply
+  instruction at these shapes, so a faster one changes nothing. The Q8_0 dense tensors also read more bytes than
+  Q4_K_M's.
 - Rule fixed before the data (facts 18/18, HTTP tok/s at least 1.03x at 8 and 32): the engine gave 1.02x at 8 and
   0.86x at 32, so the HTTP phase was stopped; no quality check was needed.
 
 What follows: L7 is removed from the simulator's assumptions; with it measured, the open levers stay at 1.00x at 8
 and 0.84x at 32 (above). A faster prompt pass would need matmuls built for MoE shapes with few rows per expert (vLLM's
 fused MoE kernels on FP8), not a different weight type in llama.cpp's MMQ.
+
+### 2026-12-10 - what bounds the prompt pass's expert matmuls (llama.cpp 0c602eb source, arithmetic)
+
+- Work: 7,632 tokens x 8 experts x 3 matmuls of 2,048 x 512 per layer, about 15 TFLOP over 40 layers. At the card's
+  dense int8 peak (about 840 TOPS) that is about 18 ms; the expert weights (about 28 GB) read once take about 15 ms
+  at 1.8 TB/s. `mul_mat_q` takes 144 ms (s13), about 13 % of the int8 peak.
+- llama.cpp has no other fast route for MoE prompt matmuls on this card. With tensor cores, MoE always goes to
+  MMQ (`ggml_cuda_should_use_mmq`). MXFP4/NVFP4 use the same MMQ with FP4 `mma` (s21: no faster). F8_E4M3 MoE
+  (`MUL_MAT_ID`) is not an MMQ type: MMVF for few rows, else the cuBLAS fallback that synchronizes the stream (no
+  CUDA graph). `GGML_CUDA_FORCE_CUBLAS` is compile-time and would move decode off MMQ too.
+- A grouped MoE GEMM at 50 % of a tensor-core peak (vLLM's fused MoE on FP8 is of that kind) would take the 144 ms to
+  about 35, about -30 % of the pass. In the simulator that is about 0.85x vLLM at 32 clients alone, about 0.95-1.0x
+  with the other open levers. It is a kernel of its own (a CUTLASS-style grouped GEMM over Q4_K or FP8 experts,
+  with the ids sort of Q4U2), not a setting.
