@@ -642,8 +642,12 @@ def test_hl2_handler_threads_are_reused_across_requests():
         for _ in range(5):
             status, _ = request(server, "GET", "/health")
             assert status == 200
-        # the client can read a response before its thread is idle again, so a second thread may start
-        assert server._handler_threads <= 2
+            # the client can read a response before its thread is idle again; wait for that, then the next request
+            # must reuse it
+            deadline = time.monotonic() + 5
+            while server._handler_idle < server._handler_threads and time.monotonic() < deadline:
+                time.sleep(0.005)
+        assert server._handler_threads == 1
     finally:
         server.shutdown()
         server.server_close()
