@@ -16,6 +16,7 @@ the built library in `LLAMA_CPP_LIB_PATH`; nothing here installs anything.
 from __future__ import annotations
 
 import hashlib
+import contextlib
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from ironmule_devices import bindings, ggml_devices
+from . import ggml_profiles
 
 SEQS, SEQ_CTX, MAX_ROWS = 8, 2048, 16
 
@@ -46,7 +48,12 @@ THREADS = int(os.environ.get("IRONMULE_GGML_THREADS") or _usable_cores())
 # ROW1 (2026-11-12): sequences and per-sequence context can be raised for a run, e.g. 32 requests in one batch
 SEQS = int(os.environ.get("IRONMULE_GGML_SEQS", SEQS))
 SEQ_CTX = int(os.environ.get("IRONMULE_GGML_SEQ_CTX", SEQ_CTX))
-POLL = 50  # llama-server's default busy-wait level
+# Q4: rows a step may carry with drafts (16: DM1's measured CPU limit); MTP drafts for every running request need
+# about running x (k + 1) rows, e.g. 128 for 32 requests and 3 drafts
+MAX_ROWS = int(os.environ.get("IRONMULE_GGML_MAX_ROWS", MAX_ROWS))
+# llama-server's default busy-wait level; IRONMULE_GGML_POLL sets another (HC1, 2026-11-23: with every layer on the GPU the
+# CPU threads only run the small input split of each step and then spin, competing with the server's Python threads)
+POLL = int(os.environ.get("IRONMULE_GGML_POLL", 50))
 ENGINE_VERSION = 5  # 2 (GG2): warm-up of 8 prompts, staggered prompts; 3 (GG3): llama.cpp's options within 1.005;
 # 5 (ST1): a float32 KV cache ranks first in the autotune only 8 % ahead (rank_settings)
 OPTION_BOUND = 1.005  # GG3 (owner, 2026-11-11): a llama.cpp option serves within NUM1's bound of its default
@@ -55,6 +62,7 @@ OPTION_BOUND = 1.005  # GG3 (owner, 2026-11-11): a llama.cpp option serves withi
 # tokens per second at 16-32 requests when every waiting prompt that fits one call goes in, as llama-server does.
 # 0 (the default) means one call's size (the sequence length); a number sets the budget.
 PROMPT_BUDGET = int(os.environ.get("IRONMULE_GGML_PROMPT_BUDGET", 0))
+MAX_OUTPUTS_PER_SEQ = 8  # Q4: backend-sampled outputs of one sequence a call: the last token and speculation's 7 drafts
 PASSED_OVER = 8
 COLLECTIVE = os.environ.get("IRONMULE_GGML_COLLECTIVE", "1") != "0"  # SP4
 # PAD1: measure a step's price by its token count at the start (on GPUs; "1" also on CPUs, "0" never) and fill a step
@@ -63,6 +71,27 @@ COLLECTIVE = os.environ.get("IRONMULE_GGML_COLLECTIVE", "1") != "0"  # SP4
 # Only with one unified KV cache: per-sequence caches split a step whose sequences carry different token counts into
 # several passes (MG2 v5, 8 requests on a T4: 271 tok/s with the shared pool, 95 per-sequence, 150 per-sequence unpadded).
 PAD = os.environ.get("IRONMULE_GGML_PAD", "")
+# PAD4 (2026-12-06): with KV streams on a GPU, placeholder rows on free slots also for recurrent models (gaps between
+# running sequences, emptied whole) and placeholder streams that bring a step to a row count measured cheaper;
+# IRONMULE_GGML_FILL=0 turns both off
+FILL = os.environ.get("IRONMULE_GGML_FILL", "1") != "0"
+# PK8 (2026-12-07): on a recurrent model a placeholder stream stays in its slot from step to step ("parked"), continuing
+# the stream it found, instead of starting again at position 0 every step. A sequence that starts a step anew makes
+# llama.cpp gather every recurrent state of the step instead of updating them in place (llama_memory_recurrent's
+# get_rs_in_place with rs_z >= 0): on an RTX PRO 6000 a 32-request Qwen4-35B-A3B step with one placeholder took 22.0 ms
+# against 17.2 ms (docs/LAB.md, Q4 session 11). A parked slot is cleared when a request claims it and when the run
+# ends. Placeholders compute no logits and touch no other stream, so answers do not change. IRONMULE_GGML_PARK=0: off.
+PARK = os.environ.get("IRONMULE_GGML_PARK", "1") != "0"
+# LP1 (2026-12-07, opt-in IRONMULE_GGML_PAD_LAST=1): with MTP drafts, a request one token from its length limit gets
+# PAD5's guess rows like the others instead of none. KG3 gives every sequence of a step the fewest drafts any of them
+# has, so one request at its limit took the drafts of all 32 for that step; the rows past the limit are verified and
+# dropped (`take` ends the request at its limit). RTX PRO 6000, 32 requests of 32 tokens, one draft each: 47-54 rows a
+# step on average instead of 64 (docs/LAB.md, Q4 session 8).
+PAD_LAST = os.environ.get("IRONMULE_GGML_PAD_LAST") == "1"
+# PAD5 (2026-12-07): with one KV stream per sequence, MTP drafts of different lengths in one step are padded with
+# guesses (the last token again) to the longest, so the step stays one pass; KG3 alone cut every request to the
+# shortest, and one request without drafts left the whole step without any. IRONMULE_GGML_PAD5=0 turns it off.
+PAD5 = os.environ.get("IRONMULE_GGML_PAD5", "1") != "0"
 # KVD1 (experiment): llama.cpp's KV defragmentation threshold (0 = off, its default). Every step attends over the cells
 # up to the highest one in use, so a pool whose kept and running sequences drift up the cache pays for its holes.
 DEFRAG = float(os.environ.get("IRONMULE_GGML_DEFRAG", 0) or 0)
@@ -103,6 +132,15 @@ SPLIT = os.environ.get("IRONMULE_GGML_SPLIT", "layer")
 # give the prompt matmuls more rows per weight read. "1" turns packing on; the agent may choose it per machine.
 PACK = os.environ.get("IRONMULE_GGML_PACK", "") == "1"
 PACK_TOKENS = int(os.environ.get("IRONMULE_GGML_PACK_TOKENS", 8192))
+# TF1 (2026-12-08): first tokens early. A packed burst (PK1) goes in several native calls instead of one, cut where the
+# uncached prompt length changes (GG2 admits the shortest prompts first, so they hold the lowest sequence ids), until
+# n // 2 + 1 requests are covered; the rest share the last call. Each call's first tokens are streamed as soon as it
+# returns, instead of after the burst's last pass. The median time to the first token falls (lab/q4/sim_ttft.py: 515 ->
+# about 118 ms at 32 clients on an RTX PRO 6000, Qwen4-35B-A3B), at one more pass a burst (about +32 ms of prompt
+# work). Below TF1_MEDIAN_MIN prompts only the shortest run goes first: the same passes as llama.cpp's equal split,
+# so no extra work (8 clients: 163 -> about 98 ms). "1" turns it on.
+TF1 = os.environ.get("IRONMULE_GGML_TF1", "0") == "1"
+TF1_MEDIAN_MIN = int(os.environ.get("IRONMULE_GGML_TF1_MEDIAN_MIN", 16))
 # PK1: from idle, a packed engine gathers arrivals for up to GATHER_MS (until GATHER_QUIET_MS pass without one), so a
 # burst that reaches the server over a few milliseconds is prefilled in one call instead of one prompt first
 GATHER_S = float(os.environ.get("IRONMULE_GGML_GATHER_MS", 20)) / 1000
@@ -113,10 +151,193 @@ GATHER_QUIET_S = float(os.environ.get("IRONMULE_GGML_GATHER_QUIET_MS", 4)) / 100
 # burst's wall time). A single request still starts after the short gap.
 GATHER_BURST_S = float(os.environ.get("IRONMULE_GGML_GATHER_BURST_MS", 150)) / 1000
 GATHER_BURST_QUIET_S = float(os.environ.get("IRONMULE_GGML_GATHER_BURST_QUIET_MS", 25)) / 1000
+# GB1 (2026-11-23): after a burst, the next lone arrival is likely the first of another one. A100 pods 20 and 22: a
+# 32-client burst that reached the server over about 50 ms started its first request alone after the 4 ms gap (a 441-row
+# prefill of 217 ms) and the other 31 behind it, 2 of 3 waves on pod 22. For GATHER_BURST_MEMORY_S after a group of
+# several prompts, a lone arrival waits with the burst's window, once: if no other arrives, the memory is cleared.
+GATHER_BURST_MEMORY_S = float(os.environ.get("IRONMULE_GGML_GATHER_BURST_MEMORY_S", 30))
+# PK1-C (2026-11-24, opt-in IRONMULE_GGML_PK1C=1): the service hands a burst over in two parts, the first one to
+# three requests as a new group and the rest as joins 3 to over 60 ms later (A100 pod 32: its 32 HTTP requests admitted
+# over about 100 ms); with the 25 ms quiet gap the window closed between them in about half the 32-client waves and
+# the rest waited for a second prefill. Within GB1's memory the window then expects as many requests as the last run
+# held at its peak: while fewer have come it waits for GATHER_EXPECT_QUIET_S of quiet (within the burst limit), and it
+# ends at once when they are all there. Measured: one prefill call in 10 of 10 later 32-client waves against 6 of 10
+# without it, but no wave-time gain resolved against the packed call's own spread, and a lone request within the
+# memory waits up to the burst limit; so it stays off by default.
+PK1C = os.environ.get("IRONMULE_GGML_PK1C", "0") == "1"
+# GA1 (2026-12-07, opt-in IRONMULE_GGML_GATHER_ADAPT=<factor>): within a burst the quiet gap that ends the window is
+# factor x the largest gap between the burst's arrivals so far, at least GATHER_ADAPT_MIN_S and at most the burst's quiet
+# gap. RTX PRO 6000 (Q4 session 8): 8- and 32-request bursts reached the engine with gaps of at most 3.4 ms, then the
+# window waited out its 25 ms of quiet before the prompt pass (25 of the 190 ms to the first token at 8 clients).
+GATHER_ADAPT = float(os.environ.get("IRONMULE_GGML_GATHER_ADAPT", 0) or 0)
+GATHER_ADAPT_MIN_S = float(os.environ.get("IRONMULE_GGML_GATHER_ADAPT_MIN_MS", 6)) / 1000
+GATHER_EXPECT_QUIET_S = float(os.environ.get("IRONMULE_GGML_GATHER_EXPECT_QUIET_MS", 120)) / 1000
 UBATCH = int(os.environ.get("IRONMULE_GGML_UBATCH", 0) or 0)
+# PX1 (2026-11-24): with one KV stream per sequence llama.cpp splits a packed call sequentially: a pass takes the run of
+# consecutive sequence ids that all still have tokens and advances each by the fewest any of them has left. Prefix
+# reuse keeps a different number of template tokens in each stream (0-12 in the benchmark's later waves), so prompts of
+# the same length become unequal and a 32-request prefill ran as 8-14 passes instead of 2, each a full trip through
+# the model (A100 pod 32: 21.5 ms a pass, 0.335 ms a row, fitted over 60 calls). A packed group then keeps the same
+# prefix in every stream (the smallest), when that saves passes for at most PX1_ROWS rows recomputed per pass saved.
+# The recomputed tokens are computed as in any prefill. A100 pod 33 (one process, 12 ABBA pairs): 7 passes to 2 for 99
+# rows, prefill -95 ms in every pair; HTTP over two starts per arm: 32-client wave median -96 ms, first token p50 -105
+# ms, facts 18/18. On by default; IRONMULE_GGML_PX1=0 turns it off.
+# PX2 (2026-11-25): the fixed row limit becomes a cost decision. A packed engine on one KV stream per sequence times
+# native passes of its own sizes at its start (one sequence, logits on the last row only: 1, 8, 16, 32 rows, both sides
+# of PK2's cuBLAS threshold and two large sizes), and prices a split as the sum of its passes' interpolated times. Every
+# kept-prefix level of the group (cut every longer prefix to it) is priced with the passes it would really make, and
+# the cheapest is taken when it saves at least PX2_MARGIN_MS. Pods 32/33's calls fit 16.5 ms + 0.98 ms a row for passes
+# under 128 rows and 91 ms + 0.287 ms a row above (186 calls): repeat 1's 99 rows for 3 passes saved were refused by
+# the fixed limit and are worth about 45 ms. Without the measurement (or IRONMULE_GGML_PX2=0) the fixed limit decides.
+# A100 pod 34, paired 32-client waves on top of ADM1/ADM2/BF1: -9.2 ms (11 of 12 rounds); on by default.
+PX1 = os.environ.get("IRONMULE_GGML_PX1", "1") != "0"
+PX1_ROWS = int(os.environ.get("IRONMULE_GGML_PX1_ROWS", 32))
+PX2 = os.environ.get("IRONMULE_GGML_PX2", "1") != "0"
+PX2_MARGIN_S = float(os.environ.get("IRONMULE_GGML_PX2_MARGIN_MS", 2)) / 1000
+
+
+class _Emitter:
+    """DH2: calls each `emit(token)` in the order given, on one thread, while the engine thread runs native calls."""
+
+    def __init__(self) -> None:
+        import queue
+
+        self._queue: "queue.SimpleQueue[Any]" = queue.SimpleQueue()
+        self.error: BaseException | None = None
+        self._thread = threading.Thread(target=self._run, name="ironmule-emitter", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            if isinstance(item, threading.Event):  # drain(): everything before it is delivered
+                item.set()
+                continue
+            emit, token = item
+            try:
+                emit(token)
+            except BaseException as exc:  # noqa: BLE001 - raised by close() on the engine thread
+                if self.error is None:
+                    self.error = exc
+
+    def put(self, emit: Callable[[int], Any], token: int) -> None:
+        self._queue.put((emit, token))
+
+    def drain(self) -> None:
+        """Return once every token handed over so far is delivered."""
+        done = threading.Event()
+        self._queue.put(done)
+        done.wait()
+
+    def close(self) -> None:
+        """Every token handed over is delivered once this returns; the first delivery error is raised here."""
+        self._queue.put(None)
+        self._thread.join()
+        if self.error is not None:
+            raise self.error
+
+
+def split_shapes(seq_rows: dict[int, int], n_ubatch: int) -> list[int]:
+    """PX1: the rows of every pass llama.cpp's sequential split_equal makes of a packed call ({sequence id: rows})."""
+    left = {s: r for s, r in seq_rows.items() if r > 0}
+    shapes = []
+    while left:
+        ids = sorted(left)
+        run = [ids[0]]
+        for s in ids[1:]:
+            if s != run[-1] + 1:
+                break
+            run.append(s)
+        step = max(1, min(min(left[s] for s in run), max(1, n_ubatch // len(run))))
+        for s in run:
+            left[s] -= step
+            if left[s] <= 0:
+                del left[s]
+        shapes.append(step * len(run))
+    return shapes
+
+
+def split_passes(seq_rows: dict[int, int], n_ubatch: int) -> int:
+    """PX1: how many passes llama.cpp's sequential split_equal makes of a packed call ({sequence id: rows})."""
+    return len(split_shapes(seq_rows, n_ubatch))
+
+
+class PassCosts:
+    """PX2: seconds of one native pass of `rows` rows on this machine, interpolated between measured sizes ({rows:
+    seconds}); beyond the largest one, extended with the slope of the last two."""
+
+    def __init__(self, points: dict[int, float]):
+        self.points = sorted((int(r), float(t)) for r, t in points.items() if r > 0 and t > 0)
+        if len(self.points) < 2:
+            raise ValueError("pass costs need at least two measured sizes")
+
+    def __call__(self, rows: int) -> float:
+        pts = self.points
+        if rows <= pts[0][0]:
+            return pts[0][1]
+        for (r0, t0), (r1, t1) in zip(pts, pts[1:]):
+            if rows <= r1:
+                return t0 + (t1 - t0) * (rows - r0) / (r1 - r0)
+        (r0, t0), (r1, t1) = pts[-2], pts[-1]
+        return t1 + max(0.0, (t1 - t0) / (r1 - r0)) * (rows - r1)
+
+    def split(self, shapes: Sequence[int]) -> float:
+        return sum(self(r) for r in shapes)
+
+
+# BF1 (2026-11-25): a native call of BF1_ROWS rows or more fills llama.cpp's batch with numpy array copies instead of a
+# Python loop over its ctypes arrays (A100 pods 32/33: 13-16 ms of host batch build before every 32-client prefill of
+# about 7,500 rows); the rows point into one contiguous sequence-id array of the engine's own (kept with ADM2 on A100 pod
+# 34: -33.1 ms a 32-client wave together). "0" keeps the loop.
+BF1 = os.environ.get("IRONMULE_GGML_BF1", "1") != "0"
+BF1_ROWS = 64
+# PS1 (2026-11-25): with one KV stream per sequence, llama.cpp (patch ps1) merges the rectangular ubatches of one packed
+# call into one: every projection and row-wise operation runs once over all prompt rows, attention per rectangle with
+# its own mask and streams. The second large pass of a 32-client wave (about 68 ms of fixed cost a cuBLAS pass on A100
+# pod 34) goes, and so does the reason to cut kept prefixes: PX1/PX2 keep every stream's own prefix while it is on.
+# The native library reads IRONMULE_PS1 on every call. A100 pod 35: one process with fixed shapes -89.9 ms a 32-client
+# wave (10 of 10), 8 clients -50 ms; but in paired HTTP waves 3 of 16 merged prefills took about 0.45 s more (the
+# compute buffer regrown at a new maximum, the start's warm-up did not cover every shape), so the rule kept it out
+# (-82.5 ms median, 5 of 8 rounds). On by default since pod 36 (with ps1a below): paired 32-client waves -80.8 ms (8 of
+# 8 rounds), 8 clients -53 ms, facts 18/18, fresh starts 300.0 against 290.3 tok/s; "0" turns it off.
+# Embedded standalone users keep the legacy native defaults. A new product qualification
+# child receives the original caller's overrides separately from these import-installed values.
+_IMPLICIT_KERNEL_FLAGS = {key: "1" for key in ("IRONMULE_PS1", "IRONMULE_PK6") if key not in os.environ}
+PS1 = os.environ.get("IRONMULE_PS1", "1") == "1"
+# Pod 36 attributed the 0.45 s: ggml-alloc placed every layer's merged attention output with the graph's leafs, so all
+# 64 were live at once (2.1 MB a row), and each new largest call reallocated the compute buffer (14.0 -> 18.7 GB, 0.38 s
+# of host time in the free and the allocation). Patch set ps1a allocates it at its first reader; the buffer then stays
+# at its start-up size and no warm-up is needed.
+# PS1's start-up prefill (ps1_warm_up): "2" one merged call of the full micro-batch, "1" the pod 35 run 3 form, "0" none
+PS1_WARM = os.environ.get("IRONMULE_PS1_WARM", "0")
+os.environ["IRONMULE_PS1"] = "1" if PS1 else "0"
+# PK6 (2026-11-25): in a prompt step on the cuBLAS path the native library skips the f32 writes of SwiGLU and of the
+# fused add + RMS norm whose only readers are matmuls taking the fp16 copy the producer writes anyway (PK4), so about
+# 4 of 14 and 4 of 18 bytes an element of two bandwidth-bound kernels go (A100 pod 36 profile: 78 + 42 ms at 5,724
+# rows). Values unchanged: the skipped floats are not read. Read by the native library at every graph. On by default
+# since A100 pod 37: logits equal (max |difference| 0.0), 189 writes skipped a prefill graph, 7,632-row prefill
+# -28 ms (8 of 8 pairs); paired 32-client waves -38.8 ms (7 of 8); fresh starts 304.6 against vLLM's 276.9 tok/s.
+# "0" turns it off.
+PK6 = os.environ.get("IRONMULE_PK6", "1") == "1"
+os.environ["IRONMULE_PK6"] = "1" if PK6 else "0"
+# DH2 (2026-11-25): during decoding, the tokens' delivery (the worker's detokenizer and stream frames, about 0.6 ms for
+# 32 requests a step on A100 pod 34) runs on an emitter thread while the next native call runs (ctypes releases the
+# GIL there), instead of between two calls. Order per request is kept; the run waits for the emitter before it
+# returns. A100 pod 35, paired 32-client waves: no gain (+13.8 and -0.6 ms medians), so off by default; "1" turns it on.
+DH2 = os.environ.get("IRONMULE_GGML_DH2", "0") == "1"
+# DH1 (diagnostics, with the trace only): IRONMULE_GGML_STEPPROF=1 notes the median host time of each part of a run's
+# full-width decode steps (pilot and admission, selection, drafts and rows, the native call, observers, accepting and
+# streaming the tokens, the rest) as one "# stepprof" line per run
+STEPPROF = os.environ.get("IRONMULE_GGML_STEPPROF") == "1"
 # Diagnostics: IRONMULE_GGML_TRACE names a file that gets one line per native decode call (monotonic start, seconds,
 # rows, sequences, output rows); off by default
 TRACE = os.environ.get("IRONMULE_GGML_TRACE", "")
+# PF3 (diagnostics, with the trace only): IRONMULE_GGML_PAUSE names a file for ironmule.ggml_pause's samples of native
+# calls of IRONMULE_GGML_PAUSE_MIN_MS (1000) or more (a py-spy dump once a call passes IRONMULE_GGML_PAUSE_SPY_MS), and
+# adds per-call CPU, fault, run-delay and throttle deltas to every trace line
+PAUSE = os.environ.get("IRONMULE_GGML_PAUSE", "") if TRACE else ""
 
 
 def trace_note(label: str) -> None:
@@ -128,6 +349,13 @@ def trace_note(label: str) -> None:
 # matmuls run faster through dequantization + cuBLAS than through llama.cpp's MMQ kernels, and from which row count;
 # IRONMULE_CUBLAS_MIN_ROWS fixes the threshold instead (0 = never), IRONMULE_PK2=0 skips the measurement.
 PK2_AUTO = os.environ.get("IRONMULE_CUBLAS_MIN_ROWS") is None and os.environ.get("IRONMULE_PK2", "1") != "0"
+# PK2-M (2026-11-24, default): "mix" times the thresholds on a burst of half short (33-token) and half long prompts, as
+# the benchmark's eight clients send, and chooses by it. On one KV stream per sequence such a burst runs as two passes
+# (llama.cpp's split_equal), the short one of about 130 rows below every threshold "equal" measured. A100 pod 26,
+# Qwen3-32B, 8 clients: "mix" chose 128 rows ("equal" 256); engine waves 1.392 against 1.439 s, first token 746 against
+# 792 ms; over HTTP the first token came earlier in 3 of 3 repeats (median 824 against 869 ms), 170.7 against
+# 166.6 tok/s (ranges overlap), facts 18/18. "equal": the earlier calibration on eight equal prompts.
+PK2_CALIBRATION = os.environ.get("IRONMULE_PK2_CALIBRATION", "mix")
 # W4 (2026-11-19): on a CUDA GPU of compute capability 8.0 or newer, packed engines generate and tune IronMule's W4R
 # kernels for this GPU and GGUF (ironmule/w4_kernels.py, cached under IRONMULE_W4_CACHE) and hand them to the kg1 hook,
 # unless IRONMULE_KG_LIB names a library; measure_kg then keeps them only for the token counts where the step got
@@ -152,6 +380,31 @@ def fa1_version() -> int:
         return 0
 
 
+def model_is_recurrent(L: Any, model: Any) -> bool:
+    """Whether llama.cpp holds a recurrent state for this model (Mamba, RWKV, and hybrids such as Qwen3.5 and Qwen4);
+    False with bindings older than those functions."""
+    for name in ("llama_model_is_recurrent", "llama_model_is_hybrid"):
+        fn = getattr(L, name, None)
+        if fn is not None and model and bool(fn(model)):
+            return True
+    return False
+
+
+def has_field(struct: Any, name: str) -> bool:
+    """Whether a ctypes structure of the loaded bindings has this field: setting a missing one only adds a Python
+    attribute that llama.cpp never sees."""
+    return any(field[0] == name for field in type(struct)._fields_)
+
+
+def set_flash_attn(params: Any, on: bool) -> None:
+    """Flash attention on or off: a bool in 4227c9b's context parameters, `flash_attn_type` (1 enabled, 0 disabled,
+    -1 auto) in current llama.cpp (Q4, `tools/build_ggml.py --upstream`)."""
+    if has_field(params, "flash_attn_type"):
+        params.flash_attn_type = 1 if on else 0
+    else:
+        params.flash_attn = bool(on)
+
+
 def am1_function(L: Any) -> Any:
     """AM1: llama.cpp's `ironmule_set_argmax_only` toggle in the loaded library (native/ggml_patches/am1), or None."""
     import ctypes
@@ -165,6 +418,79 @@ def am1_function(L: Any) -> Any:
         return None
     fn.argtypes, fn.restype = [ctypes.c_int], None
     return fn
+
+
+# EM1 (2026-11-23): llama.cpp keeps a model's token embedding on the CPU ("very little benefit to offloading the input
+# layer"), so with every layer on the GPU a decode step still wakes the CPU threadpool for the rows of its tokens
+# (dequantized there and copied to the GPU), and the threads spin afterwards beside the server's Python threads. Builds
+# with the em1 patch take Q4_K / Q6_K rows on the GPU; the engine then places the embedding there and a step needs no
+# CPU work. Opt-in (IRONMULE_GGML_EM1=1): on an A100 with Qwen3-32B it gave the same tokens and saved only 10-15 ms of a
+# 2.4 s 32-prompt prefill (decode steps unchanged), and its extra GPU memory (the table, the step's input rows) made the
+# quality gate's KV-setting tuning run out of memory (2026-11-23, pod 22).
+EM1 = os.environ.get("IRONMULE_GGML_EM1", "0") == "1"
+EM1_TYPES = frozenset({"F32", "F16", "BF16", "Q4_0", "Q4_1", "Q5_0", "Q5_1", "Q8_0", "Q4_K", "Q6_K"})
+
+
+def _gguf_tensor_type(gguf: str, name: str) -> str | None:
+    """The type name of one tensor in a GGUF (llama.cpp's own reader), or None."""
+    root = Path(os.environ.get("IRONMULE_GGML_BINDINGS", "")) / "vendor" / "llama.cpp" / "gguf-py"
+    if root.exists() and str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    import gguf as gguf_py
+
+    for tensor in gguf_py.GGUFReader(gguf).tensors:
+        if tensor.name == name:
+            return tensor.tensor_type.name
+    return None
+
+
+def em1_overrides(L: Any, gguf: str) -> Any:
+    """EM1: a NULL-terminated `llama_model_tensor_buft_override` array that puts `token_embd.weight` in the CUDA
+    device's buffer, or None (switched off, no em1 patch in the build, not exactly one CUDA device, or an embedding
+    type whose rows the build cannot take on the GPU)."""
+    import ctypes
+
+    if not EM1:
+        return None
+    try:
+        folder = Path(L.llama_cpp._lib._name).parent if hasattr(L, "llama_cpp") else Path(os.environ.get("LLAMA_CPP_LIB_PATH", ""))
+        cuda = ctypes.CDLL(str(next(folder.glob("libggml-cuda.so*"))))
+        cuda.ironmule_em1.restype = ctypes.c_int
+        if cuda.ironmule_em1() != 1 or not cuda_kernel_device(L):
+            return None
+        if _gguf_tensor_type(gguf, "token_embd.weight") not in EM1_TYPES:
+            return None
+        cuda.ggml_backend_cuda_buffer_type.argtypes, cuda.ggml_backend_cuda_buffer_type.restype = [ctypes.c_int], ctypes.c_void_p
+        buft = cuda.ggml_backend_cuda_buffer_type(0)
+    except Exception:  # noqa: BLE001 - no CUDA library, a build without EM1, an unreadable header: llama.cpp's placement
+        return None
+    if not buft:
+        return None
+
+    class Override(ctypes.Structure):
+        _fields_ = [("pattern", ctypes.c_char_p), ("buft", ctypes.c_void_p)]
+
+    overrides = (Override * 2)()
+    overrides[0].pattern, overrides[0].buft = b"^token_embd\\.weight$", buft
+    overrides[1].pattern, overrides[1].buft = None, None
+    return overrides
+
+
+def _kg_forget_weights() -> None:
+    """IP1: tell the kernel library (IRONMULE_KG_LIB) that the model's weights were freed, so that its tile-order copies
+    are released and no record of the old addresses applies to the next model. Libraries without the call are left as
+    they are."""
+    import ctypes
+
+    path = os.environ.get("IRONMULE_KG_LIB", "")
+    if not path:
+        return
+    try:
+        fn = ctypes.CDLL(path).ironmule_kg_forget_weights
+    except (OSError, AttributeError):
+        return
+    fn.argtypes, fn.restype = [], None
+    fn()
 
 
 def pk2_set_min_rows(rows: int) -> int | None:
@@ -276,6 +602,10 @@ class Job:
     finished_ns: int = 0
     passed_over: int = 0
     context: Any = None  # speculation.NgramIndex over ids + tokens, kept up to date by the engine
+    tag: str | None = None  # PF1: the serving request's id, for the trace only
+    prefill_start_ns: int = 0  # PF1 (trace only): the start of the first native call with this prompt's rows
+    prefill_end_ns: int = 0  # PF1 (trace only): the end of the call with its last prompt row
+    seen_ns: int = field(default_factory=time.monotonic_ns)  # PF2: when the engine side made the job
 
     hardware_probe: bool = False  # measured device work, excluded from foreground arrival and admission histories
 
@@ -522,12 +852,15 @@ class GgmlEngine:
     collective: Any = None
     drafter: Any = None
     draft_refused: str | None = None
+    _burst_at = float("-inf")  # GB1: when the engine last gathered several prompts at once
+    _burst_peak = 0  # PK1-C: how many requests the last run held at once at most
+    _em1: Any = None  # EM1: the override array the model was loaded with (None: llama.cpp's own placement)
 
     def __init__(self, gguf: str, *, threads: int = THREADS, seqs: int = SEQS, seq_ctx: int = SEQ_CTX,
                  speculate: bool = True, max_rows: int = MAX_ROWS, flash_attn: bool = False,
                  kv_unified: bool = False, kv_f32: bool = False, kv_q8: bool = False, model: Any = None,
                  shared: bool = False, cap: int | None = None, draft_gguf: str | None = None,
-                 kernel_mask: bool = True):
+                 kernel_mask: bool = True, mtp_gguf: str | None = None):
         import numpy as np
 
         L = bindings()
@@ -547,9 +880,31 @@ class GgmlEngine:
             mparams.n_gpu_layers = self.gpu_layers
             if self.gpu_layers:
                 mparams.split_mode = SPLIT_MODES.get(SPLIT, 1)
+            if (mtp_gguf or os.environ.get("IRONMULE_GGML_MTP")) == "self" and speculate and has_field(mparams, "load_mtp"):
+                mparams.load_mtp = True  # Q4: the GGUF carries its MTP layer (unsloth's Qwen3.6 MTP GGUFs)
+            # EM1: with every layer on the GPU, the token embedding too (kept referenced while llama.cpp loads)
+            self._em1 = em1_overrides(L, gguf) if self.gpu_layers >= 999 else None
+            if self._em1 is not None:
+                import ctypes
+
+                mparams.tensor_buft_overrides = ctypes.cast(self._em1, ctypes.c_void_p)
+        restart_path = os.environ.get("IRONMULE_KG_RESTART_RECEIPT")
+        restart_pin = os.environ.get("IRONMULE_KG_RESTART_SHA256")
+        model_identity_before_load = None
+        if restart_path and restart_pin and model is None and self.gpu_layers and kernel_mask:
+            try:
+                model_identity_before_load = list(_file_identity(os.stat(gguf)))
+            except OSError:
+                pass  # ordinary model loading and calibration still report their own errors
         self.model = model or L.llama_model_load_from_file(str(gguf).encode(), mparams)
         if not self.model:
             raise ValueError(f"llama.cpp could not load {gguf}")
+        # Q4: a recurrent or hybrid model (Qwen3.5, Qwen4: Gated DeltaNet layers) keeps one state per sequence that
+        # cannot be cut back at will. Speculation rolls back through llama.cpp's snapshots (n_rs_seq); the shared
+        # pool, KG3's placeholder rows and a kept prefix that is not the whole held state are not used for it.
+        self.recurrent = model_is_recurrent(L, self.model)
+        if self.recurrent:
+            shared = False
         self.threads, self.max_rows, self.speculate = threads, max_rows, speculate
         self.prefix_reuse = PREFIX_REUSE
         self.prompt_tokens = self.reused_tokens = 0
@@ -560,7 +915,9 @@ class GgmlEngine:
         self._open(seqs, seq_ctx, flash_attn=flash_attn, kv_unified=kv_unified or self.shared, kv_f32=kv_f32,
                    kv_q8=kv_q8)
         self.steps = 0
+        trace_note("init warm_up begin")  # PF2: what the start runs before serving, with times
         self._warm_up()
+        trace_note("init check_argmax begin")
         self._argmax_only = self._check_argmax() if self.gpu_layers else None
         self.context_build_s = time.perf_counter() - context_started
         self.kg: dict[str, Any] = {}
@@ -575,20 +932,150 @@ class GgmlEngine:
         elif KG_LIB and self.gpu_layers and kernel_mask:
             # SD1 (2026-11-23): the library's token-count mask is one per process; a second engine in the same process
             # (a draft model, kernel_mask=False) must not measure and overwrite the served model's mask
-            self.kg = self.measure_kg(KG_LIB)
+            trace_note("init measure_kg begin")
+            def replay_qualified_masks():
+                """Install a broker-pinned, locally verified pair of W4 masks on a fresh engine."""
+                import ctypes
+                import inspect
+
+                from .ggml_binary import identity
+                from .kernel_gen import fingerprint
+
+                def is_digest(value):
+                    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+                if (not is_digest(restart_pin) or model_identity_before_load is None or self.shared or draft_gguf
+                        or os.environ.get("IRONMULE_KG4_SCOPE") or type(self).measure_kg is not GgmlEngine.measure_kg):
+                    return None
+                try:
+                    # A read-only broker mount supplies the file; its separately supplied digest binds the exact bytes.
+                    fd = os.open(restart_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                    with os.fdopen(fd, "rb") as stream:
+                        info = os.fstat(stream.fileno())
+                        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 131072:
+                            return None
+                        data = stream.read(131073)
+                    if len(data) != info.st_size or hashlib.sha256(data).hexdigest() != restart_pin:
+                        return None
+                    receipt = json.loads(data)
+                    created = receipt["created_s"]
+                    quality = receipt["quality"]
+                    if (receipt["schema"] != "ironmule.w4-restart-qualified.v1" or type(created) not in (int, float)
+                            or not 0 <= time.time() - created <= 86400 or type(quality["completed"]) is not int
+                            or quality["completed"] != 32 or type(quality["facts"]) is not int or quality["facts"] != 18
+                            or not is_digest(quality["output_sha256"])):
+                        return None
+                    bound = receipt["binding"]
+                    expected_model = bound["model_sha256"]
+                    saved_stat = bound["model_stat"]
+                    if (not is_digest(expected_model) or not isinstance(saved_stat, list) or len(saved_stat) != 5
+                            or any(type(v) is not int for v in saved_stat) or saved_stat[2] <= 0):
+                        return None
+                    now = list(_file_identity(os.stat(gguf)))
+                    if now != model_identity_before_load:
+                        return None
+                    if now != saved_stat and file_sha256(str(gguf)) != expected_model:
+                        return None
+                    flags = ("PS1", "PS1_WARM", "PS1_CONCAT", "PK6", "GGML_DH2", "SV5", "GGML_PACK",
+                             "GGML_UBATCH", "CUBLAS_MIN_ROWS", "CUDA_GRAPHS_ROWS")
+                    current_flags = {"IRONMULE_" + k: os.environ["IRONMULE_" + k] for k in flags}
+                    fp, native = fingerprint(), identity()
+                    if (not fp["driver"] or not fp["nvcc"] or not fp["cc"] or not is_digest(fp["generator"])
+                            or len(fp["devices"]) != 1 or not fp["devices"][0].get("uuid")
+                            or not all(is_digest(native["sha256"][key]) for key in
+                                       ("llama_backend_init", "ggml_init", "ggml_backend_reg_count", "backend/CUDA"))):
+                        return None
+                    current = {"model_sha256": expected_model, "model_stat": saved_stat, "native": native, "fp": fp,
+                               "w4_sha256": file_sha256(KG_LIB), "table_sha256": file_sha256(os.environ["IRONMULE_W4_TABLE"]),
+                               "settings": self.settings, "seqs": self.seqs, "seq_ctx": self.seq_ctx, "threads": self.threads,
+                               "max_rows": self.max_rows, "speculate": self.speculate, "gpu_layers": self.gpu_layers,
+                               "affinity": sorted(os.sched_getaffinity(0)), "flags": current_flags,
+                               "measure_kg_sha256": hashlib.sha256(inspect.getsource(GgmlEngine.measure_kg).encode()).hexdigest()}
+                    if json.dumps(current, sort_keys=True, allow_nan=False) != json.dumps(bound, sort_keys=True, allow_nan=False):
+                        return None
+                    mask = receipt["mask"]
+                    widths = (*range(1, 9), 16, 24, 32)
+                    tables = ("step_ms_off", "step_ms_on", "step_ms_q6k")
+                    if set(mask) != {"lib", "entries", "tokens_served", "q6k_tokens_served", *tables}:
+                        return None
+                    for name in tables:
+                        timings = mask[name]
+                        if (not isinstance(timings, dict) or set(timings) != {str(w) for w in widths}
+                                or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in timings.values())):
+                            return None
+                    bits = []
+                    for key in ("tokens_served", "q6k_tokens_served"):
+                        selected = mask[key]
+                        if (not isinstance(selected, list) or any(type(w) is not int or w not in widths for w in selected)
+                                or selected != sorted(set(selected))):
+                            return None
+                        bits.append(sum(1 << (w - 1) for t in selected for w in ((t,) if t <= 8 else range(t - 7, t + 1))))
+                    if mask["lib"] != os.path.basename(KG_LIB) or type(mask["entries"]) is not int or mask["entries"] < 1:
+                        return None
+                    lib = ctypes.CDLL(KG_LIB)
+                    lib.ironmule_kg_table.restype = ctypes.c_char_p
+                    if len(json.loads(lib.ironmule_kg_table())["entries"]) != mask["entries"]:
+                        return None
+                    setters = (lib.ironmule_kg_set_mask, lib.ironmule_kg_set_mask6)
+                    getters = (lib.ironmule_kg_get_mask, lib.ironmule_kg_get_mask6)
+                    for put, get in zip(setters, getters):
+                        put.argtypes, put.restype = [ctypes.c_uint32], None
+                        get.argtypes, get.restype = [], ctypes.c_uint32
+                    original = [get() for get in getters]
+                except Exception:  # noqa: BLE001 - an unavailable or incompatible receipt merely requests fresh measurement
+                    return None
+
+                try:
+                    for put, value in zip(setters, bits):
+                        put(value)
+                    if [get() for get in getters] != bits:
+                        raise ValueError("W4 mask readback differs")
+                    # Warm each real admitted graph shape once. _step_prices clears synthetic rows, retained prefixes
+                    # and pooled KV state at the end, just as the ordinary calibration does.
+                    self._step_prices(widths, repeats=1)
+                    if [get() for get in getters] != bits:
+                        raise ValueError("W4 mask changed during restart warm-up")
+                except Exception:
+                    for put, value in zip(setters, original):
+                        put(value)
+                    if [get() for get in getters] != original:
+                        raise RuntimeError("cannot restore the original W4 masks")
+                    self._clear()
+                    return None
+                self._kg_lib = lib
+                return {**mask, "restart_profile_reused": True}
+
+            restored = replay_qualified_masks() if restart_path and restart_pin else None
+            self.kg = restored if restored is not None else self.measure_kg(KG_LIB)
+        trace_note("init measure_pk2 begin")
         self.pk2: dict[str, Any] = self.measure_pk2() if PK2_AUTO and getattr(self, "pack", False) else {}
+        self.pass_costs: PassCosts | None = None
+        if (PX1 and PX2 and getattr(self, "pack", False) and self.gpu_layers and model is None
+                and not getattr(self, "settings", {}).get("kv_unified", True)):
+            trace_note("init measure_passes begin")
+            self.pass_costs = self.measure_pass_costs()
+            if os.environ.get("IRONMULE_PS1") == "1" and PS1_WARM != "0":
+                self.ps1_warm_up()
+        trace_note("init measure_padding begin")
         self.pad_to: dict[int, int] = {}
         self.pad_prices: dict[int, float] = {}
-        self.padded = 0
+        self.fill_to: dict[int, int] = {}
+        self.padded = self.filled = 0
+        streams_gpu = bool(self.gpu_layers) and not self.settings.get("kv_unified", True)
         if self.speculate and PAD != "0" and (self.gpu_layers or PAD == "1") and (
                 self.settings.get("kv_unified") or self.gpu_layers):  # PAD3: KV streams on a GPU pad evenly
             self.pad_to = self.measure_padding()
+        if streams_gpu and FILL and PAD != "0" and self.pool is None:  # PAD4: decode steps of 1 to seqs streams
+            trace_note("init measure_fill begin")
+            self.fill_prices = self.measure_fill(self.seqs)
+            self.fill_to = pad_table(self.fill_prices)
         self.drafter = None
         if draft_gguf and speculate:  # DM1: a small model of the same family drafts, this one verifies
             self.drafter = self._open_drafter(draft_gguf, threads)
         self.pilot = None
         # PI1: the decision network, with this machine's measured step costs; its cost measurement decodes past 256
         # tokens of one sequence, so a context too small for that (SEQ1's KV-size probe opens 256 cells) runs without it
+        trace_note("init pilot begin")
         if PILOT and model is None and seq_ctx >= 512:
             from .pilot import Pilot
 
@@ -596,6 +1083,34 @@ class GgmlEngine:
                           gpu=bool(self.gpu_layers))
             self.pilot = pilot if pilot.active else None
             self.pilot_refused = None if pilot.active else pilot.reason
+        # Q4: the model's own MTP head drafts (Qwen3.5, Qwen4: an mtp-*.gguf sidecar), opened after every start-up
+        # measurement so that its cache follows only served text; a kept prefix would need its rows too, so prefix
+        # reuse is off with it
+        self.mtp = None
+        mtp_gguf = mtp_gguf or os.environ.get("IRONMULE_GGML_MTP") or None
+        if mtp_gguf and speculate and self.drafter is None and model is None:
+            from .mtp import MtpDrafter
+
+            self.prefix_reuse = False
+            self._kept.clear()
+            self.mtp = self.drafter = MtpDrafter(self, mtp_gguf, k=int(os.environ.get("IRONMULE_GGML_MTP_K", 3)))
+        if TRACE:  # PF2: the start's choices that steer later calls
+            trace_note("init end")
+            import json as _json
+
+            with open(TRACE, "a") as fh:
+                fh.write("# init result " + _json.dumps({
+                    "pk2": self.pk2, "kg_tokens": (self.kg or {}).get("tokens_served"), "pad_to": self.pad_to,
+                    "pilot": self.pilot is not None, "argmax_only": self._argmax_only is not None,
+                    "context_build_s": round(self.context_build_s, 3)}, default=str) + "\n")
+
+    def _first_output(self, t: int) -> int:
+        """The first of t rows of one sequence that a measurement asks logits for. All of them, but with the device's
+        argmax at most the last MAX_OUTPUTS_PER_SEQ: llama.cpp's backend sampler takes no more of a sequence a call,
+        and detaching it for the call re-reserves the whole graph twice (25-110 ms on a T4 x2 with Qwen4, 2026-12-06),
+        and with whole logits rows a larger compute buffer, which ran a T4 out of memory. The logits rows left out
+        cost about a percent of the step (one lm_head pass reads its weights once); a served step never has more."""
+        return max(0, t - MAX_OUTPUTS_PER_SEQ) if getattr(self, "_greedy", None) else 0
 
     def _step_prices(self, counts: Any, repeats: int = 5) -> dict[int, float]:
         """Seconds of a step of t tokens of one sequence at positions 64+ (median of `repeats`), for each t in `counts`."""
@@ -605,11 +1120,12 @@ class GgmlEngine:
         prices: dict[int, float] = {}
         for t in counts:
             times = []
+            first = self._first_output(t)
             for _ in range(repeats + 1):
                 started = time.perf_counter()
-                self._decode([(bos, 64 + j, 0, True) for j in range(t)])
+                self._decode([(bos, 64 + j, 0, j >= first) for j in range(t)])
                 times.append(time.perf_counter() - started)
-                self.L.llama_memory_seq_rm(self.memory, 0, 64, -1)
+                self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
         self._clear()
         return prices
@@ -666,6 +1182,18 @@ class GgmlEngine:
         width = min(8, self.seqs)
         length = min(444, self.seq_ctx - 8, max(64, (len(ids) - 1) // width))
         group = [(seq, Job([bos] + ids[seq * length:(seq + 1) * length - 1], 1), 0) for seq in range(width)]
+        mix = PK2_CALIBRATION == "mix"
+        use_local_trial = (
+            os.environ.get("IRONMULE_TRIAL_LOCAL_CALIBRATION") == "1"
+            and mix and width == 8 and length == 444
+            and type(thresholds) is tuple and thresholds == (256, 512, 1024)
+            and type(repeats) is int and repeats == 3
+        )
+        if mix:  # PK2-M: half short prompts (the lowest sequence ids, as the server sorts them), half long
+            short = min(33, length)
+            group = [(seq, Job([bos] + ids[seq * length:seq * length + (short if seq < width // 2 else length) - 1], 1), 0)
+                     for seq in range(width)]
+            thresholds = tuple(sorted({128, *thresholds}))
 
         def burst() -> float:
             self._clear()
@@ -679,10 +1207,22 @@ class GgmlEngine:
             for t in arms:  # warm each path once (cuBLAS handles, dequantization buffers)
                 pk2_set_min_rows(t)
                 burst()
-            for _ in range(repeats):
+            for repeat in range(repeats):
                 for t in arms:
                     pk2_set_min_rows(t)
                     times[t].append(burst())
+                if use_local_trial and repeat == 1:
+                    bounds = {t: sorted(times[t]) for t in arms}
+                    if all(0 < low <= high <= 1.02 * low < math.inf for low, high in bounds.values()):
+                        # Allow additional drift beyond both observations before testing the original rules.
+                        lower = {t: 0.9975 * bounds[t][0] for t in arms}
+                        upper = {t: 1.0025 * bounds[t][1] for t in arms}
+                        fastest_lower = min(lower[t] for t in thresholds)
+                        fastest_upper = min(upper[t] for t in thresholds)
+                        # If the first threshold that could qualify must qualify, its choice is stable.
+                        first_possible = next(t for t in thresholds if lower[t] <= 1.02 * fastest_upper)
+                        if upper[first_possible] <= min(1.02 * fastest_lower, 0.95 * lower[0]):
+                            break
             med = {t: sorted(v)[len(v) // 2] for t, v in times.items()}
             # the smallest threshold within 2 % of the fastest: a single prompt of a few hundred rows gains too
             fastest = min(med[t] for t in thresholds)
@@ -702,8 +1242,80 @@ class GgmlEngine:
         finally:
             self._clear()
         pk2_set_min_rows(chosen)
-        return {"min_rows": chosen, "reason": reason, "rows": width * length,
+        return {"min_rows": chosen, "reason": reason, "rows": sum(len(job.ids) for _, job, _ in group),
+                "calibration": "mix" if mix else "equal",
                 "burst_ms": {str(t): round(1000 * v, 1) for t, v in med.items()}}
+
+    def measure_pass_costs(self, repeats: int = 3) -> PassCosts | None:
+        """PX2: the seconds of one native pass of t prompt rows (one sequence after a 64-token prefix, logits on its
+        last row only, as a prefill pass asks), median of `repeats` after one warm call, for small passes (1-32 rows),
+        both sides of PK2's cuBLAS threshold and two large passes. None where it cannot be measured; PX1's fixed limit
+        then decides."""
+        threshold = int((getattr(self, "pk2", None) or {}).get("min_rows") or 0)
+        room = min(self.seq_ctx, getattr(self, "batch_cap", self.seq_ctx)) - 64 - 8
+        large = max(256, 2 * threshold)
+        counts = {1, 8, 16, 32, large, 4 * large}
+        if threshold > 33:
+            counts |= {threshold - 1, threshold}
+        counts = sorted(t for t in counts if t <= room)
+        if len(counts) < 4:
+            return None
+        bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+        points: dict[int, float] = {}
+        try:
+            self._clear()
+            self._decode([(bos, j, 0, j == 63) for j in range(64)])
+            for t in counts:
+                times = []
+                for _ in range(repeats + 1):
+                    started = time.perf_counter()
+                    self._decode([(bos, 64 + j, 0, j == t - 1) for j in range(t)])
+                    times.append(time.perf_counter() - started)
+                    self._rewind(0, 64, bos)
+                points[t] = sorted(times[1:])[len(times[1:]) // 2]
+            costs = PassCosts(points)
+        except Exception:  # noqa: BLE001 - PX1's fixed limit decides without it
+            return None
+        finally:
+            self._clear()
+        if TRACE:
+            trace_note("pass_costs " + json.dumps({str(r): round(1000 * t, 2) for r, t in points.items()}))
+        return costs
+
+    def ps1_warm_up(self) -> None:
+        """PS1: one packed prefill of the most rectangles a call merges (every stream a different length), so that the
+        compute buffer reaches its size for merged calls at the start. A100 pod 35: merged prefills whose rectangles
+        changed from call to call regrew the buffer at every new maximum (about 0.45 s each, 5 of 13 32-client waves).
+        Nothing of it stays in the cache."""
+        bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+        cap = min(getattr(self, "batch_cap", self.seq_ctx), UBATCH or 512)
+        n = self.seqs
+        if PS1_WARM == "1":  # the pod 35 run 3 form: 32 lengths, two merged calls of 16 rectangles
+            step = max(1, (2 * cap // max(1, n) - 40) // max(1, n - 1))
+            lengths = [min(self.seq_ctx - 8, 40 + step * s) for s in range(n)]
+            while sum(lengths) > cap and lengths[-1] > 41:
+                lengths = [max(1, x - 1) if x > 40 else x for x in lengths]
+        else:  # PS1_WARM "2": one merged call of n_ubatch rows in at most 16 rectangles (pairs of streams alike)
+            pairs = max(1, min(16, n // 2))
+            per = [1 + k for k in range(pairs)]  # rising lengths, scaled to fill the call
+            scale = cap / (2 * sum(per))
+            lengths = []
+            for s in range(n):
+                k = min(s // 2, pairs - 1)
+                lengths.append(max(1, min(self.seq_ctx - 8, int(per[k] * scale))))
+            short = cap - sum(lengths)  # the rest to the last pair, alike, so it stays one rectangle
+            lengths[-2] = max(1, min(self.seq_ctx - 8, lengths[-2] + short // 2))
+            lengths[-1] = max(1, min(self.seq_ctx - 8, lengths[-1] + short - short // 2))
+        rows = [(bos, j, s, j == lengths[s] - 1) for s in range(n) for j in range(lengths[s])]
+        try:
+            self._clear()
+            started = time.perf_counter()
+            self._decode(rows)
+            trace_note(f"ps1 warm_up rows {len(rows)} ms {1000 * (time.perf_counter() - started):.1f}")
+        except Exception:  # noqa: BLE001 - only the buffer's first growth moves into serving
+            pass
+        finally:
+            self._clear()
 
     def measure_kg(self, path: str, repeats: int = 7) -> dict[str, Any]:
         """KG1: the step for 1-8 tokens (KG4: and 16, 24, 32) with the generated kernels on and off (alternating, median
@@ -763,15 +1375,40 @@ class GgmlEngine:
         prices: dict[int, float] = {}
         for t in range(1, self.max_rows + 1):
             times = []
+            first = self._first_output(t)
             for _ in range(repeats + 1):
                 started = time.perf_counter()
-                self._decode([(bos, 64 + j, 0, True) for j in range(t)])
+                self._decode([(bos, 64 + j, 0, j >= first) for j in range(t)])
                 times.append(time.perf_counter() - started)
-                self.L.llama_memory_seq_rm(self.memory, 0, 64, -1)
+                self._rewind(0, 64, bos)
             prices[t] = sorted(times[1:])[len(times[1:]) // 2]
         self._clear()
         self.pad_prices = prices
         return pad_table(prices)
+
+    def measure_fill(self, upto: int, repeats: int = 5) -> dict[int, float]:
+        """PAD4: a decode step's seconds with 1 to `upto` sequences of one row each (median of `repeats`), the shape
+        of a serving step; each sequence first holds 64 tokens, then moves on by its decoded rows."""
+        bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+        n = max(1, min(upto, self.seqs))
+        self._clear()
+        group = max(1, self.batch_cap // 64)
+        for start in range(0, n, group):
+            self._decode([(bos, j, s, j == 63) for s in range(start, min(n, start + group)) for j in range(64)])
+        pos = [64] * n
+        prices: dict[int, float] = {}
+        for t in range(1, n + 1):
+            times = []
+            for _ in range(repeats + 1):
+                rows = [(bos, pos[s], s, True) for s in range(t)]
+                started = time.perf_counter()
+                self._decode(rows)
+                times.append(time.perf_counter() - started)
+                for s in range(t):
+                    pos[s] += 1
+            prices[t] = sorted(times[1:])[len(times[1:]) // 2]
+        self._clear()
+        return prices
 
     def measure_costs(self) -> dict[str, float]:
         """PI1: what a step costs on this machine, for the Pilot's features (seconds): one row at a 64-token context,
@@ -849,8 +1486,13 @@ class GgmlEngine:
         for i, (token, pos, seq, logits) in enumerate(rows):
             b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, pos, 1, int(logits)
             b.seq_id[i][0] = seq
-        if self.L.llama_decode(self.ctx, b) != 0:
-            raise RuntimeError("llama_decode failed")
+        seqs = sorted({row[2] for row in rows if row[3]})
+        self._raw_logits(True, seqs)  # whole rows: the probability, not only the argmax
+        try:
+            if self.L.llama_decode(self.ctx, b) != 0:
+                raise RuntimeError("llama_decode failed")
+        finally:
+            self._raw_logits(False, seqs)
         out = []
         for i, (_, _, _, logits) in enumerate(rows):
             if logits:
@@ -862,7 +1504,7 @@ class GgmlEngine:
     def _open(self, seqs: int, seq_ctx: int, *, flash_attn: bool = False, kv_unified: bool = False,
               kv_f32: bool = False, kv_q8: bool = False) -> None:
         """A context of `seqs` sequences of `seq_ctx` tokens on the loaded model, with its batch and thread pool."""
-        from .speculation import StepPolicy
+        from .speculation import MAX_DRAFT, StepPolicy
 
         L, threads = self.L, self.threads
         params = L.llama_context_default_params()
@@ -879,8 +1521,13 @@ class GgmlEngine:
             physical = min(logical, UBATCH or physical)
         params.n_ctx, params.n_batch, params.n_ubatch = seqs * seq_ctx, logical, physical
         params.n_seq_max, params.n_threads, params.n_threads_batch = ids, threads, threads
-        params.flash_attn, params.kv_unified = bool(flash_attn), bool(kv_unified)  # GG1: measured at the first start
-        if DEFRAG > 0:  # KVD1: llama.cpp compacts the cache when holes reach this share of its attended range
+        set_flash_attn(params, flash_attn)  # GG1: measured at the first start
+        params.kv_unified = bool(kv_unified)
+        if getattr(self, "recurrent", False) and has_field(params, "n_rs_seq"):
+            params.n_rs_seq = MAX_DRAFT  # Q4: rejected drafts are rolled back out of the recurrent state
+        if has_field(params, "n_outputs_max_per_seq"):  # Q4: a verify row per draft under backend sampling
+            params.n_outputs_max_per_seq = MAX_OUTPUTS_PER_SEQ
+        if DEFRAG > 0 and has_field(params, "defrag_thold"):  # KVD1: compaction at this share of holes (4227c9b)
             params.defrag_thold = DEFRAG
         if kv_f32:  # GG1, second amendment: the KV cache in full precision (GGML_TYPE_F32) instead of f16
             params.type_k = params.type_v = 0
@@ -896,6 +1543,7 @@ class GgmlEngine:
         self.ctx = L.llama_init_from_model(self.model, params)
         if not self.ctx:
             raise ValueError("llama.cpp could not create a context")
+        self._greedy = self._backend_greedy(ids)
         self._threadpool = self._attach_threadpool(threads, POLL)
         self.vocab = L.llama_model_get_vocab(self.model)
         self.n_vocab = L.llama_vocab_n_tokens(self.vocab)
@@ -903,6 +1551,7 @@ class GgmlEngine:
         self.seqs, self.seq_ctx = seqs, seq_ctx
         self.batch_cap = max(logical, self.max_rows)
         self.batch = L.llama_batch_init(self.batch_cap, 0, seqs)
+        self._bf1 = self._bf1_views(self.batch, self.batch_cap)
         self.policy = StepPolicy(self.max_rows) if self.speculate else None
         if self.speculate and COLLECTIVE and getattr(self, "collective", None) is None:
             from .speculation import CollectiveIndex
@@ -910,6 +1559,7 @@ class GgmlEngine:
             self.collective = CollectiveIndex()  # SP4: drafts from other requests' answers
         self._free = list(range(seqs))
         self._kept: dict[int, list[int]] = {}  # free sequence -> the tokens its KV still holds (prefix reuse)
+        self._parked: set[int] = set()  # PK8: free sequences whose streams hold placeholder rows
         self.pool = SharedPool(self, seqs * seq_ctx, self.cap, ids, MAX_DRAFT_SLACK) if shared else None
         if shared:
             self.settings["shared_prefix"] = True
@@ -1013,19 +1663,167 @@ class GgmlEngine:
     # --- decode calls -------------------------------------------------------------------------------------------------
     def _decode(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
         if TRACE:
-            started = time.monotonic()
-            out = self._decode_once(rows, evict=evict)
+            probe = getattr(self, "_pause_probe", None)
+            if PAUSE and probe is None:
+                from ironmule.ggml_pause import PauseProbe
+
+                probe = self._pause_probe = PauseProbe(
+                    PAUSE, float(os.environ.get("IRONMULE_GGML_PAUSE_MIN_MS", 1000)),
+                    spy_ms=float(os.environ.get("IRONMULE_GGML_PAUSE_SPY_MS", 0)))
+            if probe is not None:
+                probe.begin()
+            started_ns = time.monotonic_ns()
+            try:
+                out = self._decode_once(rows, evict=evict)
+            finally:
+                ended_ns = time.monotonic_ns()
+                pause_fields = probe.end(f"rows={len(rows)}") if probe is not None else ""
+            # PF1: a row inside its request's prompt is a prompt row, one past it decodes, one of a sequence without a
+            # request is a KG3 placeholder. Times around the call are taken where llama.cpp returns anyway: no added
+            # synchronisation.
+            jobs = getattr(self, "_tl_jobs", None) or {}
+            seqs = sorted({r[2] for r in rows})
+            prompt_rows = filler_rows = 0
+            for r in rows:
+                job = jobs.get(r[2])
+                if job is None:
+                    filler_rows += 1
+                elif r[1] < len(job.ids):
+                    prompt_rows += 1
+            for seq in seqs:
+                job = jobs.get(seq)
+                if job is not None and not job.prefill_end_ns and any(r[2] == seq and r[1] < len(job.ids) for r in rows):
+                    job.prefill_start_ns = job.prefill_start_ns or started_ns
+                    if any(r[2] == seq and r[1] + 1 == len(job.ids) for r in rows):
+                        job.prefill_end_ns = ended_ns
             with open(TRACE, "a") as fh:
-                fh.write(f"{started:.6f} {time.monotonic() - started:.6f} {len(rows)} "
-                         f"{len({r[2] for r in rows})} {sum(1 for r in rows if r[3])}\n")
+                # PF2: the batch built on the host, llama_decode, then the readback of the sampled rows (ms)
+                built, decoded = getattr(self, "_tl_marks", (started_ns, ended_ns))
+                fh.write(f"{started_ns / 1e9:.6f} {(ended_ns - started_ns) / 1e9:.6f} {len(rows)} {len(seqs)} "
+                         f"{sum(1 for r in rows if r[3])} {prompt_rows} {len(rows) - prompt_rows - filler_rows} "
+                         f"{filler_rows} seqs={','.join(map(str, seqs))} b={(built - started_ns) / 1e6:.3f} "
+                         f"l={(decoded - built) / 1e6:.3f} r={(ended_ns - decoded) / 1e6:.3f}{pause_fields}\n")
             return out
         return self._decode_once(rows, evict=evict)
 
+    def _bf1_views(self, batch: Any, cap: int) -> dict[str, Any] | None:
+        """BF1: numpy views of the batch's arrays, and one contiguous sequence-id array the rows point into."""
+        import ctypes
+
+        np = self.np
+        try:
+            # llama.cpp's own per-row arrays (their addresses: an indexed pointer is a view of its slot), given back
+            # before its free
+            own = [ctypes.cast(batch.seq_id[i], ctypes.c_void_p).value for i in range(cap)]
+            seq = np.zeros(cap, dtype=np.int32)
+            base = seq.ctypes.data
+            kind = type(batch.seq_id[0])
+            for i in range(cap):
+                batch.seq_id[i] = ctypes.cast(base + 4 * i, kind)
+            return {"own": own, "seq": seq,
+                    "token": np.ctypeslib.as_array(batch.token, shape=(cap,)),
+                    "pos": np.ctypeslib.as_array(batch.pos, shape=(cap,)),
+                    "n_seq": np.ctypeslib.as_array(batch.n_seq_id, shape=(cap,)),
+                    "logits": np.ctypeslib.as_array(batch.logits, shape=(cap,))}
+        except Exception:  # noqa: BLE001 - the per-row loop fills it
+            return None
+
+    def _backend_greedy(self, n_seq: int) -> list[Any]:
+        """Q4: current llama.cpp picks each output row's argmax on the device when every sequence has a greedy backend
+        sampler, and then copies no logits row to the host (Qwen4: 248,320 floats a row). [] where the bindings lack it
+        (4227c9b, whose AM1 patch does the same) or IRONMULE_BACKEND_ARGMAX=0."""
+        L = self.L
+        if (os.environ.get("IRONMULE_BACKEND_ARGMAX", "1") == "0" or not hasattr(L, "llama_set_sampler")
+                or not hasattr(L, "llama_get_sampled_token_ith")):
+            return []
+        chains = []
+        for seq in range(n_seq):
+            chain = L.llama_sampler_chain_init(L.llama_sampler_chain_default_params())
+            L.llama_sampler_chain_add(chain, L.llama_sampler_init_greedy())
+            chains.append(chain)
+            if not L.llama_set_sampler(self.ctx, seq, chain):
+                for done, other in enumerate(chains[:-1]):
+                    L.llama_set_sampler(self.ctx, done, None)
+                for other in chains:
+                    L.llama_sampler_free(other)
+                return []
+        return chains
+
+    def _raw_logits(self, on: bool, seqs: Sequence[int]) -> None:
+        """Detach (on) or re-attach the greedy backend samplers of `seqs`, for a call that reads whole logits rows. A
+        chain is initialised once by llama.cpp, so a re-attached sequence gets a new one and the detached one is freed."""
+        L, greedy = self.L, getattr(self, "_greedy", None) or []
+        for seq in seqs:
+            if seq >= len(greedy):
+                continue
+            if on:
+                L.llama_set_sampler(self.ctx, seq, None)
+                continue
+            chain = L.llama_sampler_chain_init(L.llama_sampler_chain_default_params())
+            L.llama_sampler_chain_add(chain, L.llama_sampler_init_greedy())
+            if not L.llama_set_sampler(self.ctx, seq, chain):
+                L.llama_sampler_free(chain)
+                raise RuntimeError(f"llama.cpp refused a greedy sampler for sequence {seq}")
+            L.llama_sampler_free(greedy[seq])
+            greedy[seq] = chain
+
     def _decode_once(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
+        mtp = getattr(self, "mtp", None)
+        if mtp is not None and getattr(mtp, "defer", None) is not None:
+            mtp.flush()  # MF1: a deferred catch-up reads the target's rows of the last call, before they change
+        out = self._decode_native(rows, evict=evict)
+        if mtp is not None:  # Q4: the MTP layer's cache follows every target call (placeholder rows excepted)
+            fill = getattr(self, "_fill_seqs", None)
+            mtp.process([r for r in rows if r[2] not in fill] if fill else rows)
+        return out
+
+    def _decode_native(self, rows: list[tuple[int, int, int, bool]], *, evict: bool = True) -> list[int]:
         b = self._batch_for(len(rows))
-        for i, (token, pos, seq, logits) in enumerate(rows):
-            b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, pos, 1, int(logits)
-            b.seq_id[i][0] = seq
+        views = getattr(self, "_bf1", None)
+        if views is not None and BF1 and len(rows) >= BF1_ROWS:  # BF1: a large call's rows in four array copies
+            n = len(rows)
+            table = self.np.array(rows, dtype=self.np.int64).reshape(n, 4)
+            views["token"][:n], views["pos"][:n], views["seq"][:n] = table[:, 0], table[:, 1], table[:, 2]
+            views["n_seq"][:n], views["logits"][:n] = 1, table[:, 3]
+        else:
+            for i, (token, pos, seq, logits) in enumerate(rows):
+                b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, pos, 1, int(logits)
+                b.seq_id[i][0] = seq
+        built = time.monotonic_ns() if TRACE else 0  # PF2 (trace only)
+        if getattr(self, "_greedy", None):  # Q4: the argmax of each output row, taken on the device
+            counts: dict[int, int] = {}
+            for row in rows:
+                if row[3]:
+                    counts[row[2]] = counts.get(row[2], 0) + 1
+            # backend sampling takes at most n_outputs_max_per_seq outputs of a sequence a call (measurements ask more)
+            raw = sorted(seq for seq, n in counts.items() if n > MAX_OUTPUTS_PER_SEQ)
+            self._raw_logits(True, raw)
+            try:
+                status = self.L.llama_decode(self.ctx, b)
+                if status == 1 and evict and getattr(self, "pool", None) is not None:
+                    with self._lock:
+                        while self.pool._evict(None):
+                            pass
+                    status = self.L.llama_decode(self.ctx, b)
+            finally:
+                self._raw_logits(False, raw)
+            if TRACE:
+                self._tl_marks = (built, time.monotonic_ns())
+            if status != 0:
+                raise RuntimeError("llama_decode failed")
+            out = []
+            for i, row in enumerate(rows):
+                if not row[3]:
+                    continue
+                if row[2] in raw:
+                    ptr = self.L.llama_get_logits_ith(self.ctx, i)
+                    out.append(int(self.np.ctypeslib.as_array(ptr, shape=(self.n_vocab,)).argmax()))
+                    continue
+                token = int(self.L.llama_get_sampled_token_ith(self.ctx, i))
+                if token < 0:
+                    raise RuntimeError("llama.cpp returned no sampled token for an output row")
+                out.append(token)
+            return out
         am = getattr(self, "_argmax_only", None)
         if am is not None:  # AM1: only each output row's argmax leaves the GPU
             am(1)
@@ -1038,6 +1836,8 @@ class GgmlEngine:
                     status = self.L.llama_decode(self.ctx, b)
             finally:
                 am(0)
+            if TRACE:
+                self._tl_marks = (built, time.monotonic_ns())
             if status != 0:
                 raise RuntimeError("llama_decode failed")
             out = []
@@ -1058,6 +1858,8 @@ class GgmlEngine:
                 while self.pool._evict(None):
                     pass
             status = self.L.llama_decode(self.ctx, b)
+        if TRACE:
+            self._tl_marks = (built, time.monotonic_ns())
         if status != 0:
             raise RuntimeError("llama_decode failed")
         out = []
@@ -1070,6 +1872,8 @@ class GgmlEngine:
     def _clear(self) -> None:
         self.L.llama_memory_clear(self.memory, True)
         self._kept.clear()
+        if getattr(self, "mtp", None) is not None:
+            self.mtp.clear()
         if getattr(self, "pool", None) is not None:
             self.pool.reset()
 
@@ -1085,6 +1889,13 @@ class GgmlEngine:
         while i < n and a[i] == b[i]:
             i += 1
         return i
+
+    def _rewind(self, seq: int, keep: int, bos: int) -> None:
+        """Measurements: back to `seq`'s first `keep` positions (a prefix of BOS tokens). A recurrent state that
+        cannot go back that far is cleared and the prefix computed again."""
+        if not self.L.llama_memory_seq_rm(self.memory, seq, keep, -1):
+            self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+            self._decode([(bos, j, seq, j == keep - 1) for j in range(keep)])
 
     def _take_sequence(self, ids: list[int]) -> tuple[int, int]:
         """A free sequence for a prompt and how many of its first tokens the sequence's KV already holds (at least one
@@ -1115,6 +1926,9 @@ class GgmlEngine:
     def _claim(self, seq: int, keep: int) -> int:
         """Take `seq` off the free list with its first `keep` positions; returns the positions really kept."""
         self._free.remove(seq)
+        if seq in getattr(self, "_parked", ()):  # PK8: the placeholder rows go before a request takes the stream
+            self._parked.discard(seq)
+            self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
         held = self._kept.pop(seq, None)
         if held is not None and len(held) > keep:
             if keep == 0 or not self.L.llama_memory_seq_rm(self.memory, seq, keep, -1):
@@ -1182,6 +1996,88 @@ class GgmlEngine:
         self.prefill_batch_rows += len(rows)
         return picks
 
+    def _even_reuse(self, group: list[tuple[int, Job, int]]) -> list[tuple[int, Job, int]]:
+        """PX1: cut the kept prefixes of a packed group to one level, when that saves llama.cpp passes; PX2: the level
+        whose passes the measured pass costs price lowest (recomputed rows included)."""
+        on = getattr(self, "px1", PX1)
+        if (not on and not TRACE) or len(group) < 2:
+            return group
+        if os.environ.get("IRONMULE_PS1") == "1":  # PS1: one pass whatever the prefixes; keep them all
+            if TRACE:
+                keeps = [keep for _, _, keep in group]
+                trace_note(f"px1 ps1 keep {sum(keeps)} rows {sum(len(job.ids) - k for _, job, k in group)} "
+                           f"passes {split_passes({seq: len(job.ids) - k for seq, job, k in group}, UBATCH or 512)}")
+            return group
+        keeps = [keep for _, _, keep in group]
+        low = min(keeps)
+        if low == max(keeps) or sum(len(job.ids) - keep for _, job, keep in group) > self.batch_cap:
+            return group  # nothing to even out, or the group spans several calls (each split on its own)
+        ubatch = UBATCH or 512
+
+        def shapes_at(level: int) -> list[int]:
+            return split_shapes({seq: len(job.ids) - min(keep, level) for seq, job, keep in group}, ubatch)
+
+        now_shapes = shapes_at(max(keeps))
+        now = len(now_shapes)
+        costs = getattr(self, "pass_costs", None)
+        if costs is not None and getattr(self, "px2", PX2):
+            now_s = costs.split(now_shapes)
+            level, best_s = max(keeps), now_s
+            for candidate in sorted(set(keeps))[:-1]:  # every lower level the group's own prefixes offer
+                cost = costs.split(shapes_at(candidate))
+                if cost < best_s:
+                    level, best_s = candidate, cost
+            even = len(shapes_at(level))
+            extra = sum(max(0, keep - level) for keep in keeps)
+            take = level < max(keeps) and now_s - best_s >= PX2_MARGIN_S
+            trace_note(f"px1 passes {now} even {even} extra {extra} on {int(bool(on))} level {level} "
+                       f"cost_ms {1000 * now_s:.1f} {1000 * best_s:.1f} model px2")
+        else:
+            level = low
+            even = split_passes({seq: len(job.ids) - low for seq, job, _ in group}, ubatch)
+            extra = sum(keep - low for keep in keeps)
+            take = even < now and extra <= PX1_ROWS * (now - even)
+            trace_note(f"px1 passes {now} even {even} extra {extra} on {int(bool(on))}")
+        if not on or not take:
+            return group
+        out = []
+        for seq, job, keep in group:
+            if keep > level:
+                if level == 0 or not self.L.llama_memory_seq_rm(self.memory, seq, level, -1):
+                    self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+                    if level > 0:  # the stream could not be cut at `level`: it starts empty, the rest stay even
+                        self.reused_tokens -= keep
+                        job.reused = 0
+                        out.append((seq, job, 0))
+                        continue
+                self.reused_tokens -= keep - level
+                job.reused = level
+            out.append((seq, job, min(keep, level)))
+        self.px1_evened = getattr(self, "px1_evened", 0) + 1
+        return out
+
+    def _ttft_parts(self, group: list[tuple[int, Job, int]]) -> list[list[tuple[int, Job, int]]]:
+        """TF1: `group` (ascending sequence ids) cut where the uncached length changes, until n // 2 + 1 prompts (from
+        TF1_MEDIAN_MIN prompts on; below that the shortest run) are in earlier parts; the rest is the last part. One part
+        when TF1 is off or the group has fewer than three prompts."""
+        if not getattr(self, "tf1", TF1) or len(group) < 3:
+            return [group]
+        need, parts, start = len(group) // 2 + 1, [], 0
+        if len(group) < getattr(self, "tf1_median_min", TF1_MEDIAN_MIN):
+            # the shortest run, then the rest: no pass beyond llama.cpp's own equal split
+            first = len(group[0][1].ids) - group[0][2]
+            need = next((i for i, (_, job, keep) in enumerate(group) if len(job.ids) - keep != first), len(group))
+        while start < min(need, len(group)):
+            end, length = start + 1, len(group[start][1].ids) - group[start][2]
+            while end < min(need, len(group)) and len(group[end][1].ids) - group[end][2] == length:
+                end += 1
+            parts.append(group[start:end])
+            start = end
+        if start < len(group):
+            parts.append(group[start:])
+        self.tf1_parts = getattr(self, "tf1_parts", 0) + len(parts) - 1
+        return parts
+
     def _pack_prefill(self, group: list[tuple[int, Job, int]]) -> list[int]:
         """PK1: the prompts of `group` (ascending sequence ids) in as few native calls as the logical batch allows."""
         picks: list[int] = []
@@ -1247,12 +2143,23 @@ class GgmlEngine:
 
         served: list[Job] = list(jobs)
         pending = list(jobs)
+        if not hasattr(self, "_parked"):  # PK8 (engines built without __init__, as tests do)
+            self._parked = set()
         admission_observer = getattr(self, "admission_observer", None)
         cohort = None
         active: dict[int, Job] = {}
+        emitter = _Emitter() if DH2 and self.gpu_layers else None  # DH2
 
         def finish(seq: int, job: Job, reason: str, keep: bool = True) -> None:
             job.reason, job.finished_ns = reason, time.monotonic_ns()
+            if TRACE:  # PF1: the request's own timeline, monotonic seconds (0: not reached)
+                self._tl_jobs.pop(seq, None)
+                with open(TRACE, "a") as fh:
+                    fh.write(f"# job seq={seq} tag={job.tag} prompt={len(job.ids)} reused={job.reused} "
+                             f"tokens={len(job.tokens)} reason={reason} seen={job.seen_ns / 1e9:.6f} "
+                             f"prefill_start={job.prefill_start_ns / 1e9:.6f} "
+                             f"prefill_end={job.prefill_end_ns / 1e9:.6f} first={job.first_ns / 1e9:.6f} "
+                             f"end={job.finished_ns / 1e9:.6f}\n")
             if self.collective is not None and reason in ("eos", "length") and job.tokens:
                 self.collective.add(job.tokens)  # SP4: this answer becomes a draft source for later requests
             if self.drafter is not None:
@@ -1287,7 +2194,12 @@ class GgmlEngine:
             if job.first_ns == 0:
                 job.first_ns = time.monotonic_ns()
             if job.emit is not None:
-                job.emit(token)
+                if emitter is not None and not self.eog(token) and len(job.tokens) < job.limit:
+                    emitter.put(job.emit, token)  # DH2: delivered while the next native call runs
+                else:
+                    if emitter is not None:  # a request's last token (its done frame reads the engine) goes from
+                        emitter.drain()  # this thread, after every earlier token
+                    job.emit(token)
             if self.eog(token):
                 finish(seq, job, "eos")
                 return True
@@ -1297,14 +2209,31 @@ class GgmlEngine:
             return False
 
         trace_note("run")
+        if TRACE:
+            self._tl_jobs: dict[int, Job] = getattr(self, "_tl_jobs", {})
         learning = getattr(self.pilot, "learning", None)
         decision = {"cap": 1 << 30, "budget": 1 << 30, "draft": True}
         arrived = 0
         scope = self.kg4_scope
         if scope is not None:
             scope.begin()
+        peak = 0  # PK1-C
+        prof = {} if STEPPROF and TRACE else None  # DH1 (trace only): host time of each part of a step
+        marks = [time.perf_counter()]
+        steps_prof: list[dict[str, float]] = []
+
+        def mark(name: str) -> None:
+            if prof is not None:
+                now = time.perf_counter()
+                prof[name] = prof.get(name, 0.0) + now - marks[0]
+                marks[0] = now
         try:
             while True:
+                if prof is not None:  # DH1: the step that ended here (decode-only steps of full width are kept)
+                    mark("tail")
+                    if prof.pop("_keep", 0):
+                        steps_prof.append(dict(prof))
+                    prof.clear()
                 if self.pilot is not None:  # PI1: threads, running cap, prompt budget and drafting for this step
                     ctx = (sum(len(j.ids) + len(j.tokens) for j in active.values()) / len(active)) if active else 0.0
                     decision = self.pilot.decide(len(active), len(pending), sum(len(j.ids) for j in pending), ctx)
@@ -1321,25 +2250,41 @@ class GgmlEngine:
                             and (more or arrived == 0)):
                         # PK1: gather the rest of a burst before the first packed prefill
                         started_wait = last = time.monotonic()
+                        trace_note(f"gather start {len(pending)}")  # PF2
                         limit, quiet = GATHER_S, GATHER_QUIET_S
-                        if len(pending) > 1:  # PK1-B: the window opened on a burst
+                        # PK1-B: the window opened on a burst; GB1: or a burst ended recently
+                        if len(pending) > 1 or started_wait - self._burst_at < GATHER_BURST_MEMORY_S:
                             limit, quiet = max(limit, GATHER_BURST_S), max(quiet, GATHER_BURST_QUIET_S)
+                        # PK1-C: within GB1's memory, the size the last wave reached
+                        expect = (min(self._burst_peak, self._slots())
+                                  if PK1C and started_wait - self._burst_at < GATHER_BURST_MEMORY_S else 0)
                         # SV2 (2026-11-23): a burst that already fills every free sequence has nothing to wait for
-                        while time.monotonic() - started_wait < limit and room() and len(pending) < self._slots():
+                        widest = 0.0  # GA1: the largest gap between this burst's arrivals
+                        if GATHER_ADAPT > 0 and len(pending) > 1:  # GA1: a burst from the start, no gap seen yet
+                            quiet = min(quiet, max(GATHER_ADAPT_MIN_S, GATHER_ADAPT * widest))
+                        while (time.monotonic() - started_wait < limit and room() and len(pending) < self._slots()
+                               and not (expect and len(pending) >= expect)):
                             got = admit(room())
                             now = time.monotonic()
                             if got:
                                 served.extend(got)
                                 pending.extend(got)
                                 arrived += len(got)
+                                widest = max(widest, now - last)
                                 last = now
                                 if len(pending) > 1:  # PK1-B: a burst; wait for the rest of it
                                     limit, quiet = max(limit, GATHER_BURST_S), max(quiet, GATHER_BURST_QUIET_S)
-                            elif now - last >= quiet:
+                                    if GATHER_ADAPT > 0:  # GA1: as long as the burst's own gaps suggest
+                                        quiet = min(GATHER_BURST_QUIET_S, max(GATHER_ADAPT_MIN_S, GATHER_ADAPT * widest))
+                            elif now - last >= (max(quiet, GATHER_EXPECT_QUIET_S) if expect else quiet):
                                 break
                             else:
                                 time.sleep(0.0005)
-                        trace_note(f"gathered {len(pending)}")
+                        trace_note(f"gathered {len(pending)} expect {expect}")
+                        # GB1: a group of several renews the memory; a lone arrival that waited in vain clears it, so
+                        # a single user pays the burst's gap once
+                        self._burst_at = time.monotonic() if len(pending) > 1 else float("-inf")
+                peak = max(peak, len(active) + len(pending))  # PK1-C
                 if scope is not None:
                     scope.update(len(active) + len(pending))
                 if self.pilot is not None and learning is None and decision["threads"] != self.threads:
@@ -1370,6 +2315,7 @@ class GgmlEngine:
                         if local is not None and local < budget and sum(len(j.ids) for j in pending) > local:
                             budget = local
                             self.admission_budget_hits += 1
+                mark("pilot_admit")
                 for job in sorted(pending, key=lambda j: (j.passed_over < PASSED_OVER, len(j.ids))):
                     if job.cancelled is not None and job.cancelled():
                         job.reason, job.finished_ns = "cancelled", time.monotonic_ns()
@@ -1410,6 +2356,8 @@ class GgmlEngine:
                     self.prompt_tokens += len(job.ids)
                     self.reused_tokens += keep
                     fresh.append((seq, job, keep))
+                    if TRACE:  # PF1
+                        self._tl_jobs[seq] = job
                 if fresh and learning is not None and decision["threads"] != self.threads:
                     self.set_threads(decision["threads"])  # includes separate prefills issued before the main decode
                 if not active and not fresh:
@@ -1424,6 +2372,7 @@ class GgmlEngine:
                     break
                 # One call per step, as llama-server batches: every active request's last token and its drafts, and
                 # the prompts of the requests that start now (beyond one call's tokens, the rest go first on their own).
+                mark("select")
                 order = sorted(active)
                 offers = []
                 modelled: dict[int, list[int]] = {}
@@ -1472,11 +2421,26 @@ class GgmlEngine:
                 else:
                     ks = self.policy.choose(offers) if self.policy is not None and order else [0] * len(order)
                 streams = getattr(self, "settings", None) is not None and not self.settings.get("kv_unified")
+                drafted = list(ks)
+                if (modelled and streams and PAD5 and getattr(self.drafter, "pads", False) and ks
+                        and len(set(ks)) > 1):
+                    # PAD5: the shorter MTP drafts are filled with guesses to the longest (within each request's room)
+                    top = max(ks)
+                    for i, sq in enumerate(order):
+                        job = active[sq]
+                        cap = min(MAX_DRAFT, self.seq_ctx - len(job.ids) - len(job.tokens))
+                        if not PAD_LAST:  # LP1: a request at its length limit may still carry guess rows
+                            cap = min(cap, job.limit - len(job.tokens) - 1)
+                        k = min(top, cap)
+                        if ks[i] < k:
+                            offers[i] = (list(offers[i][0][:ks[i]]) + [job.tokens[-1]] * (k - ks[i]), offers[i][1])
+                            self.padded += k - ks[i]
+                            ks[i] = k
                 if ks and streams and len(set(ks)) > 1:
                     # KG3: with one KV stream per sequence llama.cpp splits a call whose sequences carry different token
                     # counts into a pass per count; every sequence verifies as many drafts as the one with the fewest
                     ks = [min(ks)] * len(ks)
-                real = list(ks)
+                real = [min(d, k) for d, k in zip(drafted, ks)]
                 pad_to = getattr(self, "pad_to", None)
                 want = pad_to.get(len(order) + sum(ks)) if pad_to else None
                 if want and streams:
@@ -1521,11 +2485,12 @@ class GgmlEngine:
                 singles = fresh
                 delayed_groups = None
                 if getattr(self, "pack", False) and streams and fresh:
-                    group = sorted(fresh, key=lambda item: item[0])
+                    group = self._even_reuse(sorted(fresh, key=lambda item: item[0]))  # PX1
                     for sq, other, _ in group:
                         active[sq] = other
-                    for (sq, other, _), pick in zip(group, self._pack_prefill(group), strict=True):
-                        take(sq, other, pick)
+                    for part in self._ttft_parts(group):  # TF1: each part's first tokens leave as it returns
+                        for (sq, other, _), pick in zip(part, self._pack_prefill(part), strict=True):
+                            take(sq, other, pick)
                     singles = []
                 elif self.prefill_batch and streams and len(fresh) > 1:
                     def deliver_group(group):
@@ -1564,11 +2529,19 @@ class GgmlEngine:
                         take(seq, job, self._prefill(job.ids, seq, keep))
                 prompt_rows = len(rows) - decode_rows
                 fillers: list[tuple[int, int]] = []
-                if streams and order and not batched and max(order) - min(order) + 1 > len(order):
+                recurrent = getattr(self, "recurrent", False)
+                row_seqs = {row[2] for row in rows}  # the ids the loop below fills are exactly the ones without rows
+                gaps = ([sq for sq in range(min(order), max(order) + 1) if sq not in row_seqs]
+                        if streams and order and not batched else [])
+                if gaps and (not recurrent or (FILL and all(sq in self._free for sq in gaps))):
                     # KG3: llama.cpp splits a call over KV streams into a pass per run of consecutive sequence ids; a
                     # free id between running ones gets placeholder rows (the BOS token past what its stream holds,
                     # no logits), removed again after the step, so the step stays one pass. Computed after this
                     # step's own prompt calls, from llama.cpp's own record of each stream.
+                    # PAD4 (Q4): a recurrent state cannot drop rows again, so there only a free slot fills a gap, and
+                    # it is emptied whole before and after (its kept prefix goes). RTX PRO 6000, Qwen4-35B-A3B, 32
+                    # clients: a request ending early left a gap and the other 31 rows took 40 ms instead of 22-26
+                    # (two passes), two gaps 50 ms (docs/LAB.md, 2026-12-06, session 3).
                     per = len(rows) // len(order)
                     by_seq: dict[int, list[tuple[int, int, int, bool]]] = {}
                     for row in rows:
@@ -1580,12 +2553,49 @@ class GgmlEngine:
                             rows += by_seq[sq]
                             continue
                         held = int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
-                        if held + per > self.seq_ctx:  # a full stream gives up its kept prefix for the placeholder
+                        if recurrent and PARK and held + per <= self.seq_ctx:
+                            # PK8: the placeholder continues the stream (its kept prefix goes) and stays parked
+                            self._kept.pop(sq, None)
+                            self._parked.add(sq)
+                        elif recurrent or held + per > self.seq_ctx:  # the stream gives up its kept prefix for it
                             self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
                             self._kept.pop(sq, None)
+                            self._parked.discard(sq)
                             held = 0
+                            if recurrent and PARK:
+                                self._parked.add(sq)
                         rows += [(bos, held + j, sq, False) for j in range(per)]
                         fillers.append((sq, held))
+                fill_to = getattr(self, "fill_to", None)
+                streams_n = len(order) + len(fillers)
+                if (fill_to and streams and order and not batched and rows and len(rows) % streams_n == 0
+                        and fill_to.get(len(rows))):
+                    # PAD4: placeholder streams on the free slots above the step's last sequence, as many as reach
+                    # the row count measured cheaper (RTX PRO 6000, Qwen4: 28-30 rows took 36 ms against 26 ms at
+                    # 31-32, llama.cpp's few-row matmuls below 31 columns); every stream carries `per` rows
+                    per = len(rows) // streams_n
+                    want = fill_to[len(rows)]
+                    if (want - len(rows)) % per == 0:
+                        top = max([*order, *(sq for sq, _ in fillers)])
+                        extra = list(range(top + 1, top + 1 + (want - len(rows)) // per))
+                        if extra and extra[-1] < self.seqs and all(sq in self._free for sq in extra):
+                            bos = max(0, int(self.L.llama_vocab_bos(self.vocab)))
+                            for sq in extra:
+                                held = int(self.L.llama_memory_seq_pos_max(self.memory, sq)) + 1
+                                if recurrent and PARK and held + per <= self.seq_ctx:  # PK8, as above
+                                    self._kept.pop(sq, None)
+                                    self._parked.add(sq)
+                                elif recurrent or held + per > self.seq_ctx:
+                                    self.L.llama_memory_seq_rm(self.memory, sq, -1, -1)
+                                    self._kept.pop(sq, None)
+                                    self._parked.discard(sq)
+                                    held = 0
+                                    if recurrent and PARK:
+                                        self._parked.add(sq)
+                                rows += [(bos, held + j, sq, False) for j in range(per)]
+                                fillers.append((sq, held))
+                            self.filled += len(extra) * per
+                self._fill_seqs = {sq for sq, _ in fillers}
                 if rows and learning is not None:
                     threads = decision["threads"]
                     # The learned trials priced only one real decode row per sequence. Draft selection,
@@ -1598,17 +2608,24 @@ class GgmlEngine:
                             threads = learning.choose(ctx, self.pilot.load.foreign, threads, len(order))
                     if threads != self.threads:
                         self.set_threads(threads)
+                mark("offers_rows")
                 started = time.perf_counter()
                 picks = self._decode(rows) if rows else []
                 seconds = time.perf_counter() - started
-                for sq, held in fillers:  # KG3: the placeholders leave nothing behind
-                    self.L.llama_memory_seq_rm(self.memory, sq, held, -1)
+                mark("native")
+                if prof is not None and not fresh and not batched and len(rows) == len(order) >= 8:
+                    prof["_keep"] = 1
+                for sq, held in fillers:  # KG3: the placeholders leave nothing behind (PK8: parked streams keep them)
+                    if sq not in self._parked:
+                        self.L.llama_memory_seq_rm(self.memory, sq, held, -1)
+                self._fill_seqs = set()
                 if self.policy is not None and decode_rows and not batched:  # a prompt in the call is not a step's price
                     self.policy.observe_step(decode_rows, seconds, any(ks))
                 if self.observer is not None and rows:  # AG10: the agent's world model learns every step's price
                     # Gap fillers execute in the decode batch and carry no request prompt.
                     self.observer(len(rows) - prompt_rows, prompt_rows,
                                   sum(len(j.ids) + len(j.tokens) for j in active.values()), seconds)
+                mark("observe")
                 self.steps += 1
                 at = produced = 0
                 for seq, (drafts, bucket), k, r in zip(order, offers, ks, real):
@@ -1618,16 +2635,23 @@ class GgmlEngine:
                     at += k + 1
                     produced += len(new)
                     if seq in modelled:
-                        self.drafter.settle(seq, r, min(r, len(new) - 1))
+                        if getattr(self.drafter, "pads", False):  # PAD5: an accepted guess still moves the request on
+                            self.drafter.settle(seq, r, min(r, len(new) - 1), advanced=len(new) - 1)
+                        else:
+                            self.drafter.settle(seq, r, min(r, len(new) - 1))
                     elif r and self.policy is not None:  # PAD1's guesses are not the drafts' acceptance
                         self.policy.observe_drafts(bucket, r, min(r, len(new) - 1))
-                    if k:
-                        self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions
+                    if (k and not self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions
+                            and getattr(self, "recurrent", False)):
+                        # Q4: a recurrent state rolls back only through llama.cpp's snapshots of the last call
+                        raise RuntimeError(f"llama.cpp could not roll back sequence {seq} to {pos + len(new)}")
                     for token in new:
                         if take(seq, job, token):
                             break
                 if self.drafter is not None and order and not batched:  # DM1: what this step cost and made
                     self.drafter.end_step(seconds, len(order), decode_rows - len(order), produced)
+                elif getattr(self, "mtp", None) is not None:  # Q4: a step with prompts is no sample of the drafts' cost
+                    self.mtp.end_step(0.0, 0, 0, 0)
                 if self.pilot is not None and rows:
                     acc = (self.drafter.stop.accepted / self.drafter.stop.drafted
                            if self.drafter is not None and self.drafter.stop.drafted else None)
@@ -1637,16 +2661,37 @@ class GgmlEngine:
                     active[seq] = job
                     take(seq, job, picks[at])
                     at += 1
+                mark("accept_take")
                 if self.pool is not None:  # SP1: what every running sequence's cells hold now
                     with self._lock:
                         for seq, job in active.items():
                             self.pool.sync(seq, job.full_context(), job.limit - len(job.tokens),
                                            length=len(job.ids) + len(job.tokens) - 1)
         finally:
+            if steps_prof and TRACE:  # DH1: medians over this run's full-width decode steps, ms
+                parts = sorted({k for d in steps_prof for k in d})
+                trace_note("stepprof " + json.dumps({"steps": len(steps_prof), **{
+                    k: round(1000 * statistics.median(d.get(k, 0.0) for d in steps_prof), 3) for k in parts}}))
+            if peak > 1:  # PK1-C: a burst's size; a lone request between bursts leaves the memory as it was
+                self._burst_peak = peak
+                # and the burst memory itself: a window that caught only the burst's first request cleared it (GB1's
+                # "lone arrival that waited in vain"), although the rest joined this run right after (A100 pod 32)
+                self._burst_at = time.monotonic()
             if scope is not None:
                 scope.end()
             for seq in list(active):  # a run that ends here leaves no KV it cannot vouch for
                 finish(seq, active[seq], active[seq].reason or "cancelled", keep=False)
+            for seq in sorted(getattr(self, "_parked", ())):  # PK8: no placeholder rows outlive the run
+                self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+            if getattr(self, "_parked", None):
+                self._parked.clear()
+            if emitter is not None:  # DH2: every token delivered before the run returns
+                failing = sys.exc_info()[0] is not None  # an engine error already on its way out wins
+                try:
+                    emitter.close()
+                except BaseException:
+                    if not failing:
+                        raise  # a failed token delivery fails the run
         if cohort is not None:
             started, group = cohort
             if all(j.reason in ("eos", "length") and started < j.first_ns <= j.finished_ns for j in group):
@@ -1668,8 +2713,12 @@ class GgmlEngine:
         for i, token in enumerate(tokens):
             b.token[i], b.pos[i], b.n_seq_id[i], b.logits[i] = token, i, 1, int(i >= len(lead))
             b.seq_id[i][0] = 0
-        if self.L.llama_decode(self.ctx, b) != 0:
-            raise RuntimeError("llama_decode failed")
+        self._raw_logits(True, [0])
+        try:
+            if self.L.llama_decode(self.ctx, b) != 0:
+                raise RuntimeError("llama_decode failed")
+        finally:
+            self._raw_logits(False, [0])
         total = 0.0
         for j, target in enumerate(ids[1:]):
             row = np.ctypeslib.as_array(self.L.llama_get_logits_ith(self.ctx, len(lead) + j),
@@ -1692,7 +2741,10 @@ class GgmlEngine:
                                   "prompts": self.prefill_batch_prompts, "rows": self.prefill_batch_rows},
                 **({"pack": {"calls": self.pack_calls, "prompts": self.pack_prompts, "rows": self.pack_rows,
                              "ubatch": UBATCH or 512, "batch": self.batch_cap,
-                             "pk2": getattr(self, "pk2", {})}} if self.pack else {}),
+                             "pk2": getattr(self, "pk2", {}),
+                             "px1_evened": getattr(self, "px1_evened", 0),
+                             **({"pass_ms": {str(r): round(1000 * t, 2) for r, t in self.pass_costs.points}}
+                                if getattr(self, "pass_costs", None) is not None else {})}} if self.pack else {}),
                 "prefix_reuse": {"on": self.prefix_reuse, "prompt_tokens": self.prompt_tokens,
                                  "reused_tokens": self.reused_tokens},
                 **({"shared_pool": self.pool.summary()} if self.pool is not None else {}),
@@ -1700,6 +2752,8 @@ class GgmlEngine:
                 **({"w4": self.w4} if getattr(self, "w4", None) else {}),
                 "argmax_on_device": getattr(self, "_argmax_only", None) is not None,
                 **({"kg4_scope": self.kg4_scope.status()} if self.kg4_scope is not None else {}),
+                **({"fill": {"to": {str(k): v for k, v in self.fill_to.items()}, "rows": self.filled}}
+                   if getattr(self, "fill_to", None) else {}),
                 **({"padding": {"to": {str(k): v for k, v in self.pad_to.items()}, "guesses": self.padded,
                                 "step_ms_by_tokens": {str(k): round(v * 1000, 2) for k, v in self.pad_prices.items()}}}
                    if self.pad_prices else {}),
@@ -1715,15 +2769,25 @@ class GgmlEngine:
         if getattr(self, "drafter", None) is not None:
             self.drafter.close()
             self.drafter = None
+            self.mtp = None
         self.close_context()
         if getattr(self, "model", None):
             if getattr(self, "_owns_model", True):
                 self.L.llama_model_free(self.model)
+                _kg_forget_weights()
             self.model = None
 
     def close_context(self) -> None:
         """Free the context, its KV cache, batch and thread pool; the loaded model stays."""
         if getattr(self, "batch", None) is not None:
+            views = getattr(self, "_bf1", None)
+            if views is not None:  # BF1: llama.cpp frees the per-row sequence arrays it allocated
+                import ctypes
+
+                kind = type(self.batch.seq_id[0])
+                for i, address in enumerate(views["own"]):
+                    self.batch.seq_id[i] = ctypes.cast(address, kind)
+                self._bf1 = None
             self.L.llama_batch_free(self.batch)
             self.batch = None
         if getattr(self, "_threadpool", None) and getattr(self, "ctx", None):
@@ -1735,6 +2799,9 @@ class GgmlEngine:
         if getattr(self, "ctx", None):
             self.L.llama_free(self.ctx)
             self.ctx = None
+        for chain in getattr(self, "_greedy", None) or []:  # after the context that used them
+            self.L.llama_sampler_free(chain)
+        self._greedy = []
 
     def kv_cell_bytes(self) -> int:
         """Bytes one KV cell (one token of one sequence) takes in every layer: K and V of every KV head, f16 or f32."""
@@ -1933,7 +3000,7 @@ def measure_widths(gguf: str, settings: dict[str, bool], seq_ctx: int, widths: S
                 out["step_s"][str(width)] = statistics.median(times) / steps
                 ones = []  # AG10: one row on the same context, the agent's world model's other end
                 for _ in range(repeats):
-                    engine.L.llama_memory_seq_rm(engine.memory, 0, len(prompt) + steps, -1)
+                    engine._rewind(0, len(prompt) + steps, prompt[0])  # Q4: a recurrent state is computed again
                     started = time.perf_counter()
                     for k in range(steps):
                         engine._decode([(prompt[k % len(prompt)], len(prompt) + steps + k, 0, True)])
@@ -2051,7 +3118,7 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
     # Under generated matmuls even the default attention setting can change answers. AG10 may then
     # vary width only within the settings actually chosen by the gate.
     kernel = _kernel_digest()
-    default_alternative = kernel == ""
+    default_alternative = kernel == "" and not (on_gpu and ggml_profiles.cublas_override())
     model_digest = file_sha256(gguf)
     machine = machine_key()
     experience = None
@@ -2061,6 +3128,8 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
         experience = suggest(experience_root, model_digest, ggml_devices(), machine, seq_ctx)
     key_parts = [model_digest, settings, seq_ctx, ENGINE_VERSION, WIDTH_VERSION, WIDTHS, default_alternative,
                  int(extra_bytes) >> 28, WIDTH_GAIN, machine, device, round(total / 2**30)]
+    if on_gpu:
+        key_parts.append(ggml_profiles.cache_key())
     if not default_alternative:
         key_parts.append(kernel)
     if experience:
@@ -2203,7 +3272,7 @@ GATE_CANDIDATE = r"""
 import json, sys
 from ironmule.ggml_engine import GgmlEngine, SEQ_CTX
 from ironmule.ggml_gate_checkpoint import fixture_signature
-from ironmule.numeric_choice import CHUNKS, CHUNK_TOKENS, gate_lead
+from ironmule.numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, gate_lead
 from ironmule.factual_gate import ggml_scores
 from pathlib import Path
 data = json.loads(sys.stdin.read())
@@ -2213,7 +3282,7 @@ serving_ctx = fixture.get("seq_ctx", SEQ_CTX)
 # Gate2 scores 512 positions plus an optional BOS, in one native call.
 fixture["seq_ctx"] = max(serving_ctx, CHUNK_TOKENS + int(bos is not None))
 engine = GgmlEngine(sys.argv[1], speculate=False, shared=data["shared"], **fixture, **data["settings"])
-for index in range(CHUNKS):
+for index in range(GGML_CHUNKS):
     chunk = ids[index * CHUNK_TOKENS:(index + 1) * CHUNK_TOKENS + 1]
     if len(chunk) < CHUNK_TOKENS + 1:
         break
@@ -2259,7 +3328,7 @@ import json, os, sys
 from pathlib import Path
 from ironmule.ggml_gate_checkpoint import fixture_signature
 from ironmule.factual_gate import KG5_SHAPE
-from ironmule.numeric_choice import CHUNKS, CHUNK_TOKENS, _text_ids, gate_bos
+from ironmule.numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, _text_ids, gate_bos
 if sys.argv[1].lower().endswith(".gguf"):  # GG4: a GGUF served on its own tokenizes the gate's text itself
     from ironmule.gguf_tokenizer import GgufTokenizer
     tokenizer = GgufTokenizer(sys.argv[1])
@@ -2267,7 +3336,7 @@ else:
     from mlx_lm.tokenizer_utils import load
     tokenizer = load(Path(sys.argv[1]))
 shape = os.environ.get("IRONMULE_KG5_SHAPE") == KG5_SHAPE
-print(json.dumps({"ids": _text_ids(tokenizer)[:CHUNKS * CHUNK_TOKENS + 1], "bos": gate_bos(tokenizer),
+print(json.dumps({"ids": _text_ids(tokenizer)[:GGML_CHUNKS * CHUNK_TOKENS + 1], "bos": gate_bos(tokenizer),
                   "facts_sha256": fixture_signature(tokenizer, shape)}))
 """
 DEFAULT_SETTINGS = {"flash_attn": False, "kv_unified": False, "kv_f32": False}
@@ -2301,7 +3370,7 @@ def gate_key(snapshot: str, gguf: str) -> str:
     """The gate's cache key: the GGUF, the snapshot (or the GGUF itself, GG4), the gate rule, the engine, the machine,
     and the generated kernel library the gate ran with (KG1: IRONMULE_KG_LIB), so that a new library is gated anew."""
     from .factual_gate import VERSION as FACT_VERSION
-    from .numeric_choice import GATE_VERSION
+    from .numeric_choice import GATE_VERSION, GGML_CHUNKS
 
     kg5 = None
     if os.environ.get("IRONMULE_KG5") == "1":
@@ -2311,6 +3380,13 @@ def gate_key(snapshot: str, gguf: str) -> str:
     shape_key = [file_sha256(gguf), str(Path(snapshot).resolve()), GATE_VERSION, FACT_VERSION,
                                      ENGINE_VERSION, OPTION_BOUND, machine_key(), SEQS, SEQ_CTX, kg5, os.environ.get("IRONMULE_KG5_SHAPE"),
                                      _kernel_digest()]
+    shape_key.append(ggml_profiles.cache_key())
+    shape_key.append(["gate-chunks", GGML_CHUNKS])
+    # flags that change the candidate's numerics without changing the kernel library's bytes (IP1, PK7, A8): a gate
+    # passed without them does not authorise them; unset, the key is as before
+    numeric = {k: os.environ[k] for k in ("IRONMULE_W4_INPLACE", "IRONMULE_PK7", "IRONMULE_A8") if os.environ.get(k)}
+    if numeric:
+        shape_key.append(["numeric-env", numeric])
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "1":
         shape_key.append("grouped-split-kv-prefill-v1")
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "long-444":
@@ -2330,7 +3406,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     from .factual_gate import KG5_SHAPE, VERSION as FACT_VERSION, _protocol, compare, reference_tallies
     from . import ggml_gate_checkpoint as checkpoint
     from . import ggml_gate_diagnostics as diag
-    from .numeric_choice import CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
+    from .numeric_choice import GGML_CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
 
     root = root or Path(__file__).resolve().parents[1]
     def model_identity():
@@ -2346,6 +3422,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     stored = cache / f"{key}.json"
     # A fresh worker in the opposite benchmark order may reuse its own content-matched gate.
     experimental = os.environ.get("IRONMULE_KG5") == "1"
+    cublas_override = ggml_profiles.cublas_override() if gpu_layers() > 0 else None
     batch_mode = os.environ.get("IRONMULE_GGML_PREFILL_BATCH")
     prefill_batch = (batch_mode == "1" or (batch_mode == "long-444" and cuda_kernel_device())) and gpu_layers() > 0
     shape = os.environ.get("IRONMULE_KG5_SHAPE") == KG5_SHAPE
@@ -2377,6 +3454,8 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         child_env = ({**env, "IRONMULE_KG_LIB": "", "IRONMULE_KG5": "0", "IRONMULE_GGML_PREFILL_BATCH": "0",
                       "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "0", "IRONMULE_GGML_UBATCH": "0",
                       "IRONMULE_CUBLAS_MIN_ROWS": "0"} if stock else env)
+        if stock and os.environ.get("IRONMULE_GPU_PROFILE_GATE") == "1":
+            child_env = {**child_env, **ggml_profiles.profile("conservative")}
         # GR3 (2026-11-22): the gate's children run with llama.cpp's one-row CUDA graphs. Multi-row graphs
         # (IRONMULE_CUDA_GRAPHS_ROWS) leave the tokens unchanged (A100, Qwen3-32B: the same greedy tokens with and
         # without) but ran the tuning child, which opens several contexts in one process, out of an A100's 80 GB.
@@ -2392,6 +3471,11 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         if model_identity() != original:
             return None, diag.make("model_changed", "model_changed")
         if done.returncode != 0:
+            keep = os.environ.get("IRONMULE_GATE_STDERR_DIR")  # lab diagnostics: the failed child's own stderr
+            if keep:
+                with contextlib.suppress(OSError):
+                    Path(keep).mkdir(parents=True, exist_ok=True)
+                    (Path(keep) / f"{stage}-{time.time_ns()}.log").write_text(done.stderr[-20000:])
             return None, diag.failed_child(stage, done.stderr, done.returncode)
         try:
             output = json.loads(done.stdout.strip().splitlines()[-1])
@@ -2418,7 +3502,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
                 and all(settings in SETTINGS for settings in output["order"]))
 
     fact_keys = {case.key for case in _protocol(0, shape)}
-    chunks = min(CHUNKS, (len(text["ids"]) - 1) // CHUNK_TOKENS)
+    chunks = min(GGML_CHUNKS, (len(text["ids"]) - 1) // CHUNK_TOKENS)
 
     def measure(settings: dict[str, bool], *, reference: bool = False, shared: bool = False):
         check_batch = prefill_batch and not reference and not shared and not settings.get("kv_unified")
@@ -2456,7 +3540,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         # reference can serve. A generated or explicit experimental kernel still needs its own gate.
         skipped = diag.sanitize({**diag.make("acceptance", "skipped_uninformative_reference"),
                                  "reference_factual": tallies})
-        if experimental or prefill_batch or os.environ.get("IRONMULE_KG_LIB"):
+        if experimental or prefill_batch or cublas_override or os.environ.get("IRONMULE_KG_LIB"):
             return failure(skipped, ran=True, tried=[])
         tune = {"order": [DEFAULT_SETTINGS], "measured": []}
     else:
@@ -2497,7 +3581,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
 
     tried = []
     for settings in tune["order"]:  # the fastest option passing likelihood and factual correctness serves
-        if settings == DEFAULT_SETTINGS and not os.environ.get("IRONMULE_KG_LIB") and not prefill_batch:
+        if settings == DEFAULT_SETTINGS and not os.environ.get("IRONMULE_KG_LIB") and not prefill_batch and not cublas_override:
             tried.append({"settings": settings, "ratio": 1.0, "interval": [1.0, 1.0], "chunks": len(reference["nll"]),
                           "passes": True, "basis": "identical_reference"})
             break

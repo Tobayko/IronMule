@@ -1,0 +1,41 @@
+[  5%] Built target ggml-base
+[ 12%] Built target ggml-cpu
+[ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o
+[ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o
+[ 12%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/hc-mix.cu.o
+[ 15%] Building CUDA object ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o
+[ 15%] Linking CUDA shared library ../../../bin/libggml-cuda.so
+[ 80%] Built target ggml-cuda
+[ 80%] Linking CXX shared library ../../bin/libggml.so
+[ 80%] Built target ggml
+[ 82%] Linking CXX shared library ../bin/libllama.so
+[100%] Built target llama
+[  0%] Provisioning UI assets
+[  1%] Built target vendor-hash
+[  5%] Built target ggml-base
+[  5%] Built target cpp-httplib
+[  5%] Built target llama-common-base
+-- UI: HF stamp matches 'ggml-org/llama-ui|latest', skipping HF fetch
+[ 10%] Built target ggml-cpu
+-- UI: assets unchanged, skipping embedding
+[ 10%] Built target llama-ui-assets
+[ 10%] Built target llama-ui
+[ 55%] Built target ggml-cuda
+[ 55%] Built target ggml
+[ 69%] Built target llama
+[ 69%] Linking CXX shared library ../../bin/libmtmd.so
+[ 69%] Linking CXX shared library ../bin/libllama-common.so
+[ 72%] Built target mtmd
+[ 91%] Built target llama-common
+[ 96%] Built target server-context
+[ 96%] Linking CXX shared library ../../bin/libllama-server-impl.so
+[ 98%] Built target llama-server-impl
+[ 98%] Linking CXX executable ../../bin/llama-server
+[100%] Built target llama-server
+[  6%] Built target ggml-base
+[ 15%] Built target ggml-cpu
+[100%] Built target ggml-cuda
+[100%] Built target ggml
+[100%] Building CXX object tests/CMakeFiles/test-backend-ops.dir/test-backend-ops.cpp.o
+[100%] Linking CXX executable ../bin/test-backend-ops
+[100%] Built target test-backend-ops

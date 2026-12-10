@@ -1,0 +1,84 @@
+== 13:37:57 IronMule d8c031d6 Q4 session 8 script: host timers for llama.cpp's prompt call, MTP one-draft with Q4F4, traced HTTP
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 128
+8.04 12.18 14.55 7/10232 458
+== 13:37:57 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+q4p1 applied
+rebuild rc=0
+==> /work/s8/dl_gguf.log <==
+rc=0
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  7 13:47 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 13:47:01 P: prompt-call timers
+power 600.00 W 
+prof 0 8 555.8 ttft 152.6 step_ms 9.87 rows 8.0 prefill_s 0.152 9c9a67516a5e7f25
+prof 0 32 943.57 ttft 504.1 step_ms 18.62 rows 32.0 prefill_s 0.5 7ba3769bd558928f
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.493 pre=0.002 mem=2.766 apply=1.081 build=26.418 inputs=18.262 compute=338.457 rest=0.124 total=387.603 ms
+q4p1 decode n=1908 out=8 ub=2 reused=0 balloc=0.136 pre=0.002 mem=0.605 apply=0.310 build=14.187 inputs=8.303 compute=96.183 rest=0.045 total=119.771 ms
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.464 pre=0.001 mem=2.447 apply=1.052 build=26.537 inputs=18.790 compute=332.897 rest=0.142 total=382.330 ms
+pass: 15289 kernels, gap before 24.47 ms, span 204.00 ms, busy 48.70 ms, idle gaps over 20 us: 19 totalling 132.81 ms
+  idle  25.314 ms after #1883 mul_mat_vec_q before k_bin_bcast
+  idle  20.549 ms after #3767 mul_mat_vec_q before k_bin_bcast
+  idle  18.850 ms after #11303 mul_mat_vec_q before k_bin_bcast
+  idle  17.456 ms after #9419 mul_mat_vec_q before k_bin_bcast
+  idle  16.804 ms after #13187 mul_mat_vec_q before k_bin_bcast
+  idle  16.780 ms after #7535 mul_mat_vec_q before k_bin_bcast
+  idle  16.630 ms after #5651 mul_mat_vec_q before k_bin_bcast
+  idle   0.119 ms after #9008 rms_norm_f32 before quantize_q8_1
+  idle   0.048 ms after #13237 mul_mat_vec_q before kernel
+  idle   0.047 ms after #1611 mul_mat_vec_q before mul_mat_vec_f
+  idle   0.030 ms after #3831 concat_cont before cpy_scalar_transpose
+  idle   0.025 ms after #3768 k_bin_bcast before rms_norm_f32
+runtime calls from the previous step's end to the pass's end: 63876, first at +0.14 ms; last kernel launched at +228.08 ms
+   29427     61.16 ms  cudaLaunchKernelExC_v11060
+     128     50.99 ms  cudaStreamSynchronize_v3020
+     360      8.93 ms  cudaGraphLaunch_v10000
+      16      7.04 ms  cudaGraphInstantiate_v12000
+     105      3.39 ms  cudaGraphExecUpdate_v10020
+   15113      2.98 ms  cudaGraphKernelNodeGetAttribute_v11000
+     944      2.86 ms  cudaMemcpyAsync_v3020
+   15211      2.68 ms  cudaGraphNodeGetType_v10000
+     975      2.17 ms  cudaLaunchKernel_v7000
+     120      2.02 ms  cudaGraphDestroy_v10000
+     120      0.37 ms  cudaStreamEndCapture_v10000
+     120      0.30 ms  cudaStreamBeginCapture_v10000
+pass: 2990 kernels, gap before 30.03 ms, span 380.34 ms, busy 380.35 ms, idle gaps over 20 us: 5 totalling 0.99 ms
+  idle   0.503 ms after #42 dsv4_hc_pre_f32 before nvjet_sm120_sss_tf32_mma_128x80x32_3_32x
+  idle   0.344 ms after #267 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x144x64_2_32x72x6
+  idle   0.067 ms after #16 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_64x136x64_3_16x136x6
+  idle   0.041 ms after #240 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x128x64_3_64x32x6
+  idle   0.040 ms after #40 convert_unary_cont_vec4 before nvjet_sm120_tss_mma_128x256x64_2_64x64x6
+runtime calls from the previous step's end to the pass's end: 4828, first at +26.23 ms; last kernel launched at +295.60 ms
+       4    117.40 ms  cudaStreamSynchronize_v3020
+    1382    112.69 ms  cudaLaunchKernelExC_v11060
+    1440     87.21 ms  cudaLaunchKernel_v7000
+     128     32.00 ms  cuKernelSetAttribute
+     128     12.49 ms  cuLaunchKernelEx
+     102      7.03 ms  cudaMemcpy2DAsync_v3020
+      55      1.52 ms  cudaMemsetAsync_v3020
+       2      0.23 ms  cuMemSetAccess
+       5      0.16 ms  cuLibraryLoadData
+       2      0.16 ms  cuMemCreate
+    1440      0.14 ms  cuKernelGetName
+      50      0.13 ms  cudaMemcpyAsync_v3020
+== 13:48:05 M: MTP with Q4F4
+power 600.00 W 
+plain 0 8 557.79 ttft 148.9 step_ms 9.92 rows 8.0 prefill_s 0.148 9c9a67516a5e7f25
+plain 0 32 962.85 ttft 496.8 step_ms 18.15 rows 32.0 prefill_s 0.494 7ba3769bd558928f
+plain 1 8 564.02 ttft 149.6 step_ms 9.74 rows 8.0 prefill_s 0.149 8178b71ad670ed5d
+plain 1 32 960.13 ttft 508.5 step_ms 17.87 rows 32.0 prefill_s 0.506 2d3b99118eda5884
+ks41 0 8 568.1 ttft 148.7 step_ms 9.66 rows 8.0 prefill_s 0.148 9c9a67516a5e7f25
+ks41 0 32 969.64 ttft 494.9 step_ms 17.96 rows 32.0 prefill_s 0.492 7ba3769bd558928f
+ks41 1 8 568.61 ttft 147.5 step_ms 9.7 rows 8.0 prefill_s 0.147 8178b71ad670ed5d
+ks41 1 32 972.21 ttft 502.8 step_ms 17.62 rows 32.0 prefill_s 0.5 2d3b99118eda5884
+power 600.00 W 
+== 13:48:26 H: traced HTTP server
+power 600.00 W 
+== 13:48:31 did not start
+ironmule: product settings are not initialized
+grep: /work/s8/trace_http.txt: No such file or directory
+tail: cannot open '/work/s8/trace_http.txt' for reading: No such file or directory
+== 13:48:36 S8-DONE

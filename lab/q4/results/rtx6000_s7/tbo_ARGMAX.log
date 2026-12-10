@@ -1,0 +1,25 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 97251 MiB):
+  Device 0: NVIDIA RTX PRO 6000 Blackwell Server Edition, compute capability 12.0, VMM: yes, VRAM: 97251 MiB
+Testing 2 devices
+
+Backend 1/2: CUDA0
+  Device description: NVIDIA RTX PRO 6000 Blackwell Server Edition
+  Device memory: 97251 MB (96693 MB free)
+
+  ARGMAX(type=f32,ne=[32,1,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[32,513,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[100,10,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[1024,10,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[1024,12,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[2000,10,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[5438,3,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[16384,1,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[248320,1,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[248320,32,1,1]): [1;32mOK[0m
+  ARGMAX(type=f32,ne=[100003,5,1,1]): [1;32mOK[0m
+  11/11 tests passed
+  Backend CUDA0: [1;32mOK[0m
+Backend 2/2: CPU
+  Skipping
+2/2 backends passed
+[1;32mOK[0m

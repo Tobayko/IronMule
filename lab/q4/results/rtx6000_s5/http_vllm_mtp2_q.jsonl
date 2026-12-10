@@ -1,0 +1,2 @@
+{"label": "vllm_mtp2_q", "engine": "vllm", "warmup_s": 0.076}
+{"label": "vllm_mtp2_q", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 469.94, "wall_s": 0.545, "ttft_p50_ms": 207.7, "ttft_p95_ms": 215.9, "ttft_max_ms": 215.9, "tokens": 256, "prompt_tokens": 1996, "texts": "3ac9b6c393e61ab7", "quality": "17/18", "quality_misses": [{"key": "20261127:extraction-2", "expected": "15350", "answer": "31464"}]}

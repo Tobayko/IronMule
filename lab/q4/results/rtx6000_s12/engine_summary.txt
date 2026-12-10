@@ -1,0 +1,10 @@
+# s12 phase E: engine (lab/pk1/engine_bench.py), 2 rounds, medians; width 1 with GS2 1:3, 8 and 32 plain
+1 base tok/s 188.25 prefill_s 0.298 digests equal True
+1 poll0 tok/s 187.815 prefill_s 0.299 digests equal True
+1 t4 tok/s 189.185 prefill_s 0.3005 digests equal True
+8 base tok/s 532.32 prefill_s 0.148 digests equal True
+8 poll0 tok/s 539.335 prefill_s 0.1445 digests equal True
+8 t4 tok/s 537.205 prefill_s 0.143 digests equal True
+32 base tok/s 943.16 prefill_s 0.474 digests equal True
+32 poll0 tok/s 948.835 prefill_s 0.4705 digests equal True
+32 t4 tok/s 942.255 prefill_s 0.468 digests equal True

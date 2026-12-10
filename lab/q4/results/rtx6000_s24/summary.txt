@@ -1,0 +1,14 @@
+s24 (2026-12-10, RTX PRO 6000 Blackwell Server Edition, 600 W, RunPod, 21:22-22:10 UTC), IronMule 961b872,
+llama.cpp 0c602eb + patch sets, Q4_K_M + Q8_0 MTP sidecar, engine at 32 requests
+plain (MTP_KS 1:3,2:0) against 1 draft (1:3,2:1 + PAD_LAST=1):
+  plain: 950-970 tok/s, step 18.6-19.1 ms, 31 steps
+  d1:    844-892 tok/s, step 26.7-28.6 ms, 20-21 steps, acceptance 0.77, draft_ms_per_step 4.1
+nsys (node trace), last steps of the d1 run: target verify step (2,907 kernels) span 19.0-22.2 ms against plain 19.1
+  (step_cost: kernel span 1.01x; mul_mat_q +1.3 ms, get_rows +0.5, fixup +0.4); after it an MTP segment of 287
+  kernels spanning 6.3-9.3 ms with 1.65-1.74 ms of kernel time; host gap before the next verify step 3-9 ms
+engine trace: a verify call 26.7 ms (llama_decode 3.6, readback wait 23.0), one every 30.9 ms
+graph slots (Q4G1) 2 / 4: d1 step 27.3-27.3 / 27.5-27.8 ms; plain 18.7-18.9 / 18.6-18.8 (digests equal)
+GGML_CUDA_DISABLE_GRAPHS=1: plain 19.12 ms, d1 27.87 ms (unchanged)
+cProfile (3 repeats): Python bookkeeping of MTP (settle, _add_row, draft's Python) well under 1 ms a step; mtp._process
+  (llama_process of the MTP context) about 5.8 ms a call blocking
+LLAMA_GRAPH_RESULT_DEBUG=2 (whole run, start-up probes included): 3,669 refused reuses, 1,886 reuses

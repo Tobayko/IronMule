@@ -1,0 +1,4 @@
+{
+  "arm": "A1",
+  "error": "RuntimeError: server failed readiness, exit=1"
+}

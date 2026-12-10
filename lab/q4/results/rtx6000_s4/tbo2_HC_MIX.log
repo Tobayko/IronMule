@@ -1,0 +1,32 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 97251 MiB):
+  Device 0: NVIDIA RTX PRO 6000 Blackwell Server Edition, compute capability 12.0, VMM: yes, VRAM: 97251 MiB
+Testing 2 devices
+
+Backend 1/2: CUDA0
+  Device description: NVIDIA RTX PRO 6000 Blackwell Server Edition
+  Device memory: 97251 MB (96693 MB free)
+
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=1): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=1): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=2): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=2): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=4): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=4): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=8): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=8): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=13): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=13): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=32): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=32): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=64): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=64): [1;32mOK[0m
+  HC_MIX(type_down=q8_0,type_up=q8_0,n_embd=2048,hc=4,n_lo=256,T=65): [1;32mOK[0m
+  HC_MIX(type_down=bf16,type_up=bf16,n_embd=2048,hc=4,n_lo=256,T=65): [1;32mOK[0m
+  HC_MIX(type_down=f32,type_up=f32,n_embd=256,hc=4,n_lo=64,T=3): [1;32mOK[0m
+  HC_MIX(type_down=f16,type_up=q8_0,n_embd=512,hc=2,n_lo=128,T=9): [1;32mOK[0m
+  18/18 tests passed
+  Backend CUDA0: [1;32mOK[0m
+Backend 2/2: CPU
+  Skipping
+2/2 backends passed
+[1;32mOK[0m

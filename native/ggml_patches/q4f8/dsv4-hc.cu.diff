@@ -1,0 +1,145 @@
+3a4
+> #include <cstring>
+313a315,385
+> // Q4F8 (IronMule, 2026-12-07): DSV4_HC_POST with the identity comb (and its fused sigmoid gate), then RMS_NORM over each
+> // stream row and MUL by a per-stream weight, in one pass. A block per (stream, token) row writes the hc_post row and the
+> // normalised row; the hc_post arithmetic is dsv4_hc_post_f32_v4's and the reduction is rms_norm_f32's vectorised one
+> // with one float4 a thread (block_size, vpt 1), so both outputs keep the unfused path's values. qwen4exp reads every
+> // hc_combine output again in the next hyper-connection mix's RMS norm: this saves that read (about 215 MB per sublayer
+> // of a 6,576-token prompt pass) and one launch per sublayer.
+> template <int block_size, bool gated>
+> static __global__ void dsv4_hc_post_rms_norm_f32(
+>         const float * x,
+>         const float * residual,
+>         const float * post,
+>         float * dst,
+>         const float * mul,
+>         float * dst_norm,
+>         int n4,
+>         int hc,
+>         int64_t sx1,
+>         int64_t sr1,
+>         int64_t sr2,
+>         int64_t sp0,
+>         int64_t sp1,
+>         int64_t sd1,
+>         int64_t sd2,
+>         int64_t sm1,
+>         int ncols,
+>         float eps,
+>         float gate_scale_in,
+>         float gate_scale_out) {
+>     ggml_cuda_pdl_lc();
+>     const int     tid  = threadIdx.x;
+>     const int64_t idst = blockIdx.x % hc;
+>     const int64_t it   = blockIdx.x / hc;
+> 
+>     extern __shared__ float s_sum[];
+> 
+>     ggml_cuda_pdl_sync();
+> 
+>     float4 sum = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+>     float  tmp = 0.0f;
+>     if (tid < n4) {
+>         float p = post[idst*sp0 + it*sp1];
+>         if constexpr (gated) {
+>             p = gate_scale_out * (1.0f / (1.0f + expf(-(gate_scale_in * p))));
+>         }
+> 
+>         const float4 xv = reinterpret_cast<const float4 *>(x + it*sx1)[tid];
+>         sum = make_float4(xv.x * p, xv.y * p, xv.z * p, xv.w * p);
+>         const float4 r = reinterpret_cast<const float4 *>(residual + idst*sr1 + it*sr2)[tid];
+>         sum.x += r.x;
+>         sum.y += r.y;
+>         sum.z += r.z;
+>         sum.w += r.w;
+> 
+>         reinterpret_cast<float4 *>(dst + idst*sd1 + it*sd2)[tid] = sum;
+> 
+>         tmp += sum.x*sum.x + sum.y*sum.y + sum.z*sum.z + sum.w*sum.w;
+>     }
+>     tmp = block_reduce<block_reduce_method::SUM, block_size>(tmp, s_sum);
+>     const float scale = rsqrtf(tmp / ncols + eps);
+> 
+>     if (tid < n4) {
+>         float4 rr = make_float4(scale*sum.x, scale*sum.y, scale*sum.z, scale*sum.w);
+>         const float4 m = reinterpret_cast<const float4 *>(mul + idst*sm1)[tid];
+>         rr.x *= m.x;
+>         rr.y *= m.y;
+>         rr.z *= m.z;
+>         rr.w *= m.w;
+>         reinterpret_cast<float4 *>(dst_norm + (it*hc + idst)*ncols)[tid] = rr;
+>     }
+> }
+> 
+499a572,641
+> }
+> 
+> // Q4F8: see dsv4_hc_post_rms_norm_f32. False (nothing launched) where the unfused path would not take the vectorised
+> // kernels of both ops, so a fused result always equals the unfused one.
+> bool ggml_cuda_op_dsv4_hc_post_rms_norm(ggml_backend_cuda_context & ctx, ggml_tensor * hc_post,
+>         const ggml_tensor * gate_scale_in, const ggml_tensor * gate_scale_out,
+>         const ggml_tensor * rms_norm, ggml_tensor * mul, const bool check_only) {
+>     const ggml_tensor * x        = hc_post->src[0];
+>     const ggml_tensor * residual = hc_post->src[1];
+>     if (hc_post->src[3] != nullptr || gate_scale_out == nullptr || rms_norm->src[0] != hc_post) {
+>         return false;
+>     }
+>     const ggml_tensor * w = mul->src[0] == rms_norm ? mul->src[1] : mul->src[1] == rms_norm ? mul->src[0] : nullptr;
+>     const ggml_tensor * post = gate_scale_in != nullptr ? gate_scale_in->src[0] : gate_scale_out->src[0]->src[0];
+>     if (w == nullptr || x->type != GGML_TYPE_F32 || residual->type != GGML_TYPE_F32 || post->type != GGML_TYPE_F32 ||
+>             hc_post->type != GGML_TYPE_F32 || rms_norm->type != GGML_TYPE_F32 || w->type != GGML_TYPE_F32 ||
+>             mul->type != GGML_TYPE_F32) {
+>         return false;
+>     }
+> 
+>     const int64_t n_embd   = x->ne[0];
+>     const int64_t n_tokens = x->ne[1];
+>     const int64_t hc       = residual->ne[1];
+>     const int     n4       = (int) (n_embd / 4);
+> 
+>     if (n_tokens * hc > 65535 || !dsv4_hc_v4_ok(n_embd, {x, residual, hc_post}) || n4 < 1 || n4 > 1024 ||
+>             !ggml_is_contiguous(hc_post) || !ggml_is_contiguous(mul) || !ggml_are_same_shape(mul, hc_post) ||
+>             ((uintptr_t) mul->data) % 16 != 0 ||
+>             w->ne[0] != n_embd || (w->ne[1] != 1 && w->ne[1] != hc) || w->ne[2] != 1 || w->ne[3] != 1 ||
+>             w->nb[0] != sizeof(float) || w->nb[1] % 16 != 0 || ((uintptr_t) w->data) % 16 != 0) {
+>         return false;
+>     }
+>     if (check_only) {
+>         return true;
+>     }
+> 
+>     float eps;
+>     memcpy(&eps, rms_norm->op_params, sizeof(float));
+>     const float gate_in  = gate_scale_in != nullptr ? ggml_get_op_params_f32(gate_scale_in, 0) : 1.0f;
+>     const float gate_out = ggml_get_op_params_f32(gate_scale_out, 0);
+>     const int64_t sm1 = w->ne[1] == 1 ? 0 : (int64_t) (w->nb[1] / sizeof(float));
+> 
+>     const dim3 grid_dims((unsigned) (n_tokens * hc), 1, 1);
+> #define Q4F8_LAUNCH(BS) \
+>     do { \
+>         const dim3 block_dims(BS, 1, 1); \
+>         const ggml_cuda_kernel_launch_params launch_params(grid_dims, block_dims, BS > WARP_SIZE ? 32 * sizeof(float) : 0, ctx.stream()); \
+>         ggml_cuda_kernel_launch(dsv4_hc_post_rms_norm_f32<BS, true>, launch_params, \
+>             (const float *) x->data, (const float *) residual->data, (const float *) post->data, (float *) hc_post->data, \
+>             (const float *) w->data, (float *) mul->data, n4, (int) hc, \
+>             (int64_t) (x->nb[1] / sizeof(float)), \
+>             (int64_t) (residual->nb[1] / sizeof(float)), (int64_t) (residual->nb[2] / sizeof(float)), \
+>             (int64_t) (post->nb[0] / sizeof(float)), (int64_t) (post->nb[1] / sizeof(float)), \
+>             (int64_t) (hc_post->nb[1] / sizeof(float)), (int64_t) (hc_post->nb[2] / sizeof(float)), \
+>             sm1, (int) n_embd, eps, gate_in, gate_out); \
+>     } while (0)
+>     // the block size rms_norm_f32_dispatch picks for this row length
+>     if (n4 <= 32) {
+>         Q4F8_LAUNCH(32);
+>     } else if (n4 <= 128) {
+>         Q4F8_LAUNCH(128);
+>     } else if (n4 <= 256) {
+>         Q4F8_LAUNCH(256);
+>     } else if (n4 <= 512) {
+>         Q4F8_LAUNCH(512);
+>     } else {
+>         Q4F8_LAUNCH(1024);
+>     }
+> #undef Q4F8_LAUNCH
+>     return true;

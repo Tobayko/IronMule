@@ -1,0 +1,18 @@
+power 600.00 W
+base 0 1 158.51 step_ms 5.37 prefill_s 0.274 cf59b66894d98438
+base 0 8 554.69 step_ms 9.95 prefill_s 0.151 9c9a67516a5e7f25
+base 0 32 917.68 step_ms 19.39 prefill_s 0.508 7ba3769bd558928f
+base 1 1 159.17 step_ms 5.36 prefill_s 0.27 52d41375ae917a1f
+base 1 8 554.35 step_ms 10.0 prefill_s 0.149 8178b71ad670ed5d
+base 1 32 924.58 step_ms 19.14 prefill_s 0.508 2d3b99118eda5884
+patched
+rebuild rc=0
+ARGMAX: 13 OK 0 FAIL
+q4f4 0 1 158.97 step_ms 5.34 prefill_s 0.276 cf59b66894d98438
+q4f4 0 8 566.24 step_ms 9.66 prefill_s 0.15 9c9a67516a5e7f25
+q4f4 0 32 957.62 step_ms 18.04 prefill_s 0.503 7ba3769bd558928f
+q4f4 1 1 160.1 step_ms 5.32 prefill_s 0.27 52d41375ae917a1f
+q4f4 1 8 566.06 step_ms 9.69 prefill_s 0.149 8178b71ad670ed5d
+q4f4 1 32 965.44 step_ms 17.81 prefill_s 0.502 2d3b99118eda5884
+power 600.00 W
+S7B-DONE

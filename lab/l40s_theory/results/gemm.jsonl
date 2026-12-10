@@ -1,0 +1,7 @@
+{"shape": "info", "gpu_layers": 999, "pk2_patch": true, "ubatch": "8192", "pack": true}
+{"shape": "docs", "docs": 1, "rows": 448, "mmq_ms": 188.02, "cublas_ms": 289.26, "ratio": 1.538, "mmq_ms_per_row": 0.4197, "cublas_ms_per_row": 0.6457}
+{"shape": "docs", "docs": 2, "rows": 896, "mmq_ms": 362.37, "cublas_ms": 435.13, "ratio": 1.201, "mmq_ms_per_row": 0.4044, "cublas_ms_per_row": 0.4856}
+{"shape": "docs", "docs": 4, "rows": 1792, "mmq_ms": 738.67, "cublas_ms": 773.92, "ratio": 1.048, "mmq_ms_per_row": 0.4122, "cublas_ms_per_row": 0.4319}
+{"shape": "docs", "docs": 8, "rows": 3584, "mmq_ms": 1552.83, "cublas_ms": 1517.61, "ratio": 0.977, "mmq_ms_per_row": 0.4333, "cublas_ms_per_row": 0.4234}
+{"shape": "docs", "docs": 16, "rows": 7168, "mmq_ms": 3381.66, "cublas_ms": 3008.43, "ratio": 0.89, "mmq_ms_per_row": 0.4718, "cublas_ms_per_row": 0.4197}
+{"shape": "decode32", "step_ms_median": 50.99}

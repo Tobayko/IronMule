@@ -1,0 +1,86 @@
+$ git clone -q https://github.com/Tobayko/IronMule.git /tmp/IronMule && cd /tmp/IronMule && git checkout -q 52c48606491f541d6a439d386707ba6f9d40c1fe && git log --oneline -1
+52c48606 A8: configurations from the Kaggle T4 run; narrow matrices stay on cuBLAS
+$ nvidia-smi --query-gpu=name,memory.total,compute_cap --format=csv,noheader; nvcc --version | tail -1
+Tesla T4, 15360 MiB, 7.5
+Tesla T4, 15360 MiB, 7.5
+Build cuda_13.0.r13.0/compiler.36424714_0
+$ pip install -q cmake ninja numpy jinja2 diskcache 'mlx[cpu]>=0.32,<0.33' huggingface_hub 2>&1 | tail -1
+$ pip install -q -e . --no-deps 2>&1 | tail -1
+$ python tools/build_ggml.py --cuda 75 --jobs 4 --env-file /kaggle/working/ggml.env > /kaggle/working/build.log 2>&1; tail -3 /kaggle/working/build.log
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin/llama-server
+$ python -c "from huggingface_hub import hf_hub_download as d; print(d('Qwen/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf', local_dir='/kaggle/working/m'))"
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+/kaggle/working/m/Qwen3-4B-Q4_K_M.gguf
+$ python -m ironmule.w4_kernels --gguf /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf --out /kaggle/working/w4 > /kaggle/working/w4_tune.log 2>&1; tail -2 /kaggle/working/w4_tune.log
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 32, "variant": 215, "ksplit": 1, "rc": 0, "us": 114.41600322723389, "rel_err": 0.00031520141539362773, "rejection": null, "gb_s": 178.5}, "config": {"id": 215, "type": 14, "warps": 8, "ks": 30204, "nt": 4, "pre": 0}}
+export IRONMULE_KG_LIB=/kaggle/working/w4/6d90d952af455280b074d41f/kernel.so IRONMULE_W4_TABLE=/kaggle/working/w4/6d90d952af455280b074d41f/dispatch.table
+$ IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_PK7=1 IRONMULE_GGML_UBATCH=16384 IRONMULE_CUBLAS_MIN_ROWS=33 IRONMULE_W4_INPLACE=1  python lab/a8/prefill_step.py /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf inplace /kaggle/working/prefill.jsonl 2>&1 | grep '^{' | tail -1
+{"label": "inplace", "prefill_rows": 6928, "prefill_ms": 3638.5, "prefill_ms_all": [3527.4, 3587.8, 3638.5, 3696.4], "counts": {"ironmule_a8_calls": 0, "ironmule_ip_calls": 0}}
+$ IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_PK7=1 IRONMULE_GGML_UBATCH=16384 IRONMULE_CUBLAS_MIN_ROWS=33 IRONMULE_W4_INPLACE=1 IRONMULE_A8=1 python lab/a8/prefill_step.py /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf inplace_a8 /kaggle/working/prefill.jsonl 2>&1 | grep '^{' | tail -1
+{"label": "inplace_a8", "prefill_rows": 6928, "prefill_ms": 3753.3, "prefill_ms_all": [3676.3, 3741.5, 3753.3, 3758.2], "counts": {"ironmule_a8_calls": 6080, "ironmule_ip_calls": 0}}
+$ IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_PK7=1 IRONMULE_GGML_UBATCH=16384 IRONMULE_CUBLAS_MIN_ROWS=33 IRONMULE_W4_INPLACE=1  python lab/a8/prefill_step.py /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf inplace_again /kaggle/working/prefill.jsonl 2>&1 | grep '^{' | tail -1
+{"label": "inplace_again", "prefill_rows": 6928, "prefill_ms": 3727.5, "prefill_ms_all": [3746.2, 3736.1, 3727.5, 3704.3], "counts": {"ironmule_a8_calls": 0, "ironmule_ip_calls": 0}}
+$ IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_PK7=1 IRONMULE_GGML_UBATCH=16384 IRONMULE_CUBLAS_MIN_ROWS=33 IRONMULE_W4_INPLACE=1 IRONMULE_A8=1 python lab/a8/prefill_step.py /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf inplace_a8_again /kaggle/working/prefill.jsonl 2>&1 | grep '^{' | tail -1
+{"label": "inplace_a8_again", "prefill_rows": 6928, "prefill_ms": 3607.5, "prefill_ms_all": [3584.2, 3573.4, 3607.5, 3619.2], "counts": {"ironmule_a8_calls": 6080, "ironmule_ip_calls": 0}}
+inplace: prefill 3638.5 ms, first tokens 32/32, all tokens 544/544, {'ironmule_a8_calls': 0, 'ironmule_ip_calls': 0}
+inplace_a8: prefill 3753.3 ms, first tokens 32/32, all tokens 544/544, {'ironmule_a8_calls': 6080, 'ironmule_ip_calls': 0}
+inplace_again: prefill 3727.5 ms, first tokens 32/32, all tokens 544/544, {'ironmule_a8_calls': 0, 'ironmule_ip_calls': 0}
+inplace_a8_again: prefill 3607.5 ms, first tokens 32/32, all tokens 544/544, {'ironmule_a8_calls': 6080, 'ironmule_ip_calls': 0}
+$ IRONMULE_GGML_PACK=1 IRONMULE_PS1=1 IRONMULE_PK6=1 IRONMULE_PK7=1 IRONMULE_GGML_UBATCH=16384 IRONMULE_CUBLAS_MIN_ROWS=33 IRONMULE_W4_INPLACE=1 IRONMULE_A8=1 IRONMULE_GATE_STDERR_DIR=/kaggle/working/gate-stderr python -c "import json,sys; from pathlib import Path; from ironmule.ggml_engine import gate; r = gate(sys.argv[1], sys.argv[1], cache=Path(sys.argv[2])); print(json.dumps({k: r.get(k) for k in ('passes', 'ratio', 'interval', 'chunks', 'streams', 'shared', 'diagnostic')}, default=str))" /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf /kaggle/working/gate-cache > /kaggle/working/gate_a8.json 2> /kaggle/working/gate_a8.log; tail -c 3000 /kaggle/working/gate_a8.json; ls /kaggle/working/gate-stderr 2>/dev/null && tail -n 30 /kaggle/working/gate-stderr/*
+{"passes": true, "ratio": 1.0014280006483565, "interval": [0.9989465006616411, 1.0040368165300357], "chunks": 48, "streams": {"settings": {"flash_attn": true, "kv_unified": false, "kv_f32": false}, "ratio": 1.0014280006483565, "interval": [0.9989465006616411, 1.0040368165300357], "chunks": 48, "passes": true, "factual": {"version": "qg1-v3", "seed": 0, "shape": null, "total": 18, "reference_correct": 17, "repeat_correct": 17, "candidate_correct": 17, "by_category": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5, "aa_difference": 0, "passes": true}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}}, "passes": true}, "kg5_launches": null}, "shared": {"settings": {"flash_attn": true, "kv_unified": true, "kv_f32": false}, "ratio": 1.0034813197862364, "interval": [1.0007792491200154, 1.0061822256710133], "chunks": 48, "passes": false, "factual": {"version": "qg1-v3", "seed": 0, "shape": null, "total": 18, "reference_correct": 17, "repeat_correct": 17, "candidate_correct": 17, "by_category": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5, "aa_difference": 0, "passes": true}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}}, "passes": true}, "kg5_launches": null, "diagnostic": {"schema": "ironmule.gguf-gate-diagnostic.v1", "stage": "acceptance", "code": "quality_rejected", "exit_code": null, "exception_class": null, "candidates": [{"role": "shared", "passes": false, "settings": {"flash_attn": true, "kv_unified": true, "kv_f32": false}, "nll_upper": 1.0061822256710133, "bound": 1.005, "kg5_launches": null, "dispatch_required": false, "factual": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6}}}]}}, "diagnostic": null}
+ALL-DONE
+===== build.log (tail)
+ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/qk1/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/pd1/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/tl2c/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/pk6/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/ip1/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/pk7/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ patch /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu /tmp/IronMule/native/ggml_patches/a8/ggml-cuda.cu.diff
+patching file /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu
+$ cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DLLAMA_CURL=OFF -DGGML_NATIVE=ON -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 -DCUDAToolkit_ROOT=/usr/local/cuda-13.0 -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc -DCMAKE_LIBRARY_PATH=/usr/local/cuda-13.0/lib64/stubs -DCUDA_cuda_driver_LIBRARY=/usr/local/nvidia/lib64/libcuda.so
+$ cmake --build build --target llama llama-server -j 4
+
+built with patches: fa1, row1, am1, tk1, tl1, ps1, tl2, ps1a, gr1, kg1, kg5, pk2, gr2, pk3, gr3, fu1, pk4, pk5, em1, gr4, qk1, pd1, tl2c, pk6, ip1, pk7, a8
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin/llama-server
+
+===== w4_tune.log (tail)
+s": 23.654399812221527, "rel_err": 0.0003237903391163233, "rejection": null, "gb_s": 90.9}, "config": {"id": 213, "type": 14, "warps": 4, "ks": 30201, "nt": 4, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 2560, "N": 151936, "B": 1, "variant": 92, "ksplit": 1, "rc": 0, "us": 1199.732780456543, "rel_err": 0.00036845282275167545, "rejection": null, "gb_s": 265.9}, "config": {"id": 92, "type": 14, "warps": 4, "ks": 12, "nt": 1, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 2560, "N": 151936, "B": 8, "variant": 40, "ksplit": 1, "rc": 0, "us": 1291.062355041504, "rel_err": 0.00020769756152963284, "rejection": null, "gb_s": 247.1}, "config": {"id": 40, "type": 14, "warps": 4, "ks": 2, "nt": 1, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 2560, "N": 151936, "B": 16, "variant": 196, "ksplit": 1, "rc": 0, "us": 1377.4767875671387, "rel_err": 0.0003343336756509716, "rejection": null, "gb_s": 231.6}, "config": {"id": 196, "type": 14, "warps": 2, "ks": 30201, "nt": 2, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 2560, "N": 151936, "B": 24, "variant": 206, "ksplit": 1, "rc": 0, "us": 1451.8223762512207, "rel_err": 0.00033870981002893306, "rejection": null, "gb_s": 219.8}, "config": {"id": 206, "type": 14, "warps": 4, "ks": 30202, "nt": 3, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 2560, "N": 151936, "B": 32, "variant": 212, "ksplit": 1, "rc": 0, "us": 1867.7631378173828, "rel_err": 0.0003383974017037279, "rejection": null, "gb_s": 170.8}, "config": {"id": 212, "type": 14, "warps": 2, "ks": 30201, "nt": 4, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 1, "variant": 92, "ksplit": 1, "rc": 0, "us": 82.79039859771729, "rel_err": 0.00030074328934450643, "rejection": null, "gb_s": 246.8}, "config": {"id": 92, "type": 14, "warps": 4, "ks": 12, "nt": 1, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 8, "variant": 92, "ksplit": 1, "rc": 0, "us": 83.9680016040802, "rel_err": 0.00031433991429247415, "rejection": null, "gb_s": 243.3}, "config": {"id": 92, "type": 14, "warps": 4, "ks": 12, "nt": 1, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 16, "variant": 192, "ksplit": 1, "rc": 0, "us": 91.23679995536804, "rel_err": 0.0003143481454387938, "rejection": null, "gb_s": 223.9}, "config": {"id": 192, "type": 14, "warps": 4, "ks": 30101, "nt": 2, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 24, "variant": 206, "ksplit": 1, "rc": 0, "us": 103.51999998092651, "rel_err": 0.0003148368273703874, "rejection": null, "gb_s": 197.3}, "config": {"id": 206, "type": 14, "warps": 4, "ks": 30202, "nt": 3, "pre": 0}}
+{"w4_tuned": {"type": 14, "K": 9728, "N": 2560, "B": 32, "variant": 215, "ksplit": 1, "rc": 0, "us": 114.41600322723389, "rel_err": 0.00031520141539362773, "rejection": null, "gb_s": 178.5}, "config": {"id": 215, "type": 14, "warps": 8, "ks": 30204, "nt": 4, "pre": 0}}
+export IRONMULE_KG_LIB=/kaggle/working/w4/6d90d952af455280b074d41f/kernel.so IRONMULE_W4_TABLE=/kaggle/working/w4/6d90d952af455280b074d41f/dispatch.table
+
+===== gate_a8.json (tail)
+{"passes": true, "ratio": 1.0014280006483565, "interval": [0.9989465006616411, 1.0040368165300357], "chunks": 48, "streams": {"settings": {"flash_attn": true, "kv_unified": false, "kv_f32": false}, "ratio": 1.0014280006483565, "interval": [0.9989465006616411, 1.0040368165300357], "chunks": 48, "passes": true, "factual": {"version": "qg1-v3", "seed": 0, "shape": null, "total": 18, "reference_correct": 17, "repeat_correct": 17, "candidate_correct": 17, "by_category": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5, "aa_difference": 0, "passes": true}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}}, "passes": true}, "kg5_launches": null}, "shared": {"settings": {"flash_attn": true, "kv_unified": true, "kv_f32": false}, "ratio": 1.0034813197862364, "interval": [1.0007792491200154, 1.0061822256710133], "chunks": 48, "passes": false, "factual": {"version": "qg1-v3", "seed": 0, "shape": null, "total": 18, "reference_correct": 17, "repeat_correct": 17, "candidate_correct": 17, "by_category": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5, "aa_difference": 0, "passes": true}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6, "aa_difference": 0, "passes": true}}, "passes": true}, "kg5_launches": null, "diagnostic": {"schema": "ironmule.gguf-gate-diagnostic.v1", "stage": "acceptance", "code": "quality_rejected", "exit_code": null, "exception_class": null, "candidates": [{"role": "shared", "passes": false, "settings": {"flash_attn": true, "kv_unified": true, "kv_f32": false}, "nll_upper": 1.0061822256710133, "bound": 1.005, "kg5_launches": null, "dispatch_required": false, "factual": {"arithmetic": {"total": 6, "reference_correct": 5, "repeat_correct": 5, "candidate_correct": 5}, "extraction": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6}, "facts": {"total": 6, "reference_correct": 6, "repeat_correct": 6, "candidate_correct": 6}}}]}}, "diagnostic": null}
+
+===== gate_a8.log (tail)
+ggml_cuda_init: GGML_CUDA_FORCE_MMQ:    no
+ggml_cuda_init: GGML_CUDA_FORCE_CUBLAS: no
+ggml_cuda_init: found 1 CUDA devices:
+  Device 0: Tesla T4, compute capability 7.5, VMM: yes
+
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __script__.ipynb to html
+[NbConvertApp] Writing 292717 bytes to __results__.html
+

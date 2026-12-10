@@ -1,0 +1,54 @@
+126a127,128
+> // IronMule Q4F2: blockIdx.z takes the tokens [z*chunk, (z + 1)*chunk) of a long prompt; only chunk 0 reads the window
+> // and writes the store (a thread reads its window before it stores), the later chunks start inside x (chunk >= d_conv)
+129c131,132
+<                                           float * dst, const int dst_nb1, const int dst_nb2, const int64_t n_t) {
+---
+>                                           float * dst, const int dst_nb1, const int dst_nb2, const int64_t n_t,
+>                                           const int64_t chunk) {
+133a137,138
+>     const int64_t i0 = (int64_t) blockIdx.z * chunk;
+>     const int64_t i1 = min(i0 + chunk, n_t);
+155c160,161
+<     float win[d_conv - 1];
+---
+>     float win[d_conv - 1] = { 0.0f };
+>     if (i0 == 0) {
+157,159c163,166
+<     for (size_t j = 0; j < d_conv - 1; j++) {
+<         const int64_t jc = args.cols ? args.cols[bidx * args.cols_ss + j] : j;
+<         win[j] = s_seq[jc * args.state_sj];
+---
+>         for (size_t j = 0; j < d_conv - 1; j++) {
+>             const int64_t jc = args.cols ? args.cols[bidx * args.cols_ss + j] : j;
+>             win[j] = s_seq[jc * args.state_sj];
+>         }
+168c175
+<     for (int64_t i = 0; i < n_t; i++) {
+---
+>     for (int64_t i = i0; i < i1; i++) {
+171c178
+<         if (i == 0) {
+---
+>         if (i == i0) {
+173c180
+<                 x[j] = col(j);
+---
+>                 x[(i0 + j) % d_conv] = col(i0 + j);
+186a194,196
+>     if (i0 != 0) {
+>         return;
+>     }
+202c212
+<     GGML_ASSERT(nc == 4 && n_t <= 32 && nr % threads == 0);
+---
+>     GGML_ASSERT(nc == 4 && n_t <= GGML_CUDA_SSM_CONV_STATE_MAX_T && nr % threads == 0);
+207c217,218
+<     const dim3 blocks(n_s, nr / threads, 1);
+---
+>     const int64_t chunk = 64;  // decode steps (up to 32 tokens) keep one chunk
+>     const dim3 blocks(n_s, nr / threads, (n_t + chunk - 1) / chunk);
+210c221
+<                             (float *) silu_dst->data, (int) silu_dst->nb[1], (int) silu_dst->nb[2], n_t);
+---
+>                             (float *) silu_dst->data, (int) silu_dst->nb[1], (int) silu_dst->nb[2], n_t, chunk);

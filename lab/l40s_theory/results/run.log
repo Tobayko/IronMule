@@ -1,0 +1,12 @@
+Sun Nov 29 18:38:52 UTC 2026
+name, memory.total [MiB], driver_version
+NVIDIA L40S, 46068 MiB, 595.112.07
+setup rc=0
+Sun Nov 29 18:43:11 UTC 2026
+gemm
+gemm rc=0
+Sun Nov 29 18:45:23 UTC 2026
+gate
+gate rc=0
+Sun Nov 29 18:50:11 UTC 2026
+ALL-DONE

@@ -30,6 +30,11 @@ from .numeric_plans import CUDA_PRE_AMPERE, QUALITY_BOUND, architecture_of, devi
 TEXT = Path(__file__).with_name("quality_reference.txt")
 PLANS = ("native", "float16", "float32")  # every plan the runtime accepts
 CHUNKS, CHUNK_TOKENS = 16, 512
+#: The GGUF engine's gate scores this many chunks of the same text (2026-11-29). With 16, the paired 95 % interval
+#: on Qwen3-32B was about +-0.77 % wide, so a path with a ratio of 1.0001 (cuBLAS on an L40S) failed the 1.005 bound
+#: on sampling width alone; 48 chunks narrow it to about +-0.45 %. The bound is unchanged; the first 16 chunks are
+#: the same tokens as before.
+GGML_CHUNKS = 48
 #: The gate's chunking. 1: cut from mid-text with no lead. 2 (2026-11-07, BACKLOG GATE2): each chunk after the
 #: tokenizer's BOS. A stored decision made under another version is evidence under another gate: measured again.
 GATE_VERSION = 2

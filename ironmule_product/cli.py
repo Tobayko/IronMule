@@ -261,7 +261,10 @@ def _ggml_agent_plan(width: dict[str, Any], root: Any, flash_only: bool = False)
 def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
     # Qualification sets these inputs for its subprocesses. Keep the results on
     # their worker; a later server in this process must see the caller's settings.
-    tuned_env = ("IRONMULE_W4_TABLE", "IRONMULE_GGML_PACK", "IRONMULE_GGML_UBATCH", "IRONMULE_CUDA_GRAPHS_ROWS")
+    from ironmule.harnessing import knob_names
+
+    tuned_env = tuple(dict.fromkeys(("IRONMULE_W4_TABLE", "IRONMULE_GGML_PACK", "IRONMULE_GGML_UBATCH",
+                                     "IRONMULE_CUDA_GRAPHS_ROWS", "IRONMULE_CUBLAS_MIN_ROWS", *knob_names())))
     previous = {key: os.environ.get(key) for key in ("IRONMULE_KG_LIB", "IRONMULE_GGML_SEQS", *tuned_env)}
     try:
         result = _measure_ggml_options(args, spec, store, pinned=pinned)
@@ -277,12 +280,42 @@ def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
                 os.environ[key] = value
 
 
+def _agent_harness(args, store) -> dict[str, str] | None:
+    """H2 (2026-12-05): the execution harness this machine and model adopted for themselves
+    (`python -m ironmule.harnessing`, after Harness²) under the workload class IRONMULE_HARNESS_WORKLOAD (default
+    `serve`). The caller's own settings win; the quality gate below runs with what is applied."""
+    from ironmule.harnessing import Library, domain_and_binding, library_path
+
+    library = Library(library_path(Path(store.root)))
+    if not library.path.is_file():
+        return None
+    workload = os.environ.get("IRONMULE_HARNESS_WORKLOAD", "serve")
+    domain, binding = domain_and_binding(str(Path(args.gguf).resolve()), workload)
+    adopted = library.adopted(binding, workload)
+    if not adopted:
+        return None
+    applied = {key: value for key, value in adopted.items() if key not in os.environ}
+    os.environ.update(applied)
+    print(json.dumps({"harnessing": {"domain": domain, "adopted": adopted, "applied": applied}}), flush=True)
+    return applied
+
+
 def _qualify_ggml_kernels(snapshot, gguf, cache):
     """Keep only a qualified kernel selection, including after the generated kernel fails."""
-    from ironmule.ggml_engine import gate
+    from ironmule.ggml_engine import gate, gpu_layers
+    from ironmule.ggml_profiles import cublas_override
     from ironmule.ggml_gate_diagnostics import sanitize
 
+    threshold = cublas_override()
+    explicit_cublas = threshold is not None and gpu_layers() > 0
+
     def qualify(mode):
+        if mode == "stock":
+            # The raw packed engine auto-attaches W4 when the variable is absent.
+            # An explicit empty choice disables that path in every qualification child.
+            os.environ["IRONMULE_KG_LIB"] = ""
+            if explicit_cublas:
+                os.environ["IRONMULE_CUBLAS_MIN_ROWS"] = "0"
         result = gate(snapshot, gguf, cache=cache)
         summary = {"kernel_mode": mode, "passes": result.get("passes") is True,
                    "diagnostic": sanitize(result.get("diagnostic"))}
@@ -291,14 +324,15 @@ def _qualify_ggml_kernels(snapshot, gguf, cache):
         return result, summary
 
     probe = os.environ.get("IRONMULE_KG5") == "1"
-    mode = "generated" if probe or os.environ.get("IRONMULE_KG_LIB") else "stock"
+    mode = "cublas" if explicit_cublas else "stock"
+    if probe or os.environ.get("IRONMULE_KG_LIB"):
+        mode = "generated"
     result, first = qualify(mode)
     diagnostic = first["diagnostic"] or {}
     # Tokenization, model mutation and the unmodified reference precede any candidate kernel. A
     # separate explicitly requested KG5 experiment must continue to require its dispatch witness.
-    if (not first["passes"] and mode == "generated" and not probe
+    if (not first["passes"] and mode != "stock" and not probe
             and diagnostic.get("stage") not in {"tokenize", "reference", "model_changed"}):
-        os.environ.pop("IRONMULE_KG_LIB", None)
         result, stock = qualify("stock")
         result = {**result, "kernel_fallback": {"attempts": [first, stock], "serving": "stock" if stock["passes"] else None}}
     if result.get("passes") is not True:
@@ -326,6 +360,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     cuda = bool(layers and cuda_kernel_device())
     if pinned and not cuda:
         raise InvalidRequest("--gpus needs one visible GGML CUDA device per worker; select ROCm GPUs with ROCR_VISIBLE_DEVICES")
+    harness = _agent_harness(args, store) if args.agent == "on" else None  # before the kernels: A8 is tuned with them
     if os.environ.get("IRONMULE_KG_LIB") and layers and not cuda:
         raise InvalidRequest("a generated CUDA kernel library needs exactly one GGML CUDA device")
     generation = None
@@ -444,6 +479,8 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         checked = {**checked, "admission_state_root": str(store.root)}
     # PI1: the worker loads the GGUF, measures this machine's step costs for the Pilot and, with a draft
     # model, its draft calls before it is ready; on a 4-vCPU Xeon that took about 105 s of the default 120
+    if harness:
+        checked = {**checked, "harness": harness}
     return {"ggml_kernel_library": os.environ.get("IRONMULE_KG_LIB", ""),
             "ggml_sequences": int(os.environ.get("IRONMULE_GGML_SEQS") or 0) or None,
             "engine_configuration": "ggml", "ggml_gguf": str(Path(args.gguf).resolve()),
@@ -454,9 +491,15 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
 def _pinned_ggml_options(device: str, args, spec: ModelSpec, store: ProductStore) -> dict:
     """Return only this card's measured options; the driver's visibility is set before process startup."""
     from .placement_devices import worker_environment
+    from ironmule.ggml_profiles import FLAGS
     environment = worker_environment(device)
+    # Importing the legacy raw engine enables its lab defaults in this process. They
+    # are not caller opt-ins for a new, differently placed worker.
+    implicit = getattr(sys.modules.get("ironmule.ggml_engine"), "_IMPLICIT_KERNEL_FLAGS", {})
+    overrides = {k: os.environ[k] for k in FLAGS if k in os.environ and os.environ[k] != implicit.get(k)}
     options = {k: getattr(args, k) for k in ("gguf", "draft_gguf", "speculate", "agent", "model")}
-    payload = {"options": options, "spec": spec.as_dict(), "root": str(store.root), "pinned": device not in ("cpu", "local")}
+    payload = {"options": options, "spec": spec.as_dict(), "root": str(store.root), "pinned": device not in ("cpu", "local"),
+               "kernel_overrides": overrides}
     if device.startswith("rocm:"):
         payload.update(pinned=False, rocm_bus=device.removeprefix("rocm:"))
     child = subprocess.run([sys.executable, "-m", "ironmule_product.pinned_ggml"],
@@ -599,6 +642,14 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
         parser.error("--speculate context needs --engine dense, --engine ggml or --agent on (SP2)")
     if (args.engine == "ggml") != (args.gguf is not None):
         parser.error("--engine ggml and --gguf go together (GG1)")
+    if args.gguf is not None:
+        # QS1: the settings measured together for this model and card, before the engine reads its environment;
+        # anything the caller set wins (IRONMULE_SERVING_STACK=0: none)
+        from ironmule.serving_stack import apply as apply_stack
+
+        stack, applied = apply_stack(args.gguf)
+        if stack is not None:
+            print(json.dumps({"serving_stack": stack, "set": applied}), flush=True)
     if args.cpu_blas != "stock" and args.gpus is not None:
         parser.error("--cpu-blas applies to CPU workers; --gpus pins workers to GPUs")
     if (args.dispatch_policy is None) != (args.dispatch_evidence is None):
@@ -681,7 +732,7 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
             ggml_options: dict[str | None, dict] = {}
             if args.engine == "ggml":
                 if devices == [None]:
-                    ggml_options[None] = _local_ggml_options(args, spec, store)
+                    ggml_options[None] = _pinned_ggml_options("local", args, spec, store)
                 else:
                     # A process can initialize CUDA only once: pin before importing the bindings or probing.
                     for device in devices:
@@ -844,6 +895,10 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
             service.idle_task = IdleTuner(service, spec, lambda: MLXWorkerClient(
                 spec, execution_variant="current_engine", chat_reuse=args.chat_reuse,
                 thinking=not args.no_thinking, cuda_device=devices[0]), cuda_device=devices[0])
+        if os.environ.get("IRONMULE_LAB_SWITCH"):  # diagnostics: paired A/B switches (lab_switch.py)
+            from .lab_switch import start as lab_switch
+
+            lab_switch()
         if calibration_minutes is not None:
             from .placement_training import wait_for_calibration
             return wait_for_calibration(service, calibration_minutes)

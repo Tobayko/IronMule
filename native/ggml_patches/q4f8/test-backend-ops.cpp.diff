@@ -1,0 +1,58 @@
+5385a5386,5436
+> // Q4F8: qwen4exp's hc_combine (gated post weights, identity comb) and the next hyper-connection mix's RMS norm times its
+> // per-stream weight; CUDA fuses the chain into one kernel unless GGML_CUDA_HC_POST_NORM=0. Both outputs reach `out`.
+> struct test_dsv4_hc_post_norm : public test_dsv4_hc {
+>     const int64_t n_embd;
+>     const int64_t n_tokens;
+>     const bool    scale_in;
+> 
+>     std::string op_desc(ggml_tensor * t) override {
+>         GGML_UNUSED(t);
+>         return "DSV4_HC_POST";
+>     }
+> 
+>     std::string vars() override {
+>         return VARS_TO_STR3(n_embd, n_tokens, scale_in) + ",norm=1";
+>     }
+> 
+>     bool run_whole_graph() override { return true; }
+> 
+>     test_dsv4_hc_post_norm(int64_t n_embd = 2048, int64_t n_tokens = 17, bool scale_in = false)
+>         : n_embd(n_embd), n_tokens(n_tokens), scale_in(scale_in) {}
+> 
+>     ggml_tensor * build_graph(ggml_context * ctx) override {
+>         ggml_tensor * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, n_tokens);
+>         ggml_set_name(x, "x");
+> 
+>         ggml_tensor * residual = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd, hc, n_tokens);
+>         ggml_set_name(residual, "residual");
+> 
+>         ggml_tensor * post = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, hc, n_tokens);
+>         ggml_set_name(post, "post");
+> 
+>         ggml_tensor * w_norm = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n_embd, hc);
+>         ggml_set_name(w_norm, "w_norm");
+> 
+>         if (scale_in) {
+>             post = ggml_scale(ctx, post, 1.0f / (float) hc);
+>         }
+>         post = ggml_scale(ctx, ggml_sigmoid(ctx, post), 2.0f);
+> 
+>         ggml_tensor * res = ggml_dsv4_hc_post(ctx, x, residual, post, nullptr);
+>         ggml_set_name(res, "res");
+> 
+>         ggml_tensor * xn = ggml_mul(ctx, ggml_rms_norm(ctx, res, 1e-6f), w_norm);
+>         ggml_set_name(xn, "xn");
+> 
+>         out = ggml_add(ctx, xn, res);
+>         ggml_set_name(out, "out");
+>         return out;
+>     }
+> };
+> 
+12820a12872,12876
+>     test_cases.emplace_back(new test_dsv4_hc_post_norm(2048, 1000));       // Q4F8: Qwen4-35B-A3B prompt pass
+>     test_cases.emplace_back(new test_dsv4_hc_post_norm(2048, 1));          // Q4F8: decode
+>     test_cases.emplace_back(new test_dsv4_hc_post_norm(2048, 32, true));   // Q4F8: with the input SCALE
+>     test_cases.emplace_back(new test_dsv4_hc_post_norm(256, 7));           // Q4F8: a short row, 128-thread blocks
+>     test_cases.emplace_back(new test_dsv4_hc_post_norm(30, 5));            // Q4F8: not a multiple of 4: not fused

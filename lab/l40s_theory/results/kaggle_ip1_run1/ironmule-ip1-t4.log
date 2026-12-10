@@ -1,0 +1,26 @@
+[{"stream_name":"stdout","time":1.690945039,"data":"$ git clone -q https://github.com/Tobayko/IronMule.git /kaggle/working/IronMule \u0026\u0026 cd /kaggle/working/IronMule \u0026\u0026 git checkout -q 9835b9173dc3136913e671a2c5b84f60d65f1130 \u0026\u0026 git log --oneline -1\n"}
+,{"stream_name":"stdout","time":6.566589265,"data":"9835b917 T4W lab option (IRONMULE_W4_TURING=1) and a Kaggle T4 correctness kernel for IP1 on Qwen3-4B Q4_K_M\n"}
+,{"stream_name":"stdout","time":6.567095839,"data":"$ nvidia-smi --query-gpu=name,memory.total,compute_cap --format=csv,noheader; nproc; nvcc --version | tail -1\n"}
+,{"stream_name":"stdout","time":6.5976299229999995,"data":"Tesla T4, 15360 MiB, 7.5\n"}
+,{"stream_name":"stdout","time":6.597660754,"data":"Tesla T4, 15360 MiB, 7.5\n"}
+,{"stream_name":"stdout","time":6.60836495,"data":"4\n"}
+,{"stream_name":"stdout","time":6.659351873,"data":"Build cuda_13.0.r13.0/compiler.36424714_0\n"}
+,{"stream_name":"stdout","time":6.659749961,"data":"$ pip install -q cmake ninja numpy jinja2 diskcache 'mlx[cpu]\u003e=0.32,\u003c0.33' huggingface_hub 2\u003e\u00261 | tail -1\n"}
+,{"stream_name":"stdout","time":14.19305633,"data":"$ pip install -q -e . --no-deps 2\u003e\u00261 | tail -1\n"}
+,{"stream_name":"stdout","time":18.617163695,"data":"$ python tools/build_ggml.py --cuda 75 --jobs 4 --env-file /kaggle/working/ggml.env \u003e /kaggle/working/build.log 2\u003e\u00261; tail -3 /kaggle/working/build.log\n"}
+,{"stream_name":"stdout","time":941.964788752,"data":"export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16\n"}
+,{"stream_name":"stdout","time":941.964852712,"data":"export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin\n"}
+,{"stream_name":"stdout","time":941.964858732,"data":"llama-server: /root/.cache/ironmule/ggml/ironmule/cuda/llama_cpp_python-0.3.16/vendor/llama.cpp/build/bin/llama-server\n"}
+,{"stream_name":"stdout","time":941.965491637,"data":"$ python -c \"from huggingface_hub import hf_hub_download as d; print(d('Qwen/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf', local_dir='/kaggle/working/m'))\"\n"}
+,{"stream_name":"stderr","time":943.246486363,"data":"Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.\n"}
+,{"stream_name":"stdout","time":948.692581919,"data":"/kaggle/working/m/Qwen3-4B-Q4_K_M.gguf\n"}
+,{"stream_name":"stdout","time":948.755175738,"data":"$ python -m ironmule.w4_kernels --gguf /kaggle/working/m/Qwen3-4B-Q4_K_M.gguf --out /kaggle/working/w4 \u003e /kaggle/working/w4_tune.log 2\u003e\u00261; tail -2 /kaggle/working/w4_tune.log\n"}
+,{"stream_name":"stdout","time":949.754830436,"data":"no CUDA toolkit or GPU older than sm_80\n"}
+,{"stream_name":"stderr","time":949.755389595,"data":"no W4R library\n"}
+,{"stream_name":"stderr","time":952.645858427,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":952.645903181,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":953.104430928,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":953.104456589,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":958.796345717,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":960.283998544,"data":"[NbConvertApp] Writing 288351 bytes to __results__.html\n"}
+]

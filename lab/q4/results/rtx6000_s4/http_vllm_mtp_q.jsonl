@@ -1,0 +1,2 @@
+{"label": "vllm_mtp_q", "engine": "vllm", "warmup_s": 0.073}
+{"label": "vllm_mtp_q", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 490.68, "wall_s": 0.522, "ttft_p50_ms": 164.1, "ttft_p95_ms": 167.9, "ttft_max_ms": 167.9, "tokens": 256, "prompt_tokens": 1996, "texts": "bf1631545bdc2577", "quality": "18/18", "quality_misses": []}

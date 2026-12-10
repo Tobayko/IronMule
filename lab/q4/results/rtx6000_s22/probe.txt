@@ -1,0 +1,8 @@
+s22 (2026-12-10, RunPod US-NE-1, 20:21-20:24 UTC), lab/q4/moe_gemm_probe.cu, nvcc -O2 -arch=sm_120, CUDA 13.2
+NVIDIA RTX PRO 6000 Blackwell Server Edition, cc 12.0, 188 SMs
+rows/expert  30: bf16 0.753 + 0.395 ms = 1.148 ms a layer (42 TFLOPS) | fp8 0.383 + 0.206 ms = 0.588 ms (82 TFLOPS)
+rows/expert  64: bf16 0.788 + 0.423 ms = 1.211 ms a layer (85 TFLOPS) | fp8 0.406 + 0.233 ms = 0.639 ms (161 TFLOPS)
+rows/expert 128: bf16 0.861 + 0.477 ms = 1.338 ms a layer (154 TFLOPS) | fp8 0.453 + 0.283 ms = 0.737 ms (280 TFLOPS)
+rows/expert 238: bf16 0.991 + 0.578 ms = 1.569 ms a layer (244 TFLOPS) | fp8 0.534 + 0.376 ms = 0.909 ms (422 TFLOPS)
+rows/expert 256: bf16 1.012 + 0.594 ms = 1.607 ms a layer (257 TFLOPS) | fp8 0.545 + 0.389 ms = 0.934 ms (441 TFLOPS)
+reference: llama.cpp MMQ (Q4_K) at 238 rows/expert, s13: 144 ms / 40 layers = 3.6 ms a layer

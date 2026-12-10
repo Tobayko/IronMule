@@ -1,0 +1,32 @@
+steps 262  kernels/step median 2507.0 (min 1924, max 3245)  span ms median 14.881
+median step: 2507 kernels, busy 12.527 ms
+  263    3822.7 us  mul_mat_q_few
+  223     628.4 us  quantize_mmq_few_q8_1
+  150     250.2 us  k_bin_bcast
+  132      94.3 us  convert_unary_cont_vec4
+  131     243.0 us  splitKreduce_kernel
+  124     362.8 us  rms_norm_f32
+  120     128.7 us  quantize_mmq_q8_1
+  120    1846.9 us  mul_mat_q
+  110     181.0 us  unary_op_kernel_strided
+   93     175.4 us  scale_f32
+   80     108.7 us  dsv4_hc_pre_f32
+   80     191.6 us  dsv4_hc_post_f32
+   62     314.9 us  k_get_rows_float_vec
+   52     272.2 us  k_get_rows_float
+   51      57.2 us  unary_gated_op_kernel
+   46      48.7 us  unary_op_kernel
+   41     213.8 us  nvjet_sm120_tss_mma_64x24x64_8_16x24x64_tmaAB_alignCD4_bz_TNNN
+   41     235.6 us  mul_mat_vec_f
+   40     233.7 us  Kernel2
+   40     165.9 us  nvjet_sm120_sss_tf32_mma_32x32x64_6_16x16x64_tmaAB_alignCD4_splitK_TNNN
+   40     155.1 us  topk_moe_cuda
+   40      66.8 us  mm_ids_helper
+   40     139.4 us  quantize_mmq_few_id_q8_1
+   40      61.1 us  moe_weighted_reduction_f32
+   40      85.7 us  mul_mat_q_stream_k_fixup
+   40      68.1 us  k_set_rows
+   30     323.9 us  ssm_conv_state_f32
+   30      65.9 us  nvjet_sm120_tss_mma_32x16x128_8_16x8x128_tmaAB_alignCD4_splitK_TNNN
+   30    1109.4 us  gated_delta_net_cuda
+   30      14.5 us  fill_kernel

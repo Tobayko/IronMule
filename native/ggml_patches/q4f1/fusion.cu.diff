@@ -1,0 +1,143 @@
+6a7
+> #include "hc-mix.cuh"
+2464a2466,2598
+> // IronMule Q4F1: qwen4exp's hyper-connection mix (build_hc_mix with the merged down/inject weight) for a few tokens:
+> // RMS_NORM -> MUL(w_norm) -> RESHAPE -> RESHAPE -> MUL_MAT(w_down) -> SCALE -> VIEW -> SILU -> MUL_MAT(w_up) -> RESHAPE
+> // -> DSV4_HC_PRE (gated). The SCALE output stays an output: the inject view of hc_combine reads it later.
+> // Opt-in (GGML_CUDA_HC_MIX=1): on an RTX PRO 6000 its two kernels were slower than the chain from 8 tokens on (session
+> // 4). GGML_CUDA_HC_MIX_DEBUG=1 says why a chain that ends in DSV4_HC_PRE was not fused.
+> static int ggml_cuda_try_fuse_hc_mix(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+>     static const bool enabled = [] {
+>         const char * env = getenv("GGML_CUDA_HC_MIX");
+>         return env != nullptr && atoi(env) != 0;
+>     }();
+>     static const bool debug = [] {
+>         const char * env = getenv("GGML_CUDA_HC_MIX_DEBUG");
+>         return env != nullptr && atoi(env) != 0;
+>     }();
+>     if (!enabled) {
+>         return 0;
+>     }
+> 
+>     static constexpr ggml_op ops[] = {
+>         GGML_OP_RMS_NORM, GGML_OP_MUL, GGML_OP_RESHAPE, GGML_OP_RESHAPE, GGML_OP_MUL_MAT, GGML_OP_SCALE,
+>         GGML_OP_VIEW, GGML_OP_UNARY, GGML_OP_MUL_MAT, GGML_OP_RESHAPE, GGML_OP_DSV4_HC_PRE,
+>     };
+>     constexpr int n = sizeof(ops)/sizeof(ops[0]);
+> 
+>     if (i + n > cgraph->n_nodes) {
+>         return 0;
+>     }
+>     ggml_tensor ** nd = cgraph->nodes + i;
+> 
+>     const auto miss = [&](const char * why) {
+>         if (debug) {
+>             GGML_LOG_INFO("%s: not fused at node %d (%s): %s\n", __func__, i, nd[0]->name, why);
+>         }
+>         return 0;
+>     };
+> 
+>     for (int k = 0; k < n; ++k) {
+>         if (nd[k]->op != ops[k]) {
+>             // only report chains that look like the hc mix
+>             bool hc_pre = false;
+>             for (int j = i + 1; j < std::min(cgraph->n_nodes, i + n + 4); ++j) {
+>                 hc_pre = hc_pre || cgraph->nodes[j]->op == GGML_OP_DSV4_HC_PRE;
+>             }
+>             return hc_pre && nd[1]->op == GGML_OP_MUL ? miss("op order") : 0;
+>         }
+>     }
+> 
+>     const ggml_tensor * norm   = nd[0];
+>     const ggml_tensor * mul    = nd[1];
+>     const ggml_tensor * xn     = nd[2];
+>     const ggml_tensor * xn3    = nd[3];
+>     const ggml_tensor * mm_dn  = nd[4];
+>     ggml_tensor *       scale  = nd[5];
+>     const ggml_tensor * lo     = nd[6];
+>     const ggml_tensor * silu   = nd[7];
+>     const ggml_tensor * mm_up  = nd[8];
+>     const ggml_tensor * gate3  = nd[9];
+>     ggml_tensor *       pre    = nd[10];
+> 
+>     const ggml_tensor * x      = norm->src[0];
+>     const ggml_tensor * w_norm = mul->src[1];
+>     const ggml_tensor * w_down = mm_dn->src[0];
+>     const ggml_tensor * w_up   = mm_up->src[0];
+> 
+>     if (mul->src[0] != norm || xn->src[0] != mul || xn3->src[0] != xn || mm_dn->src[1] != xn || scale->src[0] != mm_dn ||
+>         lo->src[0] != scale || silu->src[0] != lo || ggml_get_unary_op(silu) != GGML_UNARY_OP_SILU || mm_up->src[1] != silu ||
+>         gate3->src[0] != mm_up || pre->src[0] != xn3 || pre->src[1] != gate3 || ggml_get_op_params_i32(pre, 1) == 0) {
+>         return miss("data flow");
+>     }
+> 
+>     const int64_t n_embd = x->ne[0];
+>     const int64_t hc     = x->ne[1];
+>     const int64_t T      = x->ne[2];
+>     const int64_t K      = n_embd*hc;
+>     const int64_t n_down = w_down->ne[1];
+>     const int64_t n_lo   = lo->ne[0];
+> 
+>     if (T < 1 || T > GGML_CUDA_HC_MIX_MAX_TOKENS) {
+>         return 0;  // the prompt path stays as it is
+>     }
+>     if (x->type != GGML_TYPE_F32 || x->nb[0] != sizeof(float) || x->ne[3] != 1 || hc < 1 || hc > GGML_CUDA_HC_MIX_MAX_HC ||
+>         n_embd % 512 != 0 || K % 1024 != 0 || (x->nb[1] % 16) != 0 || (x->nb[2] % 16) != 0 || ((uintptr_t) x->data % 16) != 0) {
+>         return miss("x layout");
+>     }
+>     if (w_norm->type != GGML_TYPE_F32 || !ggml_is_contiguous(w_norm) || w_norm->ne[0] != n_embd || w_norm->ne[1] != hc ||
+>         ggml_nelements(w_norm) != K || ((uintptr_t) w_norm->data % 16) != 0) {
+>         return miss("w_norm layout");
+>     }
+>     if (!ggml_cuda_hc_mix_type_supported(w_down->type) || !ggml_cuda_hc_mix_type_supported(w_up->type) ||
+>         w_down->ne[0] != K || w_down->ne[2] != 1 || w_down->ne[3] != 1 || !ggml_is_contiguous(w_down) ||
+>         w_up->ne[0] != n_lo || w_up->ne[1] != K || w_up->ne[2] != 1 || w_up->ne[3] != 1 || !ggml_is_contiguous(w_up) ||
+>         (w_down->type == GGML_TYPE_Q8_0 && K % QK8_0 != 0) || (w_up->type == GGML_TYPE_Q8_0 && n_lo % QK8_0 != 0) ||
+>         ((uintptr_t) w_down->data % 16) != 0 || ((uintptr_t) w_up->data % 16) != 0) {
+>         return miss("weights");
+>     }
+>     if (xn->ne[0] != K || xn->ne[1] != T || mm_dn->ne[0] != n_down || mm_dn->ne[1] != T ||
+>         scale->type != GGML_TYPE_F32 || !ggml_is_contiguous(scale) || ggml_get_op_params_f32(scale, 1) != 0.0f ||
+>         lo->view_offs != 0 || n_lo < 4 || n_lo % 4 != 0 || n_lo > n_down || n_lo > GGML_CUDA_HC_MIX_MAX_LO ||
+>         lo->ne[1] != T || lo->nb[1] != scale->nb[1] || mm_up->ne[0] != K || mm_up->ne[1] != T ||
+>         gate3->ne[0] != n_embd || gate3->ne[1] != hc || gate3->ne[2] != T ||
+>         xn3->ne[0] != n_embd || xn3->ne[1] != hc || xn3->ne[2] != T ||
+>         pre->type != GGML_TYPE_F32 || pre->nb[0] != sizeof(float) || pre->ne[0] != n_embd || pre->ne[1] != T) {
+>         return miss("shapes");
+>     }
+> 
+>     int idxs[n];
+>     for (int k = 0; k < n; ++k) {
+>         idxs[k] = i + k;
+>     }
+>     const int outs[] = { i + 5, i + 10 };
+>     if (!ggml_can_fuse_subgraph_ext(cgraph, idxs, n, ops, outs, 2)) {
+>         return miss("intermediate used outside");
+>     }
+>     if (!ggml_cuda_check_fusion_memory_ranges(cgraph, i, n, outs, 2) || ggml_cuda_tensors_overlap(scale, pre)) {
+>         return miss("memory ranges");
+>     }
+> 
+>     ggml_cuda_hc_mix_args args = {};
+>     args.x          = x;
+>     args.w_norm     = w_norm;
+>     args.eps        = ggml_get_op_params_f32(norm, 0);
+>     args.w_down     = w_down;
+>     args.scale_down = ggml_get_op_params_f32(scale, 0);
+>     args.down_out   = scale;
+>     args.n_lo       = n_lo;
+>     args.w_up       = w_up;
+>     args.scale_pre  = ggml_get_op_params_f32(pre, 0);
+>     args.dst        = pre;
+> 
+>     ggml_cuda_op_hc_mix(*cuda_ctx, args);
+>     return n - 1;
+> }
+> 
+2471a2606,2611
+> 
+>     if (node->op == GGML_OP_RMS_NORM) {
+>         if (int n = ggml_cuda_try_fuse_hc_mix(cuda_ctx, cgraph, i)) {
+>             return n;
+>         }
+>     }

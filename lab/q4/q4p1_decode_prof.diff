@@ -1,0 +1,180 @@
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index 88def1505..b48a5cb8b 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -2286,10 +2286,15 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+ 
+     int prev_backend_id = -1;
+ 
++    // Q4P1 (diagnostic, IronMule): GGML_SCHED_PROF=<min us> prints each split whose input copies and launch take that long
++    static const int64_t prof_us = getenv("GGML_SCHED_PROF") ? atoll(getenv("GGML_SCHED_PROF")) : -1;
++
+     for (int split_id = 0; split_id < sched->n_splits; split_id++) {
+         struct ggml_backend_sched_split * split = &splits[split_id];
+         int split_backend_id = split->backend_id;
+         ggml_backend_t split_backend = sched->backends[split_backend_id];
++        const int64_t prof_t0 = prof_us >= 0 ? ggml_time_us() : 0;
++        int64_t prof_t1 = prof_t0;
+ 
+         // ensure the previous split's async work has completed before we start
+         // this split, the allocator may have reused buffer regions across splits
+@@ -2324,11 +2329,20 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+             }
+         }
+ 
++        if (prof_us >= 0) { prof_t1 = ggml_time_us(); }
+         if (!sched->callback_eval) {
+             enum ggml_status ec = ggml_backend_graph_compute_async(split_backend, &split->graph);
+             if (ec != GGML_STATUS_SUCCESS) {
+                 return ec;
+             }
++            if (prof_us >= 0) {
++                const int64_t t2 = ggml_time_us();
++                if (t2 - prof_t0 >= prof_us) {
++                    fprintf(stderr, "q4p1 split %d/%d %s nodes=%d inputs=%d copy=%.3f launch=%.3f ms\n", split_id, sched->n_splits,
++                            ggml_backend_name(split_backend), split->graph.n_nodes, split->n_inputs,
++                            (prof_t1 - prof_t0) / 1e3, (t2 - prof_t1) / 1e3);
++                }
++            }
+         } else {
+             // similar to ggml_backend_compare_graph_backend
+             for (int j0 = 0; j0 < split->graph.n_nodes; j0++) {
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 4485e4436..ea9ba113e 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -1819,12 +1819,28 @@ bool llama_context::set_adapter_cvec(
+     return res;
+ }
+ 
++
++// Q4P1 (diagnostic, IronMule): LLAMA_DECODE_PROF=<min tokens> prints the host time of each stage of a decode call
++// of at least that many tokens to stderr
++static int64_t q4p1_min_tokens() {
++    static const int64_t v = getenv("LLAMA_DECODE_PROF") ? atoll(getenv("LLAMA_DECODE_PROF")) : -1;
++    return v;
++}
++struct q4p1_marks {
++    bool on = false;
++    int64_t t0 = 0, balloc = 0, pre = 0, mem = 0, apply = 0, build = 0, inputs = 0, compute = 0, outputs = 0;
++    int reused = 0, n_ub = 0;
++};
++static thread_local q4p1_marks q4p1;
++
+ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
++    int64_t q4p1_t = q4p1.on ? ggml_time_us() : 0;
+     if (mctx && !mctx->apply()) {
+         LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
+         ret = GGML_STATUS_FAILED;
+         return nullptr;
+     }
++    if (q4p1.on) { const int64_t t = ggml_time_us(); q4p1.apply += t - q4p1_t; q4p1_t = t; q4p1.n_ub++; }
+ 
+     auto * res = get_gf_res_prev();
+     auto * gf  = res->get_gf();
+@@ -1837,6 +1853,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
+ 
+         n_reused++;
++        q4p1.reused++;
+     } else {
+         gf_res_prev_active = nullptr;
+         res->reset();
+@@ -1865,6 +1882,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         gf_res_prev_active = res;
+     }
+ 
++    if (q4p1.on) { const int64_t t = ggml_time_us(); q4p1.build += t - q4p1_t; q4p1_t = t; }
+     // set the input data for the input tensors
+     {
+         //const auto t_start_us = ggml_time_us();
+@@ -1875,7 +1893,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+     }
+ 
++    if (q4p1.on) { const int64_t t = ggml_time_us(); q4p1.inputs += t - q4p1_t; q4p1_t = t; }
+     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
++    if (q4p1.on) { q4p1.compute += ggml_time_us() - q4p1_t; }
+     if (status != GGML_STATUS_SUCCESS) {
+         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
+         ret = status;
+@@ -2219,10 +2239,14 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         }
+     }
+ 
++    q4p1 = q4p1_marks();
++    q4p1.on = q4p1_min_tokens() >= 0 && (int64_t) batch_inp.tokens.size() >= q4p1_min_tokens();
++    if (q4p1.on) { q4p1.t0 = ggml_time_us(); }
+     if (!balloc->init(batch_inp, vocab, output_all)) {
+         LLAMA_LOG_ERROR("%s: failed to initialize batch\n", __func__);
+         return -1;
+     }
++    if (q4p1.on) { q4p1.balloc = ggml_time_us(); }
+ 
+     const uint32_t n_tokens_all  = balloc->get_n_tokens();
+     const uint32_t n_outputs_all = balloc->get_n_outputs();
+@@ -2285,6 +2309,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+ 
+     llama_memory_context_ptr mctx;
+ 
++    if (q4p1.on) { q4p1.pre = ggml_time_us(); }
+     while (true) {
+         mctx = memory->init_batch(*balloc, cparams.n_ubatch, embd_all);
+         if (!mctx) {
+@@ -2327,6 +2352,7 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+ 
+         break;
+     }
++    if (q4p1.on) { q4p1.mem = ggml_time_us(); }
+ 
+     // reserve output buffer
+     if (output_reserve(n_outputs_all) < n_outputs_all) {
+@@ -2644,6 +2670,17 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+     // wait for the computation to finish (automatically done when obtaining the model output)
+     //synchronize();
+ 
++    if (q4p1.on) {
++        const int64_t t = ggml_time_us();
++        const int64_t in_ub = q4p1.apply + q4p1.build + q4p1.inputs + q4p1.compute;
++        fprintf(stderr, "q4p1 decode n=%u out=%u ub=%d reused=%d balloc=%.3f pre=%.3f mem=%.3f apply=%.3f build=%.3f "
++                "inputs=%.3f compute=%.3f rest=%.3f total=%.3f ms\n", n_tokens_all, n_outputs_all, q4p1.n_ub, q4p1.reused,
++                (q4p1.balloc - q4p1.t0) / 1e3, (q4p1.pre - q4p1.balloc) / 1e3, (q4p1.mem - q4p1.pre) / 1e3,
++                q4p1.apply / 1e3, q4p1.build / 1e3, q4p1.inputs / 1e3, q4p1.compute / 1e3,
++                (t - q4p1.mem - in_ub) / 1e3, (t - q4p1.t0) / 1e3);
++        q4p1.on = false;
++    }
++
+     return 0;
+ }
+ 
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index e14fd2a86..414b5c8be 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1,5 +1,7 @@
+ #include "llama-graph.h"
+ 
++#include <typeinfo>
++
+ #include "llama-impl.h"
+ #include "llama-model.h"
+ #include "llama-moe-cache.h"
+@@ -1662,8 +1664,18 @@ void llm_graph_result::reset() {
+ }
+ 
+ void llm_graph_result::set_inputs(const llama_ubatch * ubatch) {
++    // Q4P1 (diagnostic, IronMule): LLAMA_DECODE_PROF=<min tokens> prints each input setter above 0.1 ms
++    static const int64_t prof = getenv("LLAMA_DECODE_PROF") ? atoll(getenv("LLAMA_DECODE_PROF")) : -1;
++    const bool on = prof >= 0 && (int64_t) ubatch->n_tokens >= prof;
+     for (auto & input : inputs) {
++        const int64_t t0 = on ? ggml_time_us() : 0;
+         input->set_input(ubatch);
++        if (on) {
++            const int64_t us = ggml_time_us() - t0;
++            if (us >= 100) {
++                fprintf(stderr, "q4p1 input %s n=%u %.3f ms\n", typeid(*input).name(), ubatch->n_tokens, us / 1e3);
++            }
++        }
+     }
+ }
+ 

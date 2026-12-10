@@ -1,0 +1,2 @@
+{"label": "ironmule_q4f4_ks1_q", "engine": "ironmule", "warmup_s": 0.088}
+{"label": "ironmule_q4f4_ks1_q", "engine": "ironmule", "repeat": 0, "width": 8, "tok_s": 506.67, "wall_s": 0.505, "ttft_p50_ms": 187.0, "ttft_p95_ms": 188.0, "ttft_max_ms": 188.0, "tokens": 256, "prompt_tokens": 1996, "texts": "679120cb5035c7f8", "queue_ms": [0.8, 1.7], "dispatch_to_first_ms": [183.5, 185.7], "first_to_end_ms": [314.4, 315.3], "quality": "18/18", "quality_misses": []}

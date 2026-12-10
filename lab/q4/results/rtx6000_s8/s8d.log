@@ -1,0 +1,32 @@
+== 14:04:26 IronMule 4aa2789c Q4 session 8 part 4 script: same-host HTTP comparison with Q4F5-F7 and GA1, Q4F7 tiling 0
+power 600.00 W 
+== 14:08:32 IronMule up after 246 s
+ironmule_s8d 1.221
+ironmule_s8d (0, 1, 166.68, 47.2)
+ironmule_s8d (0, 8, 506.3, 172.9)
+ironmule_s8d (0, 32, 851.28, 546.0)
+ironmule_s8d (1, 1, 166.24, 58.1)
+ironmule_s8d (1, 8, 510.18, 169.4)
+ironmule_s8d (1, 32, 759.5, 538.2)
+ironmule_s8d (2, 1, 170.34, 57.1)
+ironmule_s8d (2, 8, 518.34, 167.6)
+ironmule_s8d (2, 32, 850.82, 567.0)
+"quality": "18/18"
+power 600.00 W 
+== 14:08:54 V: vLLM with MTP on this host
+rc=0
+== 14:11:24 vLLM up
+power 600.00 W 
+vllm_mtp 0.067
+vllm_mtp (0, 1, 159.03, 47.9)
+vllm_mtp (0, 8, 614.42, 90.2)
+vllm_mtp (0, 32, 1293.42, 246.4)
+vllm_mtp (1, 1, 173.19, 52.6)
+vllm_mtp (1, 8, 576.51, 82.9)
+vllm_mtp (1, 32, 1234.08, 262.5)
+vllm_mtp (2, 1, 145.21, 85.4)
+vllm_mtp (2, 8, 522.04, 126.7)
+vllm_mtp (2, 32, 1179.45, 273.0)
+"quality": "18/18"
+power 600.00 W 
+== 14:11:42 S8D-DONE

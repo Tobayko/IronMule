@@ -1,0 +1,6 @@
+12815a12816,12820
+>     test_cases.emplace_back(new test_dsv4_hc_pre(2048, 4, 1000, true));  // Q4F5: Qwen4-35B-A3B prompt pass
+>     test_cases.emplace_back(new test_dsv4_hc_pre(2048, 4, 8, true));     // Q4F5: decode, 8 rows
+>     test_cases.emplace_back(new test_dsv4_hc_post(2048, 1000, true, true));
+>     test_cases.emplace_back(new test_dsv4_hc_post(2048, 8, true, true));
+>     test_cases.emplace_back(new test_dsv4_hc_post(2048, 33, false, false));

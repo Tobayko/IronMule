@@ -1,0 +1,85 @@
+== 11:20:45 IronMule d66ce3e3 GS2: MTP drafts per load band (IRONMULE_GGML_MTP_KS), drafts on every step; lab/q4/s5.sh
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 40
+28.50 30.72 24.12 6/12143 1226
+== 11:20:45 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+==> /work/s5/dl_gguf.log <==
+rc=0
+
+==> /work/s5/dl_fp8.log <==
+rc=0
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  7 11:26 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 11:26:08 E: engine A/B
+plain 0 1 146.17 ttft 40.9 step_ms 5.66 rows 1.0 prefill_s 0.329 cf59b66894d98438
+plain 0 8 505.45 ttft 172.5 step_ms 10.67 rows 8.0 prefill_s 0.172 9c9a67516a5e7f25
+plain 0 32 849.66 ttft 562.8 step_ms 20.54 rows 32.0 prefill_s 0.557 7ba3769bd558928f
+plain 1 1 145.86 ttft 40.6 step_ms 5.68 rows 1.0 prefill_s 0.326 52d41375ae917a1f
+plain 1 8 506.31 ttft 167.3 step_ms 10.81 rows 8.0 prefill_s 0.166 8178b71ad670ed5d
+plain 1 32 860.34 ttft 555.6 step_ms 20.3 rows 32.0 prefill_s 0.551 2d3b99118eda5884
+gs2a 0 1 169.27 ttft 41.6 step_ms 9.31 rows 3.8 prefill_s 0.33 445ea3425cca5b00
+gs2a 0 8 468.81 ttft 179.1 step_ms 14.98 rows 13.7 prefill_s 0.179 b911c8c56f4d42b2
+gs2a 0 32 741.54 ttft 584.9 step_ms 27.4 rows 47.2 prefill_s 0.584 c19c9d3d4fff3d58
+gs2a 1 1 178.0 ttft 41.6 step_ms 9.23 rows 3.9 prefill_s 0.33 b4963e9b7960a155
+gs2a 1 8 469.01 ttft 170.3 step_ms 14.54 rows 13.0 prefill_s 0.17 5f5cba94e6196efc
+gs2a 1 32 789.82 ttft 567.6 step_ms 29.81 rows 54.5 prefill_s 0.566 85b329777f75e727
+gs2a drafts {'drafted': 1850, 'accepted': 1345, 'acceptance': 0.727, 'draft_ms_per_step': 2.811, 'skipped_calls': 0}
+gs2b 0 1 167.77 ttft 41.2 step_ms 9.43 rows 3.8 prefill_s 0.332 445ea3425cca5b00
+gs2b 0 8 442.17 ttft 179.6 step_ms 16.79 rows 17.3 prefill_s 0.179 3e8fb995f299c0bc
+gs2b 0 32 750.94 ttft 568.3 step_ms 27.36 rows 47.2 prefill_s 0.567 c19c9d3d4fff3d58
+gs2b 1 1 180.37 ttft 40.3 step_ms 9.13 rows 3.9 prefill_s 0.322 b4963e9b7960a155
+gs2b 1 8 442.56 ttft 173.5 step_ms 16.11 rows 16.6 prefill_s 0.173 a5fa039841f83064
+gs2b 1 32 783.29 ttft 570.0 step_ms 30.14 rows 54.5 prefill_s 0.569 85b329777f75e727
+gs2b drafts {'drafted': 1972, 'accepted': 1397, 'acceptance': 0.7084, 'draft_ms_per_step': 3.051, 'skipped_calls': 0}
+pad_on 0 8 512.87 ttft 162.4 step_ms 10.67 rows 8.0 prefill_s 0.162 9c9a67516a5e7f25
+pad_on 1 8 491.31 ttft 182.9 step_ms 10.7 rows 8.0 prefill_s 0.182 8178b71ad670ed5d
+pad_off 0 8 503.49 ttft 161.6 step_ms 11.01 rows 8.0 prefill_s 0.161 9c9a67516a5e7f25
+pad_off 1 8 505.71 ttft 160.2 step_ms 10.98 rows 8.0 prefill_s 0.159 8178b71ad670ed5d
+HTTP arm: plain ()
+== 11:28:36 I: IronMule over HTTP
+== 11:34:33 IronMule ironmule_plain up after 357 s: 
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 1.0, "interval": [1.0, 1.0]}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 880.5446646652372, "16": 1421.7154915985254, "32": 1819.6739494141223, "64": 2333.5043243534924}, "reason": "the widest width whose doubling still bought the gain rule"}}
+ironmule_plain 0.152
+ironmule_plain (0, 1, 120.53, 56.4, [65.4, 74.2], [197.1, 242.1])
+ironmule_plain (0, 8, 419.93, 243.6, [228.7, 239.6], [350.8, 355.9])
+ironmule_plain (0, 32, 694.23, 685.9, [654.6, 701.3], [712.3, 741.7])
+ironmule_plain (1, 1, 181.88, 66.9, [63.9, 65.4], [120.9, 153.1])
+ironmule_plain (1, 8, 419.57, 235.7, [216.3, 219.9], [361.7, 525.1])
+ironmule_plain (1, 32, 635.18, 722.5, [687.2, 736.7], [732.7, 786.2])
+ironmule_plain (2, 1, 180.34, 67.6, [64.3, 66.5], [124.5, 166.3])
+ironmule_plain (2, 8, 356.87, 220.7, [202.7, 207.4], [395.2, 535.4])
+ironmule_plain (2, 32, 689.78, 709.3, [627.5, 684.2], [703.7, 1209.0])
+"quality": "18/18"
+== 11:36:32 IronMule ironmule_plain_q10 up after 95 s: IRONMULE_GGML_GATHER_BURST_QUIET_MS=10
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 1.0, "interval": [1.0, 1.0]}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 880.5446646652372, "16": 1421.7154915985254, "32": 1819.6739494141223, "64": 2333.5043243534924}, "reason": "the widest width whose doubling still bought the gain rule"}}
+ironmule_plain_q10 0.14
+ironmule_plain_q10 (0, 1, 124.01, 53.1, [64.2, 70.6], [186.1, 254.0])
+ironmule_plain_q10 (0, 8, 428.76, 227.3, [211.0, 217.7], [351.9, 361.6])
+ironmule_plain_q10 (0, 32, 683.51, 671.7, [647.6, 682.4], [764.7, 781.1])
+ironmule_plain_q10 (1, 1, 131.0, 59.7, [63.7, 73.7], [187.2, 190.7])
+ironmule_plain_q10 (1, 8, 410.4, 227.3, [213.3, 217.1], [376.3, 533.0])
+ironmule_plain_q10 (1, 32, 662.71, 686.0, [652.9, 699.5], [794.9, 821.9])
+ironmule_plain_q10 (2, 1, 128.0, 58.3, [63.8, 75.3], [186.9, 187.2])
+ironmule_plain_q10 (2, 8, 408.09, 236.8, [215.0, 217.8], [372.6, 476.8])
+ironmule_plain_q10 (2, 32, 684.8, 686.0, [655.0, 696.5], [735.1, 750.9])
+"quality": "18/18"
+== 11:36:55 V: vLLM with MTP on this host
+rc=0
+== 11:40:01 vLLM up
+vllm_mtp 0.101
+vllm_mtp (0, 1, 134.37, 67.9, None, None)
+vllm_mtp (0, 8, 510.24, 165.1, None, None)
+vllm_mtp (0, 32, 1093.09, 323.3, None, None)
+vllm_mtp (1, 1, 123.82, 109.1, None, None)
+vllm_mtp (1, 8, 395.27, 348.4, None, None)
+vllm_mtp (1, 32, 1000.62, 373.1, None, None)
+vllm_mtp (2, 1, 125.14, 110.0, None, None)
+vllm_mtp (2, 8, 359.63, 341.1, None, None)
+vllm_mtp (2, 32, 1035.59, 366.9, None, None)
+"quality": "18/18"
+== 11:40:23 S5-DONE

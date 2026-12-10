@@ -1,0 +1,12 @@
+{"label": "vllm_plain", "engine": "vllm", "warmup_s": 0.107}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 1, "tok_s": 96.57, "wall_s": 2.382, "ttft_p50_ms": 77.4, "ttft_p95_ms": 115.3, "ttft_max_ms": 115.3, "tokens": 230, "prompt_tokens": 1996, "texts": "7c92f9ddac108767"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 420.72, "wall_s": 0.547, "ttft_p50_ms": 178.7, "ttft_p95_ms": 181.7, "ttft_max_ms": 181.7, "tokens": 230, "prompt_tokens": 1996, "texts": "ad256b8dd37b749e"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 0, "width": 32, "tok_s": 837.93, "wall_s": 1.16, "ttft_p50_ms": 478.7, "ttft_p95_ms": 631.9, "ttft_max_ms": 632.1, "tokens": 972, "prompt_tokens": 7984, "texts": "b20112ff63a744b6"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 1, "tok_s": 96.41, "wall_s": 2.386, "ttft_p50_ms": 79.0, "ttft_p95_ms": 123.9, "ttft_max_ms": 123.9, "tokens": 230, "prompt_tokens": 1996, "texts": "5dc781d95c2a0161"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 8, "tok_s": 402.36, "wall_s": 0.604, "ttft_p50_ms": 229.0, "ttft_p95_ms": 231.7, "ttft_max_ms": 231.7, "tokens": 243, "prompt_tokens": 1996, "texts": "549d848aede6418f"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 1, "width": 32, "tok_s": 843.89, "wall_s": 1.183, "ttft_p50_ms": 468.9, "ttft_p95_ms": 627.4, "ttft_max_ms": 629.6, "tokens": 998, "prompt_tokens": 7984, "texts": "92a5b29086847353"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 1, "tok_s": 95.92, "wall_s": 2.398, "ttft_p50_ms": 82.3, "ttft_p95_ms": 116.6, "ttft_max_ms": 116.6, "tokens": 230, "prompt_tokens": 1996, "texts": "edd411260e5b1d86"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 8, "tok_s": 460.89, "wall_s": 0.555, "ttft_p50_ms": 177.7, "ttft_p95_ms": 180.0, "ttft_max_ms": 180.0, "tokens": 256, "prompt_tokens": 1996, "texts": "150bdb1e77bdbd6c"}
+{"label": "vllm_plain", "engine": "vllm", "repeat": 2, "width": 32, "tok_s": 898.94, "wall_s": 1.139, "ttft_p50_ms": 409.9, "ttft_p95_ms": 589.1, "ttft_max_ms": 590.9, "tokens": 1024, "prompt_tokens": 7984, "texts": "1db925291c5f2591"}
+{"label": "vllm_plain_q", "engine": "vllm", "warmup_s": 0.102}
+{"label": "vllm_plain_q", "engine": "vllm", "repeat": 0, "width": 8, "tok_s": 459.43, "wall_s": 0.557, "ttft_p50_ms": 176.2, "ttft_p95_ms": 178.8, "ttft_max_ms": 178.8, "tokens": 256, "prompt_tokens": 1996, "texts": "0c568601fd723111", "quality": "18/18", "quality_misses": []}

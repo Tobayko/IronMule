@@ -1,0 +1,4 @@
+NVIDIA A100 80GB PCIe, 81920 MiB, 1410 MHz, 300.00 W, 595.112.07
+vllm 0.1.dev26393+gf247de72b torch 2.14.0+cu132 cuda 13.2
+--kv-cache-dtype auto
+pod: RunPod secure cloud US-KS-2, 2.09 USD/h, 11.9 CPUs (cgroup quota), 125 GB; image vllm/vllm-openai:qwen4

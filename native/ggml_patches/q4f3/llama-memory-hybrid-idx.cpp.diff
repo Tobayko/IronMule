@@ -1,0 +1,6 @@
+366c366,368
+<     return std::max<uint32_t>(64u, GGML_PAD(n_pool + 1, 64u));
+---
+>     // IronMule Q4F3: 512, not 64: at 32 decoding sequences about 8 pools complete a step, so a 64 pad changed the
+>     // graph's shape, and with it dropped the CUDA graph for a direct step and a capture, every few steps
+>     return std::max<uint32_t>(512u, GGML_PAD(n_pool + 1, 512u));

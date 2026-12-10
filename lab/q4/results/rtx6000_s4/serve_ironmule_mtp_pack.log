@@ -1,0 +1,9 @@
+{"gguf_model": "gguf/Qwen4-35B-A3B-Q4_K_M"}
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 97251 MiB):
+  Device 0: NVIDIA RTX PRO 6000 Blackwell Server Edition, compute capability 12.0, VMM: yes, VRAM: 97251 MiB
+{"ggml_kernel_generation": {"status": "disabled", "reason": "IRONMULE_KG=0"}}
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 0.9992643968449509, "interval": [0.993360022649999, 1.0047578879807675]}}
+{"ggml_streams": {"settings": {"flash_attn": true, "kv_unified": false, "kv_f32": false}, "ratio": 0.9992643968449509, "interval": [0.993360022649999, 1.0047578879807675], "sequences": 64}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 863.1923423579292, "16": 1406.3824500880212, "32": 1650.9890798685742, "64": 2212.6445353837544}, "reason": "the widest width whose doubling still bought the gain rule"}}
+{"agent": {"serving": "the ggml engine's measured width (SEQ1)", "configurations": []}}
+{"service": "ironmule", "host": "127.0.0.1", "port": 8002, "ready": true}

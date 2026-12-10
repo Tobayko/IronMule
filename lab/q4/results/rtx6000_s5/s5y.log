@@ -1,0 +1,37 @@
+== 11:47:31 IronMule d66ce3e3 GS2: MTP drafts per load band (IRONMULE_GGML_MTP_KS), drafts on every step; lab/q4/s5.sh
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 450.00 W, 595.112.07
+jobs 40
+18.97 15.46 21.36 5/9198 14705
+HTTP arm: plain ()
+== 11:47:31 S5-DONE
+power 450.00 W before plain2
+== 11:49:01 IronMule ironmule_plain2 up after 90 s: 
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 0.9992643968449509, "interval": [0.993360022649999, 1.0047578879807675]}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 881.6761231566585, "16": 1418.8130831253652, "32": 1794.6207930730452, "64": 2359.7862317177573}, "reason": "the widest width whose doubling still bought the gain rule"}}
+ironmule_plain2 0.129
+ironmule_plain2 (0, 1, 124.9, 52.6, [64.5, 71.0], [186.8, 243.1])
+ironmule_plain2 (0, 8, 418.26, 238.3, [226.2, 230.6], [359.2, 360.9])
+ironmule_plain2 (0, 32, 645.04, 690.7, [644.4, 694.7], [792.5, 1329.1])
+ironmule_plain2 (1, 1, 132.31, 64.1, [63.6, 65.3], [185.8, 190.3])
+ironmule_plain2 (1, 8, 395.62, 238.8, [218.5, 236.4], [389.8, 394.0])
+ironmule_plain2 (1, 32, 640.14, 729.8, [688.9, 734.8], [773.8, 820.4])
+ironmule_plain2 (2, 1, 125.6, 66.8, [63.6, 68.7], [190.2, 190.8])
+ironmule_plain2 (2, 8, 417.92, 237.0, [226.1, 232.0], [354.4, 359.4])
+ironmule_plain2 (2, 32, 643.33, 709.9, [676.7, 717.6], [770.2, 781.1])
+"quality": "18/18"
+power 450.00 W after plain2
+== 11:49:25 V2: vLLM again
+power 450.00 W before vllm2
+vllm_mtp2 0.098
+vllm_mtp2 (0, 1, 134.35, 68.9, None, None)
+vllm_mtp2 (0, 8, 519.27, 159.5, None, None)
+vllm_mtp2 (0, 32, 1081.96, 319.6, None, None)
+vllm_mtp2 (1, 1, 145.74, 68.4, None, None)
+vllm_mtp2 (1, 8, 515.22, 142.5, None, None)
+vllm_mtp2 (1, 32, 959.94, 276.2, None, None)
+vllm_mtp2 (2, 1, 146.49, 67.9, None, None)
+vllm_mtp2 (2, 8, 405.24, 226.8, None, None)
+vllm_mtp2 (2, 32, 1018.52, 351.7, None, None)
+"quality": "17/18"
+power 450.00 W after vllm2
+== 11:51:43 S5Y-DONE

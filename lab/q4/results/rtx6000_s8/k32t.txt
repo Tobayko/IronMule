@@ -1,0 +1,12 @@
+     3      1.03 ms  kernel
+kernel counts (count: steps): 3071: 22, 1927: 5, 2075: 4, 2412: 4, 2829: 4, 2859: 4
+steady step: 3071 kernels, 22 steps, span ms median 15.627 (min 14.709), busy ms median 16.346
+   377    7419.8 us  mul_mat_q
+   259    2126.0 us  mul_mat_q_stream_k_fixup
+   184     679.7 us  rms_norm_f32
+   210     608.9 us  k_bin_bcast
+    30     574.5 us  ssm_conv_state_f32
+    30     506.3 us  gdn_single
+   377     484.5 us  quantize_mmq_q8_1
+     5     400.9 us  mul_mat_vec_q
+   139     385.7 us  unary_op_kernel_strided

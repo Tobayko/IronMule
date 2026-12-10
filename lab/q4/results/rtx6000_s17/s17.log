@@ -1,0 +1,220 @@
+== 10:34:47 IronMule 895dbf35 s17: HL2 and HL2+TF1 against the old HTTP handlers on the GPU host
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 13 vllm 0
+7.06 9.52 9.92 7/3896 469
+== 10:34:47 B: downloads, build
+E: Unable to locate package nsight-systems-cli
+debconf: delaying package configuration, since apt-utils is not installed
+Selecting previously unselected package libxcb-xinerama0:amd64.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 23896 files and directories currently installed.)
+Preparing to unpack .../00-libxcb-xinerama0_1.15-1ubuntu2_amd64.deb ...
+Unpacking libxcb-xinerama0:amd64 (1.15-1ubuntu2) ...
+Selecting previously unselected package libxcb-icccm4:amd64.
+Preparing to unpack .../01-libxcb-icccm4_0.4.1-1.1build3_amd64.deb ...
+Unpacking libxcb-icccm4:amd64 (0.4.1-1.1build3) ...
+Selecting previously unselected package libxcb-util1:amd64.
+Preparing to unpack .../02-libxcb-util1_0.4.0-1build3_amd64.deb ...
+Unpacking libxcb-util1:amd64 (0.4.0-1build3) ...
+Selecting previously unselected package libxcb-image0:amd64.
+Preparing to unpack .../03-libxcb-image0_0.4.0-2build1_amd64.deb ...
+Unpacking libxcb-image0:amd64 (0.4.0-2build1) ...
+Selecting previously unselected package libxcb-keysyms1:amd64.
+Preparing to unpack .../04-libxcb-keysyms1_0.4.0-1build4_amd64.deb ...
+Unpacking libxcb-keysyms1:amd64 (0.4.0-1build4) ...
+Selecting previously unselected package libxcb-render-util0:amd64.
+Preparing to unpack .../05-libxcb-render-util0_0.3.9-1build4_amd64.deb ...
+Unpacking libxcb-render-util0:amd64 (0.3.9-1build4) ...
+Selecting previously unselected package libxcb-xkb1:amd64.
+Preparing to unpack .../06-libxcb-xkb1_1.15-1ubuntu2_amd64.deb ...
+Unpacking libxcb-xkb1:amd64 (1.15-1ubuntu2) ...
+Selecting previously unselected package libxkbcommon-x11-0:amd64.
+Preparing to unpack .../07-libxkbcommon-x11-0_1.6.0-1build1_amd64.deb ...
+Unpacking libxkbcommon-x11-0:amd64 (1.6.0-1build1) ...
+Selecting previously unselected package libxcb-xinput0:amd64.
+Preparing to unpack .../08-libxcb-xinput0_1.15-1ubuntu2_amd64.deb ...
+Unpacking libxcb-xinput0:amd64 (1.15-1ubuntu2) ...
+Selecting previously unselected package libxcb-cursor0:amd64.
+Preparing to unpack .../09-libxcb-cursor0_0.1.4-1build1_amd64.deb ...
+Unpacking libxcb-cursor0:amd64 (0.1.4-1build1) ...
+Selecting previously unselected package libnspr4:amd64.
+Preparing to unpack .../10-libnspr4_2%3a4.35-1.1build1_amd64.deb ...
+Unpacking libnspr4:amd64 (2:4.35-1.1build1) ...
+Selecting previously unselected package libnss3:amd64.
+Preparing to unpack .../11-libnss3_2%3a3.98-1ubuntu0.3_amd64.deb ...
+Unpacking libnss3:amd64 (2:3.98-1ubuntu0.3) ...
+Selecting previously unselected package libxcomposite1:amd64.
+Preparing to unpack .../12-libxcomposite1_1%3a0.4.5-1build3_amd64.deb ...
+Unpacking libxcomposite1:amd64 (1:0.4.5-1build3) ...
+Selecting previously unselected package libxdamage1:amd64.
+Preparing to unpack .../13-libxdamage1_1%3a1.1.6-1build1_amd64.deb ...
+Unpacking libxdamage1:amd64 (1:1.1.6-1build1) ...
+Selecting previously unselected package libxtst6:amd64.
+Preparing to unpack .../14-libxtst6_2%3a1.2.3-1.1ubuntu0.1_amd64.deb ...
+Unpacking libxtst6:amd64 (2:1.2.3-1.1ubuntu0.1) ...
+Selecting previously unselected package libopengl0:amd64.
+Preparing to unpack .../15-libopengl0_1.7.0-1build1_amd64.deb ...
+Unpacking libopengl0:amd64 (1.7.0-1build1) ...
+Selecting previously unselected package libegl-mesa0:amd64.
+Preparing to unpack .../16-libegl-mesa0_25.2.8-0ubuntu0.24.04.5_amd64.deb ...
+Unpacking libegl-mesa0:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Selecting previously unselected package libegl1:amd64.
+Preparing to unpack .../17-libegl1_1.7.0-1build1_amd64.deb ...
+Unpacking libegl1:amd64 (1.7.0-1build1) ...
+Selecting previously unselected package libxcb-dri2-0:amd64.
+Preparing to unpack .../18-libxcb-dri2-0_1.15-1ubuntu2_amd64.deb ...
+Unpacking libxcb-dri2-0:amd64 (1.15-1ubuntu2) ...
+Selecting previously unselected package nsight-systems-2026.5.2.
+Preparing to unpack .../19-nsight-systems-2026.5.2_2026.5.2.448-265239295993v0_amd64.deb ...
+Unpacking nsight-systems-2026.5.2 (2026.5.2.448-265239295993v0) ...
+Selecting previously unselected package cuda-nsight-systems-13-5.
+Preparing to unpack .../20-cuda-nsight-systems-13-5_13.5.1-1_amd64.deb ...
+Unpacking cuda-nsight-systems-13-5 (13.5.1-1) ...
+Setting up libxdamage1:amd64 (1:1.1.6-1build1) ...
+Setting up libxcb-xinput0:amd64 (1.15-1ubuntu2) ...
+Setting up libxtst6:amd64 (2:1.2.3-1.1ubuntu0.1) ...
+Setting up libxcb-keysyms1:amd64 (0.4.0-1build4) ...
+Setting up libxcb-render-util0:amd64 (0.3.9-1build4) ...
+Setting up libxcb-icccm4:amd64 (0.4.1-1.1build3) ...
+Setting up libopengl0:amd64 (1.7.0-1build1) ...
+Setting up libxcb-util1:amd64 (0.4.0-1build3) ...
+Setting up libxcb-xkb1:amd64 (1.15-1ubuntu2) ...
+Setting up libxcb-image0:amd64 (0.4.0-2build1) ...
+Setting up libegl-mesa0:amd64 (25.2.8-0ubuntu0.24.04.5) ...
+Setting up libxcb-xinerama0:amd64 (1.15-1ubuntu2) ...
+Setting up libnspr4:amd64 (2:4.35-1.1build1) ...
+Setting up libxcb-cursor0:amd64 (0.1.4-1build1) ...
+Setting up libxkbcommon-x11-0:amd64 (1.6.0-1build1) ...
+Setting up libxcb-dri2-0:amd64 (1.15-1ubuntu2) ...
+Setting up libegl1:amd64 (1.7.0-1build1) ...
+Setting up libxcomposite1:amd64 (1:0.4.5-1build3) ...
+Setting up libnss3:amd64 (2:3.98-1ubuntu0.3) ...
+Setting up nsight-systems-2026.5.2 (2026.5.2.448-265239295993v0) ...
+update-alternatives: using /opt/nvidia/nsight-systems/2026.5.2/target-linux-x64/nsys to provide /usr/local/bin/nsys (nsys) in auto mode
+update-alternatives: using /opt/nvidia/nsight-systems/2026.5.2/host-linux-x64/nsys-ui to provide /usr/local/bin/nsys-ui (nsys-ui) in auto mode
+Setting up cuda-nsight-systems-13-5 (13.5.1-1) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.12) ...
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+extra targets rc=0
+==> /work/s17/dl_gguf.log <==
+rc=0
+
+==> /work/s17/nsys_install.log <==
+nsys: /usr/local/bin/nsys
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec 10 10:42 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 10:42:18 H: old HTTP handlers against HL2, and HL2 + TF1
+power 600.00 W 
+== 10:46:33 warm up after 255 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+== 10:48:17 u_old_1 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+u_old_1 1.028
+u_old_1 (0, 8, 520.45, 171.0, [315.6, 316.2])
+u_old_1 (0, 32, 874.7, 519.6, [609.8, 612.3])
+== 10:50:03 u_hl_1 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+u_hl_1 0.943
+u_hl_1 (0, 8, 519.48, 168.6, [319.8, 320.5])
+u_hl_1 (0, 32, 872.93, 505.6, [621.4, 627.4])
+== 10:51:49 u_hl_tf1_1 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+u_hl_tf1_1 0.936
+u_hl_tf1_1 (0, 8, 517.82, 113.4, [435.1, 438.0])
+u_hl_tf1_1 (0, 32, 851.98, 119.3, [1015.0, 1068.0])
+"quality": "18/18"
+== 10:53:36 u_old_2 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+u_old_2 1.014
+u_old_2 (0, 8, 529.97, 164.6, [315.7, 316.6])
+u_old_2 (0, 32, 871.64, 515.2, [618.8, 622.2])
+== 10:55:22 u_hl_2 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1742 bytes
+u_hl_2 1.028
+u_hl_2 (0, 8, 525.86, 167.1, [315.3, 316.1])
+u_hl_2 (0, 32, 873.97, 521.5, [608.4, 611.5])
+== 10:57:08 u_hl_tf1_2 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_tf1_2 1.033
+u_hl_tf1_2 (0, 8, 530.82, 106.8, [431.6, 433.0])
+u_hl_tf1_2 (0, 32, 906.22, 117.7, [1027.3, 1028.7])
+== 10:58:53 u_old_3 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_old_3 1.027
+u_old_3 (0, 8, 525.84, 167.8, [314.6, 318.3])
+u_old_3 (0, 32, 867.87, 509.3, [599.0, 601.0])
+== 11:00:39 u_hl_3 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_3 0.952
+u_hl_3 (0, 8, 519.43, 169.6, [319.5, 321.3])
+u_hl_3 (0, 32, 863.81, 502.5, [611.9, 614.7])
+== 11:02:25 u_hl_tf1_3 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_tf1_3 1.004
+u_hl_tf1_3 (0, 8, 520.77, 110.0, [436.4, 437.5])
+u_hl_tf1_3 (0, 32, 881.0, 119.1, [1056.0, 1058.8])
+== 11:04:11 u_old_4 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_old_4 0.957
+u_old_4 (0, 8, 532.07, 166.3, [310.9, 313.4])
+u_old_4 (0, 32, 882.81, 505.7, [612.5, 614.9])
+== 11:05:57 u_hl_4 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_4 1.038
+u_hl_4 (0, 8, 533.47, 163.7, [311.4, 313.8])
+u_hl_4 (0, 32, 881.76, 509.0, [613.4, 615.7])
+== 11:07:43 u_hl_tf1_4 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_tf1_4 0.972
+u_hl_tf1_4 (0, 8, 522.73, 110.0, [435.7, 436.5])
+u_hl_tf1_4 (0, 32, 887.3, 119.5, [1047.9, 1049.9])
+== 11:09:29 u_old_5 up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_old_5 1.039
+u_old_5 (0, 8, 530.37, 166.7, [312.5, 313.1])
+u_old_5 (0, 32, 925.54, 506.9, [588.7, 591.1])
+== 11:11:10 u_hl_5 up after 90 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_5 1.017
+u_hl_5 (0, 8, 533.68, 163.0, [313.2, 313.9])
+u_hl_5 (0, 32, 930.39, 510.2, [579.8, 581.3])
+== 11:12:56 u_hl_tf1_5 up after 96 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+u_hl_tf1_5 0.933
+u_hl_tf1_5 (0, 8, 518.37, 112.6, [437.1, 437.5])
+u_hl_tf1_5 (0, 32, 834.07, 118.7, [612.1, 1064.6])
+== 11:14:41 tr_hl up after 95 s
+{"serving_stack": "qwen4-cuda", "set": {"IRONMULE_KG": "0", "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "1", "IRONMULE_GGML_UBATCH": "8192", "IRONMULE_GGML_GATHER_ADAPT": "3", "IRONMULE_GGML_MTP_KS": "1:3,2:0", "IRONMULE_GGML_MAX_ROWS": "128"}}
+health 1743 bytes
+tr_hl 0.956
+tr_hl (0, 8, 513.71, 170.0, [324.0, 326.7])
+tr_hl (0, 32, 912.53, 514.8, [595.6, 597.5])
+tr_hl (1, 8, 540.47, 158.5, [312.3, 313.5])
+tr_hl (1, 32, 909.93, 519.6, [593.8, 596.2])
+tr_hl (2, 8, 534.88, 156.8, [318.9, 320.1])
+tr_hl (2, 32, 858.73, 538.8, [619.1, 1016.8])
+old 8 tok/s [520.45, 529.97, 525.84, 532.07, 530.37] median 529.97 first p50 166.7 p95 168.0
+old 32 tok/s [874.7, 871.64, 867.87, 882.81, 925.54] median 874.7 first p50 509.3 p95 513.7
+hl 8 tok/s [519.48, 525.86, 519.43, 533.47, 533.68] median 525.86 first p50 167.1 p95 168.5
+hl 32 tok/s [872.93, 873.97, 863.81, 881.76, 930.39] median 873.97 first p50 509.0 p95 512.3
+hl_tf1 8 tok/s [517.82, 530.82, 520.77, 522.73, 518.37] median 520.77 first p50 110.0 p95 170.9
+hl_tf1 32 tok/s [851.98, 906.22, 881.0, 887.3, 834.07] median 881.0 first p50 119.1 p95 547.5
+power 600.00 W 
+== 11:14:56 S17-DONE

@@ -10,6 +10,8 @@ from __future__ import annotations
 from http import HTTPStatus
 import ipaddress
 import json
+import os
+import queue
 import re
 import secrets
 import socket
@@ -28,6 +30,13 @@ from .types import GenerationRequest, MAX_REQUEST_BYTES
 
 
 _SOCKET_TIMEOUT_SECONDS = 15.0
+# ADM1 (2026-11-25): a chat request asks the service whether it is ready through its `ready()` (the same answer as
+# health()["ready"]), not through the whole health report. health() reads the optimizer status and the settings under
+# file locks; on the A100 pods every one of a 32-client burst's requests did that on the serialised Python path before it
+# was admitted, and the burst that the client sent within 20-25 ms was admitted over about 110 ms. A100 pod 34, paired
+# waves in one server start: 32-client wave -138.7 ms (8 of 8 rounds), 299.6 -> 311.5 tok/s, facts 18/18. "0" restores
+# the health() call.
+_ADM1 = os.environ.get("IRONMULE_ADM1", "1") != "0"
 _MAX_ERROR_MESSAGE = 512
 _MAX_WORKERS = 64
 _DECIMAL = re.compile(r"^[0-9]+$")
@@ -47,9 +56,15 @@ def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+# HL1 (2026-12-10): one regex search instead of a Python loop over every character; a 32-request burst's bodies cost
+# that loop about a third of the HTTP handler's CPU time (lab/q4/burst_lag.py), on the path every request takes
+# before it reaches the engine.
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
 def _reject_surrogates(value: Any) -> None:
     if isinstance(value, str):
-        if any(0xD800 <= ord(character) <= 0xDFFF for character in value):
+        if _SURROGATE.search(value):
             raise InvalidRequest("request contains invalid Unicode")
     elif isinstance(value, dict):
         for key, item in value.items():
@@ -146,6 +161,16 @@ def _parse_authority(value: str, *, default_port: int, allow_dns: bool = False) 
     return normalized, port
 
 
+_TRACE = bool(os.environ.get("IRONMULE_GGML_TRACE"))
+_HL2 = os.environ.get("IRONMULE_HL2", "1") != "0"  # HL2: reused handler threads; "0": one new thread per connection
+
+
+def _trace_note(label: str) -> None:
+    from ironmule.ggml_engine import trace_note
+
+    trace_note(label)
+
+
 class _ProductHTTPServer(ThreadingHTTPServer):
     """Threading server carrying the injected service and auth policy."""
 
@@ -166,7 +191,38 @@ class _ProductHTTPServer(ThreadingHTTPServer):
         self.tls_context = tls_context
         self._service_closed = False
         self._worker_slots = threading.BoundedSemaphore(_MAX_WORKERS)
+        # HL2 (2026-12-10): handlers run on reused daemon threads. ThreadingHTTPServer starts a new thread per
+        # connection and waits until it runs; in a 32-request burst that serialised the accept loop behind the
+        # service's busy threads (lab/q4/burst_lag.py: the burst's last first token 48-51 -> 41-44 ms).
+        self._handler_jobs: queue.SimpleQueue = queue.SimpleQueue()
+        self._handler_lock = threading.Lock()
+        self._handler_threads = 0
+        self._handler_idle = 0
         super().__init__(address, _ProductRequestHandler)
+
+    def _handler_loop(self) -> None:
+        while True:
+            job = self._handler_jobs.get()
+            if job is None:
+                return
+            try:
+                self.process_request_thread(*job)
+            finally:
+                with self._handler_lock:
+                    self._handler_idle += 1  # free for the next connection
+
+    def _dispatch(self, request: socket.socket, client_address: Any) -> None:
+        """HL2: hand an admitted connection to an idle handler thread, starting one only when none is idle. Every
+        queued job has a thread reserved for it: an idle one (counted down here) or a new one."""
+        with self._handler_lock:
+            start = self._handler_idle == 0
+            if start:
+                self._handler_threads += 1
+            else:
+                self._handler_idle -= 1
+        if start:
+            threading.Thread(target=self._handler_loop, name="ironmule-http", daemon=True).start()
+        self._handler_jobs.put((request, client_address))
 
     def process_request(self, request: socket.socket, client_address: Any) -> None:
         # ThreadingHTTPServer otherwise creates an unbounded thread per accepted
@@ -203,7 +259,10 @@ class _ProductHTTPServer(ThreadingHTTPServer):
             request.close()
             return
         try:
-            super().process_request(request, client_address)
+            if _HL2:
+                self._dispatch(request, client_address)
+            else:
+                super().process_request(request, client_address)
         except BaseException:
             self._worker_slots.release()
             raise
@@ -237,6 +296,10 @@ class _ProductHTTPServer(ThreadingHTTPServer):
             self._worker_slots.release()
 
     def server_close(self) -> None:
+        with self._handler_lock:
+            stopping = self._handler_threads
+        for _ in range(stopping):  # HL2: each handler thread ends at the next sentinel, after its current request
+            self._handler_jobs.put(None)
         if not self._service_closed and self.service is not None:
             self._service_closed = True
             try:
@@ -403,6 +466,9 @@ class _ProductRequestHandler(BaseHTTPRequestHandler):
         return GenerationRequest.from_payload(payload, exact=True)
 
     def _service_ready(self) -> bool:
+        ready = getattr(self.server.service, "ready", None) if _ADM1 else None
+        if callable(ready):  # ADM1
+            return ready() is True
         result = self.server.service.health()
         return isinstance(result, dict) and result.get("ready") is True
 
@@ -456,6 +522,7 @@ class _ProductRequestHandler(BaseHTTPRequestHandler):
             self._send_error(ProductError("product request failed"))
 
     def do_POST(self) -> None:
+        received = time.monotonic()  # PF3: the request path's first timestamp (trace only)
         try:
             self._validate_boundary()
         except ProductError as error:
@@ -480,6 +547,16 @@ class _ProductRequestHandler(BaseHTTPRequestHandler):
         end = "done"  # STAB1: how the response ended for the client
         try:
             request = self._request()
+            if _TRACE:  # PF3: receipt and parse of each request, beside the engine's own timeline
+                _trace_note(f"req {request.request_id} received={received:.6f} parsed")
+            reference_for = getattr(self.server.service, "reference_for", None)
+            if reference_for and (location := reference_for(request)):
+                self.send_response(HTTPStatus.TEMPORARY_REDIRECT)
+                self.send_header("Location", location)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if not self._service_ready():
                 raise _HTTPProductError("product service is not ready", HTTPStatus.SERVICE_UNAVAILABLE, "backend_unavailable")
             stream = self.server.service.stream(request)

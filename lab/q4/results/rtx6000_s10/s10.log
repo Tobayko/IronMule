@@ -1,0 +1,73 @@
+== 18:26:55 IronMule 282a6f77 s10: retry Hugging Face downloads (429 on EUR-IS-2); the self-removal waits on /work/keep
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 13
+16.83 22.36 21.32 39/9164 462
+== 18:26:55 B: downloads, build
+export IRONMULE_GGML_BINDINGS=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+==> /work/s10/dl_gguf.log <==
+rc=0
+
+==> /work/s10/dl_fp8.log <==
+rc=0
+gguf_merge: /models/Qwen4-35B-A3B-Q4_K_M.gguf merged from 3 split with 882 tensors.
+-rw-r--r-- 1 root root 32897838240 Dec  7 18:31 /models/Qwen4-35B-A3B-Q4_K_M.gguf
+== 18:31:23 E: MTP at 8 and 32 requests
+power 600.00 W 
+plain_a 0 8 555.61 ttft 143.8 step_ms 10.13 steps 31 rows 8.0 prefill_s 0.143 9c9a67516a5e7f25
+plain_a 0 32 965.74 ttft 493.8 step_ms 18.15 steps 31 rows 32.0 prefill_s 0.487 7ba3769bd558928f
+k41_a 0 8 563.02 ttft 149.3 step_ms 12.83 steps 21 rows 13.7 prefill_s 0.149 b911c8c56f4d42b2
+k41_a 0 32 905.99 ttft 502.0 step_ms 22.34 steps 24 rows 47.2 prefill_s 0.501 c19c9d3d4fff3d58
+k41_a drafts {'drafted': 684, 'accepted': 528, 'acceptance': 0.7719, 'calls': 100, 'draft_ms_per_step': 2.424}
+lp1_a 0 8 568.97 ttft 148.8 step_ms 12.58 steps 21 rows 14.0 prefill_s 0.149 b911c8c56f4d42b2
+lp1_a 0 32 938.19 ttft 504.4 step_ms 23.95 steps 21 rows 55.9 prefill_s 0.504 03441a4dfb10cb15
+lp1_a drafts {'drafted': 735, 'accepted': 564, 'acceptance': 0.7673, 'calls': 95, 'draft_ms_per_step': 2.474}
+lp1mf_a 0 8 545.01 ttft 140.9 step_ms 12.25 steps 21 rows 14.0 prefill_s 0.141 b911c8c56f4d42b2
+lp1mf_a 0 32 829.09 ttft 480.0 step_ms 24.42 steps 21 rows 55.9 prefill_s 0.479 03441a4dfb10cb15
+lp1mf_a drafts {'drafted': 736, 'accepted': 564, 'acceptance': 0.7663, 'calls': 49, 'draft_ms_per_step': 11.231}
+plain_b 0 8 585.47 ttft 137.8 step_ms 9.59 steps 31 rows 8.0 prefill_s 0.137 9c9a67516a5e7f25
+plain_b 0 32 997.33 ttft 472.5 step_ms 17.75 steps 31 rows 32.0 prefill_s 0.47 7ba3769bd558928f
+k41_b 0 8 567.3 ttft 148.4 step_ms 12.73 steps 21 rows 13.7 prefill_s 0.148 b911c8c56f4d42b2
+k41_b 0 32 911.02 ttft 503.3 step_ms 22.11 steps 24 rows 47.2 prefill_s 0.503 c19c9d3d4fff3d58
+k41_b drafts {'drafted': 684, 'accepted': 528, 'acceptance': 0.7719, 'calls': 100, 'draft_ms_per_step': 2.394}
+lp1_b 0 8 547.12 ttft 161.6 step_ms 12.75 steps 21 rows 14.0 prefill_s 0.161 b911c8c56f4d42b2
+lp1_b 0 32 936.53 ttft 505.4 step_ms 23.97 steps 21 rows 55.9 prefill_s 0.505 03441a4dfb10cb15
+lp1_b drafts {'drafted': 735, 'accepted': 564, 'acceptance': 0.7673, 'calls': 95, 'draft_ms_per_step': 2.503}
+lp1mf_b 0 8 526.47 ttft 139.4 step_ms 12.72 steps 21 rows 14.0 prefill_s 0.139 b911c8c56f4d42b2
+lp1mf_b 0 32 860.92 ttft 480.4 step_ms 23.33 steps 21 rows 55.9 prefill_s 0.48 03441a4dfb10cb15
+lp1mf_b drafts {'drafted': 736, 'accepted': 564, 'acceptance': 0.7663, 'calls': 49, 'draft_ms_per_step': 10.748}
+# width 8 {'plain': 570.54, 'k41': 565.16, 'lp1': 558.0450000000001, 'lp1mf': 535.74} best plain
+# width 32 {'plain': 981.5350000000001, 'k41': 908.505, 'lp1': 937.36, 'lp1mf': 845.005} best plain
+arm IRONMULE_GGML_MTP_KS=1:3,2:0,4:0,16:0
+power 600.00 W 
+== 18:35:39 H: IronMule (IRONMULE_GGML_MTP_KS=1:3,2:0,4:0,16:0) and vLLM over HTTP
+power 600.00 W 
+== 18:39:39 IronMule up after 240 s: IRONMULE_GGML_MTP_KS=1:3,2:0,4:0,16:0
+ironmule_best 0.911
+ironmule_best (0, 1, 177.12, 43.7)
+ironmule_best (0, 8, 532.53, 163.8)
+ironmule_best (0, 32, 895.65, 527.3)
+ironmule_best (1, 1, 177.38, 54.1)
+ironmule_best (1, 8, 547.28, 157.3)
+ironmule_best (1, 32, 816.15, 531.2)
+ironmule_best (2, 1, 182.32, 53.5)
+ironmule_best (2, 8, 543.4, 158.7)
+ironmule_best (2, 32, 908.32, 534.0)
+"quality": "18/18"
+power 600.00 W 
+== 18:42:16 vLLM up
+power 600.00 W 
+vllm_mtp 0.064
+vllm_mtp (0, 1, 161.34, 46.5)
+vllm_mtp (0, 8, 597.05, 105.9)
+vllm_mtp (0, 32, 1368.22, 255.7)
+vllm_mtp (1, 1, 176.65, 50.0)
+vllm_mtp (1, 8, 577.08, 79.3)
+vllm_mtp (1, 32, 1191.19, 232.5)
+vllm_mtp (2, 1, 173.17, 50.1)
+vllm_mtp (2, 8, 571.78, 79.9)
+vllm_mtp (2, 32, 1345.19, 234.1)
+"quality": "18/18"
+power 600.00 W 
+== 18:42:30 S10-DONE

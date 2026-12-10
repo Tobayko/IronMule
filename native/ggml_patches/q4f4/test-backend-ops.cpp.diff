@@ -1,0 +1,6 @@
+13494a13495,13499
+>     // IronMule Q4F4: rows long enough for the split path (a vocabulary's logits), one and several rows
+>     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {16384,   1, 1, 1}));
+>     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {248320,  1, 1, 1}));
+>     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {248320, 32, 1, 1}));
+>     test_cases.emplace_back(new test_argmax(GGML_TYPE_F32, {100003,  5, 1, 1}));

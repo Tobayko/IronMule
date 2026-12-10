@@ -1,0 +1,29 @@
+s20/s20b/s20c (2026-12-10, RTX PRO 6000 Blackwell Server Edition, 600 W, driver 595.112.07, RunPod US-NE-1)
+IronMule 81d3b80..59646a7, llama.cpp 0c602eb + q4u1,q4f1-q4f6,q4f8,q4u2; Qwen4-35B-A3B Q4_K_M; engine_bench, plain decode
+
+s20: nsys --cuda-graph-trace=node (the nsys 2026.5 default traces whole CUDA graphs: no kernels per decode step)
+  32 requests, decode waves (31 steps): kernel span 15.1 -> 17.0 ms over the wave; at the KV-256 crossing +0.6-0.7 ms
+    early -> before -> after crossing, ms per step: mul_mat_q 6.77-6.91 -> 7.63-7.88 -> 8.21-8.41 (383 calls each);
+    top_k_radix_select 0.13 -> 0.15; flash_attn_ext_f16 0.27 -> 0.24. The rise is the expert matmuls (the wave's
+    tokens spread over more experts), not attention; the QSA indexer runs from the start at 32.
+    host gap: 1.5-1.7 ms a step (nsys), 6.1-7.4 ms at the wave start and at the crossing.
+  8 requests: span 8.2 -> 8.8 ms before, 9.2-9.3 after the crossing (+0.6-0.7); new kernels after it:
+    k_argsort_f32_i32 0.195 ms (10), lightning_indexer_kernel_tile 0.065 (10), top_k_mask_kernel 0.038 (10),
+    get_rows convert 0.033, rms_norm_mul_rope +10 calls, mul_mat_f +10 calls: the QSA indexer starts (#33873's
+    bypass ends once a sequence's k-pools exceed top_k). The wave's second step and the step after the crossing ran
+    uncaptured: span 16.1 / 16.8-18.0 ms against 8.3 / 9.2, after a 4.4-4.5 ms host gap.
+
+s20b: Q4G1 (lab/q4/q4g1_apply.py: LLAMA_GRAPH_SLOTS graph arenas, a graph goes to the arena whose last graph had
+  its shape). 3 alternating rounds x 2 repeats, tok/s median: 8: 579.7 (2 arenas) / 581.0 (4); 32: 1008.7 / 1010.1.
+  Digests equal. Engine call at the wave start 12.3 / 13.4 ms (8), 20.4 / 21.3 (32); at the crossing 22.3 / 22.4 (32).
+  nsys with 4 arenas at 8 requests: the uncaptured steps are gone (span 8.3 and 9.2 ms), the 4.1-4.8 ms host gap
+  stays. Rule (equal digests, not slower, >= 1 % at 8 or 32): not met.
+
+s20c: Q4G2 (q4g2_apply.py + q4g2_srcs.py, LLAMA_GRAPH_KEEP=1): a kept graph is allocated again, not built again.
+  First try aborted (GET_ROWS src1 not I32): ggml_backend_sched_split_graph rewrites node->src[j] to its copies in the
+  scheduler's context; second try segfaulted in split_graph: graph_optimize reorders the caller's node array; with
+  sources and node order restored it runs, digests equal. Debug count at 8 requests: from the second wave the decode
+  graph is kept at the wave start and at the crossing (and the 1644- and 264-row prefill graphs).
+  tok/s median: 8: 584.3 (2 arenas) / 580.9 (4 + keep); 32: 1013.1 / 1012.4. Wave start 12.4 / 13.0 ms (8),
+  20.9 / 21.0 (32); crossing 22.4 / 23.2 (32). Not met: the host cost of a shape change is the scheduler's split and
+  allocation of an 8,000-node graph, not building it.

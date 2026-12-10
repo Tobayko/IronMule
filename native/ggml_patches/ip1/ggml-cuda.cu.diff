@@ -1,0 +1,50 @@
+1251a1252,1283
+> // IP1 (IronMule): Q4_K and Q6_K matrices the kernel library (IRONMULE_KG_LIB) repacked in place into its tile order
+> // (IRONMULE_W4_INPLACE). llama.cpp's MMQ / MMVQ must never read them: the library serves 1-32 rows, and for more rows
+> // llama.cpp takes its own PK2 cuBLAS path (with PK3-PK6) and asks the library to dequantise the tile order to fp16.
+> typedef int (*ironmule_ip1_owned_fn)(const void * w);
+> typedef int (*ironmule_ip1_dequant_fn)(int type, const void * w, void * dst, int64_t n_rows, int64_t k, cudaStream_t s);
+> static void * ironmule_ip1_handle() {
+>     static void * handle = [] {
+>         const char * path = getenv("IRONMULE_KG_LIB");
+>         return (path && *path) ? dlopen(path, RTLD_NOW | RTLD_LOCAL) : (void *) nullptr;
+>     }();
+>     return handle;
+> }
+> static bool ironmule_ip1_owned(const void * w) {
+>     static const ironmule_ip1_owned_fn fn = [] {
+>         void * handle = ironmule_ip1_handle();
+>         return handle ? (ironmule_ip1_owned_fn) dlsym(handle, "ironmule_kg_inplace") : (ironmule_ip1_owned_fn) nullptr;
+>     }();
+>     return fn != nullptr && fn(w) != 0;
+> }
+> static bool ironmule_ip1_dequant(ggml_type type, const void * w, half * dst, int64_t n_rows, int64_t k, cudaStream_t stream) {
+>     static const ironmule_ip1_dequant_fn fn = [] {
+>         void * handle = ironmule_ip1_handle();
+>         return handle ? (ironmule_ip1_dequant_fn) dlsym(handle, "ironmule_kg_dequant_f16") : (ironmule_ip1_dequant_fn) nullptr;
+>     }();
+>     return fn != nullptr && fn((int) type, w, dst, n_rows, k, stream) == 0;
+> }
+> 
+> // IP1: the kernel library asks whether llama.cpp carries this patch before it leaves 33+ rows of a matrix in tile order
+> // to llama.cpp's cuBLAS path
+> extern "C" GGML_BACKEND_API int ironmule_ip1_ggml(void);
+> extern "C" GGML_BACKEND_API int ironmule_ip1_ggml(void) { return 1; }
+> 
+1357c1389,1393
+<             if (src0->type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {  // PK5
+---
+>             if ((src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q6_K) && ironmule_ip1_owned(src0->data)) {  // IP1: tile order
+>                 if (src0_dd_i != (const char *) src0->data || row_diff != src0->ne[1] || !ironmule_ip1_dequant(src0->type, src0->data, src0_as_f16.get(), row_diff, ne00, stream)) {
+>                     GGML_ABORT("IP1: an in-place matrix could not be dequantised");
+>                 }
+>             } else if (src0->type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {  // PK5
+2296a2333,2340
+>         use_mul_mat_q = false;
+>         use_mul_mat_vec_q = false;
+>     }
+>     // IP1: a matrix in tile order has no llama.cpp kernel left but the cuBLAS path
+>     if ((src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q6_K) && ironmule_ip1_owned(src0->data)) {
+>         if (split) {
+>             GGML_ABORT("IP1: an in-place matrix cannot be split across devices");
+>         }

@@ -1,0 +1,69 @@
+== 13:49:57 IronMule f5b71c95 Allow Q4F6's src/llama-impl.cpp target in the patch-set contract test
+build rc=0
+export LLAMA_CPP_LIB_PATH=/root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin
+llama-server: /root/.cache/ironmule/ggml/upstream-0c602eb629d9/ironmule/cuda/llama_cpp_python-0.3.38/vendor/llama.cpp/build/bin/llama-server
+tbo build rc=0
+DSV4_HC_PRE: 0 OK 0 FAIL
+DSV4_HC_POST: 0 OK 0 FAIL
+power 600.00 W
+q4p1 decode n=1908 out=8 ub=2 reused=0 balloc=0.117 pre=0.004 mem=0.642 apply=0.329 build=14.181 inputs=0.468 compute=97.024 rest=0.061 total=112.826 ms
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.473 pre=0.002 mem=2.581 apply=1.029 build=27.157 inputs=1.443 compute=330.925 rest=0.130 total=363.740 ms
+q4p1 decode n=1908 out=8 ub=2 reused=0 balloc=0.126 pre=0.004 mem=0.634 apply=0.324 build=15.693 inputs=0.447 compute=92.097 rest=0.059 total=109.384 ms
+q4p1 decode n=7632 out=32 ub=2 reused=0 balloc=0.832 pre=0.008 mem=4.471 apply=1.158 build=27.832 inputs=1.797 compute=326.697 rest=0.136 total=362.931 ms
+plain 0 8 557.79 ttft 148.9 step_ms 9.92 prefill_s 0.148 9c9a67516a5e7f25
+plain 0 32 962.85 ttft 496.8 step_ms 18.15 prefill_s 0.494 7ba3769bd558928f
+plain 1 8 564.02 ttft 149.6 step_ms 9.74 prefill_s 0.149 8178b71ad670ed5d
+plain 1 32 960.13 ttft 508.5 step_ms 17.87 prefill_s 0.506 2d3b99118eda5884
+q4f5 0 8 556.9 ttft 146.1 step_ms 10.02 prefill_s 0.146 9c9a67516a5e7f25
+q4f5 0 32 965.59 ttft 484.2 step_ms 18.44 prefill_s 0.482 7ba3769bd558928f
+q4f5 1 8 564.69 ttft 142.0 step_ms 9.96 prefill_s 0.141 8178b71ad670ed5d
+q4f5 1 32 971.09 ttft 482.7 step_ms 18.28 prefill_s 0.48 2d3b99118eda5884
+longest pass: 2990 kernels, span ms 379.3, busy ms 379.3
+   379    139.01 ms  mul_mat_q
+   184     37.81 ms  rms_norm_f32
+    80     27.80 ms  dsv4_hc_pre_f32_v4
+    80     24.25 ms  dsv4_hc_post_f32_v4
+    30     20.72 ms  gdn_single
+   379     20.16 ms  quantize_mmq_q8_1
+    40     13.73 ms  moe_weighted_reduction_f32
+   210     13.23 ms  k_bin_bcast
+   130     11.59 ms  convert_unary_cont_vec4
+    79     10.71 ms  mm_ids_helper
+    30      9.73 ms  ssm_conv_state_f32
+    40      5.83 ms  Kernel2
+    41      5.37 ms  cpy_scalar
+   141      5.29 ms  unary_op_kernel_strided
+    39      5.15 ms  nvjet_sm120_tss_mma_128x256x64_2_64x64x64_tmaAB_alignCD4_bz_TNNN
+    10      4.67 ms  lightning_indexer_kernel_tile
+    10      3.02 ms  flash_attn_ext_f16
+    51      2.75 ms  unary_gated_op_kernel
+    39      1.99 ms  nvjet_sm120_sss_tf32_mma_128x80x32_3_32x40x32_tmaAB_alignCD4_bz_TNNN
+   219      1.99 ms  mul_mat_q_stream_k_fixup
+    30      1.70 ms  rms_norm_mul_rope_f32
+    40      1.52 ms  mul_mat_vec_f
+     1      1.19 ms  im2col_kernel
+    30      1.16 ms  gated_delta_net_cuda
+     3      1.03 ms  kernel
+kernel counts (count: steps): 3071: 22, 1927: 5, 2075: 4, 2412: 4, 2829: 4, 2859: 4
+steady step: 3071 kernels, 22 steps, span ms median 16.124 (min 15.563), busy ms median 16.712
+   377    7851.6 us  mul_mat_q
+   259    2138.9 us  mul_mat_q_stream_k_fixup
+ks41 0 8 524.96 ttft 154.2 step_ms 13.88 rows 13.7 prefill_s 0.154
+ks41 0 32 885.03 ttft 512.7 step_ms 22.89 rows 47.2 prefill_s 0.512
+ks41 1 8 539.47 ttft 147.1 step_ms 12.94 rows 13.0 prefill_s 0.147
+ks41 1 32 913.07 ttft 515.3 step_ms 25.42 rows 54.5 prefill_s 0.514
+drafts {'drafted': 1301, 'accepted': 1043, 'acceptance': 0.8017, 'draft_ms_per_step': 2.674}
+== 13:56:06 up after 265 s
+0 1 162.67 48.0 [57.6, 64.6] [139.7, 156.0]
+0 8 485.13 190.1 [185.3, 188.5] [331.8, 333.6]
+0 32 849.55 557.6 [547.6, 558.3] [625.4, 634.5]
+1 1 165.05 57.3 [56.4, 59.0] [136.7, 152.3]
+1 8 488.33 188.7 [183.2, 187.1] [329.1, 330.4]
+1 32 766.91 553.8 [547.1, 556.2] [723.1, 728.6]
+(0, 1) send spread ms 1212.6 ttft ms min/med/max [33.2, 59.7] t_send0 1778549.444762
+(0, 8) send spread ms 3.0 ttft ms min/med/max [188.8, 190.5] t_send0 1778550.898101
+(0, 32) send spread ms 10.1 ttft ms min/med/max [553.4, 557.9] t_send0 1778551.43128
+(1, 1) send spread ms 1182.8 ttft ms min/med/max [31.3, 58.8] t_send0 1778552.640968
+(1, 8) send spread ms 3.1 ttft ms min/med/max [187.3, 188.9] t_send0 1778554.039296
+(1, 32) send spread ms 12.3 ttft ms min/med/max [548.4, 554.0] t_send0 1778554.568489
+== 13:56:19 S8B-DONE

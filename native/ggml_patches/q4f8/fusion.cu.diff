@@ -1,0 +1,71 @@
+2599a2600,2645
+> // Q4F8 (on unless GGML_CUDA_HC_POST_NORM=0): [SCALE ->] SIGMOID -> SCALE -> DSV4_HC_POST -> RMS_NORM -> MUL, the hc_combine of
+> // one qwen4exp sublayer and the RMS norm of the next hyper-connection mix, as one kernel (ggml_cuda_op_dsv4_hc_post_rms_norm).
+> // The hc_post output stays a graph output (the next hc_combine's residual); the RMS_NORM node is elided. Returns the index of
+> // the HC_POST node within the chain (2 or 3), or 0 where the chain does not match.
+> static bool ggml_cuda_hc_post_norm_enabled() {
+>     static const bool on = [] {
+>         const char * env = getenv("GGML_CUDA_HC_POST_NORM");
+>         return env == nullptr || atoi(env) != 0;  // exact; RTX PRO 6000 +0.7 / +2.8 / +1.4 % at 1 / 8 / 32 requests
+>     }();
+>     return on;
+> }
+> 
+> static int ggml_cuda_match_hc_post_norm(ggml_backend_cuda_context * cuda_ctx, const ggml_cgraph * cgraph, int i) {
+>     if (!ggml_cuda_hc_post_norm_enabled() || cgraph->nodes[i]->op == GGML_OP_NONE) {
+>         return 0;
+>     }
+>     for (const int k : { 3, 2 }) {  // the post gate with or without its input SCALE
+>         if (i + k + 2 >= cgraph->n_nodes) {
+>             continue;
+>         }
+>         static const ggml_op ops4[] = { GGML_OP_SCALE, GGML_OP_UNARY, GGML_OP_SCALE, GGML_OP_DSV4_HC_POST, GGML_OP_RMS_NORM, GGML_OP_MUL };
+>         static const ggml_op ops3[] = { GGML_OP_UNARY, GGML_OP_SCALE, GGML_OP_DSV4_HC_POST, GGML_OP_RMS_NORM, GGML_OP_MUL };
+>         const ggml_op * ops = k == 3 ? ops4 : ops3;
+>         const int outputs[] = { i + k, i + k + 2 };
+>         if (!ggml_can_fuse_subgraph(cgraph, i, k + 3, ops, outputs, 2)) {
+>             continue;
+>         }
+>         const ggml_tensor * sigmoid   = cgraph->nodes[i + k - 2];
+>         const ggml_tensor * scale_out = cgraph->nodes[i + k - 1];
+>         ggml_tensor *       hc_post   = cgraph->nodes[i + k];
+>         const ggml_tensor * scale_in  = k == 3 ? cgraph->nodes[i] : nullptr;
+>         if (ggml_get_unary_op(sigmoid) != GGML_UNARY_OP_SIGMOID || (scale_in != nullptr && sigmoid->src[0] != scale_in) ||
+>                 scale_out->src[0] != sigmoid || hc_post->src[2] != scale_out ||
+>                 ggml_get_op_params_f32(scale_out, 1) != 0.0f || (scale_in && ggml_get_op_params_f32(scale_in, 1) != 0.0f) ||
+>                 !ggml_are_same_shape(sigmoid->src[0], scale_out) || sigmoid->src[0]->type != GGML_TYPE_F32) {
+>             continue;
+>         }
+>         if (!ggml_cuda_op_dsv4_hc_post_rms_norm(*cuda_ctx, hc_post, scale_in, scale_out, cgraph->nodes[i + k + 1],
+>                                                 cgraph->nodes[i + k + 2], /*check_only*/ true)) {
+>             continue;
+>         }
+>         return k;
+>     }
+>     return 0;
+> }
+> 
+3139a3186,3200
+>     if (const int k = ggml_cuda_match_hc_post_norm(cuda_ctx, cgraph, i)) {  // Q4F8
+>         const int outputs[] = { i + k, i + k + 2 };
+>         if (ggml_cuda_check_fusion_memory_ranges(cgraph, i, k + 3, outputs, 2)) {
+>             ggml_cuda_op_dsv4_hc_post_rms_norm(*cuda_ctx, cgraph->nodes[i + k], k == 3 ? node : nullptr, cgraph->nodes[i + k - 1],
+>                                                cgraph->nodes[i + k + 1], cgraph->nodes[i + k + 2]);
+>             static bool logged = false;
+>             if (!logged) {
+>                 logged = true;
+>                 GGML_LOG_INFO("%s: Q4F8 fuses DSV4_HC_POST + RMS_NORM + MUL (first at node %d, %lld tokens)\n", __func__, i,
+>                               (long long) cgraph->nodes[i + k]->ne[2]);
+>             }
+>             return k + 2;
+>         }
+>     }
+> 
+3208a3270,3276
+>         }
+> 
+>         // Q4F8: the fused hc_post + RMS norm writes the normalised rows while it reads the hc_post inputs
+>         if (const int k = ggml_cuda_match_hc_post_norm(cuda_ctx, cgraph, i)) {
+>             add_alloc_deps(i, i + k + 2);
+>             i += k + 2;
+>             continue;

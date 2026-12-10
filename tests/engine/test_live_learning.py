@@ -811,7 +811,10 @@ def test_dreaming_follows_new_experience_and_its_budget_survives_pause_and_resta
     for _ in range(300):
         plant.step()
     allowance = learner._dream_allowance
-    assert 0 < allowance <= CONTRACT["dreaming"]["allowance_cap"]
+    # New experience earned an allowance; the plant's own idle calls may already have dreamt it away, which on a fast
+    # runner leaves 0 (CI, 2026-12-07): what it earned is either still there or already spent on dreams.
+    assert 0 <= allowance <= CONTRACT["dreaming"]["allowance_cap"]
+    assert allowance > 0 or learner.counters["dream_steps_hour"] > 0, "new experience earned no dreams"
     records = [json.loads(line) for line in learner.log.path.read_text().splitlines()]
     assert any(r["forecast"]["supported"] for r in records if "forecast" in r), "expected transitions earn less"
     for _ in range(200):

@@ -1,0 +1,40 @@
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 set_sampler: seq_id = 0, sampler = 0x56f9a000
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 set_sampler: seq_id = 0, sampler = (nil)
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 set_sampler: seq_id = 0, sampler = 0x373d1980
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 set_sampler: seq_id = 0, sampler = (nil)
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 set_sampler: seq_id = 0, sampler = 0x7e391800
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1153.22 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.40 MiB
+      1 load_tensors:   CPU_Mapped model buffer size =   515.31 MiB
+      1 load_tensors:        CUDA1 model buffer size =  1388.09 MiB
+      1 llama_kv_cache:      CUDA1 KV buffer size =    64.00 MiB
+      1 llama_kv_cache:      CUDA1 KV buffer size =    16.00 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =   619.24 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =   102.25 MiB
+      1 h_nextn_dev_alloc:      CUDA1 h_nextn buffer size =    33.00 MiB
+      1 set_sampler: seq_id = 0, sampler = 0x731d7250
+      1 sched_reserve:      CUDA0 compute buffer size =   275.56 MiB
+      1 sched_reserve:      CUDA1 compute buffer size =  1175.25 MiB
+      1 sched_reserve:  CUDA_Host compute buffer size =    78.42 MiB
+      1 ggml_backend_cuda_buffer_type_alloc_buffer: allocating 1137.69 MiB on device 1: cudaMalloc failed: out of memory
+      1 ggml_gallocr_reserve_n_impl: failed to allocate CUDA1 buffer of size 1192950784
+      1 graph_reserve: failed to allocate compute buffers
+      1 ggml_backend_cuda_buffer_type_alloc_buffer: allocating 1023.45 MiB on device 1: cudaMalloc failed: out of memory
+      1 ggml_gallocr_reserve_n_impl: failed to allocate CUDA1 buffer of size 1073162240
+      1 graph_reserve: failed to allocate compute buffers
+      1   what():  failed to allocate compute pp buffers

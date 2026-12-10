@@ -1,0 +1,8 @@
+# traced servers, 8- and 32-sequence decode calls; base's file also holds ~900 calls of the agent's start-up probes
+# (the first server on an empty state directory), so only poll0 and t4 compare with each other
+base:  seqs 8: 980 calls, host gap 0.160 ms, call 8.855 (llama_decode 0.472, readback 8.142)
+base:  seqs 32: 221 calls, host gap 0.254 ms, call 18.424 (llama_decode 1.221, readback 16.520)
+poll0: seqs 8: 103 calls, host gap 0.440 ms, call 10.335 (llama_decode 0.949, readback 9.317)
+poll0: seqs 32: 67 calls, host gap 1.009 ms, call 20.089 (llama_decode 2.651, readback 17.303)
+t4:    seqs 8: 103 calls, host gap 0.476 ms, call 10.337 (llama_decode 0.959, readback 9.233)
+t4:    seqs 32: 67 calls, host gap 1.146 ms, call 20.355 (llama_decode 2.937, readback 17.303)

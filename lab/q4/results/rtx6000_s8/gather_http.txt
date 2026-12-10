@@ -1,0 +1,40 @@
+# gather start 1 1778549.447876
+# gathered 1 expect 0 1778549.452353
+# gather start 1 1778549.520934
+# gathered 1 expect 0 1778549.525457
+# gather start 1 1778549.723779
+# gathered 1 expect 0 1778549.728316
+# gather start 1 1778549.904347
+# gathered 1 expect 0 1778549.908798
+# gather start 1 1778550.100331
+# gathered 1 expect 0 1778550.104803
+# gather start 1 1778550.266929
+# gathered 1 expect 0 1778550.271416
+# gather start 1 1778550.468040
+# gathered 1 expect 0 1778550.472563
+# gather start 1 1778550.660379
+# gathered 1 expect 0 1778550.664399
+# gather start 4 1778550.903628
+# gathered 8 expect 0 1778550.931208
+# gather start 6 1778551.440959
+# gathered 32 expect 0 1778551.481043
+# gather start 1 1778552.644450
+# gathered 1 expect 0 1778552.669490
+# gather start 1 1778552.739274
+# gathered 1 expect 0 1778552.743842
+# gather start 1 1778552.919445
+# gathered 1 expect 0 1778552.923929
+# gather start 1 1778553.096141
+# gathered 1 expect 0 1778553.100578
+# gather start 1 1778553.276794
+# gathered 1 expect 0 1778553.281244
+# gather start 1 1778553.442539
+# gathered 1 expect 0 1778553.447043
+# gather start 1 1778553.640020
+# gathered 1 expect 0 1778553.644512
+# gather start 1 1778553.827867
+# gathered 1 expect 0 1778553.832373
+# gather start 2 1778554.045141
+# gathered 8 expect 0 1778554.075891
+# gather start 5 1778554.575806
+# gathered 32 expect 0 1778554.616546

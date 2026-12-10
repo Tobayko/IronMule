@@ -1,0 +1,10 @@
+{
+  "arm": "C1",
+  "hardware": {
+    "device_sha256": "569d5e809e738812a2d4af17d95a785ee01ef2945fa1edf14c5a9140c6fd66c2",
+    "driver": "595.112.07",
+    "memory_mib": 46068,
+    "name": "NVIDIA L40S"
+  },
+  "unix": 1795990092.5804195
+}

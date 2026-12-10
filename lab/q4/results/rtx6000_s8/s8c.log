@@ -1,0 +1,29 @@
+== 13:58:23 IronMule b215e4fa Q4F7 (opt-in GGML_CUDA_MMQ_MOE_TILING=1): MMQ tiles MoE products on NVIDIA instead of stream-k; s8c compares
+build rc=0
+power 600.00 W
+sk0 1 154.58 ttft 35.7 step_ms 5.48 prefill_s 0.284 cf59b66894d98438
+sk0 8 554.55 ttft 147.2 step_ms 10.05 prefill_s 0.147 9c9a67516a5e7f25
+sk0 32 948.64 ttft 496.7 step_ms 18.63 prefill_s 0.494 7ba3769bd558928f
+tile0 1 152.93 ttft 34.7 step_ms 5.57 prefill_s 0.278 cf59b66894d98438
+tile0 8 544.81 ttft 147.1 step_ms 10.29 prefill_s 0.147 9c9a67516a5e7f25
+tile0 32 957.96 ttft 488.5 step_ms 18.53 prefill_s 0.486 7ba3769bd558928f
+sk1 1 156.14 ttft 34.1 step_ms 5.47 prefill_s 0.272 cf59b66894d98438
+sk1 8 565.37 ttft 143.1 step_ms 9.91 prefill_s 0.143 9c9a67516a5e7f25
+sk1 32 967.68 ttft 487.5 step_ms 18.27 prefill_s 0.485 7ba3769bd558928f
+tile1 1 158.92 ttft 32.8 step_ms 5.41 prefill_s 0.259 cf59b66894d98438
+tile1 8 572.05 ttft 142.6 step_ms 9.77 prefill_s 0.142 9c9a67516a5e7f25
+tile1 32 977.09 ttft 482.4 step_ms 18.09 prefill_s 0.479 7ba3769bd558928f
+     3      1.03 ms  kernel
+kernel counts (count: steps): 3071: 22, 1927: 5, 2075: 4, 2412: 4, 2829: 4, 2859: 4
+steady step: 3071 kernels, 22 steps, span ms median 15.627 (min 14.709), busy ms median 16.346
+   377    7419.8 us  mul_mat_q
+   259    2126.0 us  mul_mat_q_stream_k_fixup
+   184     679.7 us  rms_norm_f32
+   210     608.9 us  k_bin_bcast
+    30     574.5 us  ssm_conv_state_f32
+    30     506.3 us  gdn_single
+   377     484.5 us  quantize_mmq_q8_1
+     5     400.9 us  mul_mat_vec_q
+   139     385.7 us  unary_op_kernel_strided
+power 600.00 W
+== 14:01:02 S8C-DONE

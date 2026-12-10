@@ -1,0 +1,32 @@
+steps 380  kernels/step median 1686.0 (min 1524, max 3241)  span ms median 12.975
+median step: 1686 kernels, busy 20.485 ms
+  183    2325.3 us  quantize_mmq_few_q8_1
+  183    3823.5 us  mul_mat_q_few
+  150     250.8 us  k_bin_bcast
+  120     270.8 us  quantize_q8_1
+   80    3062.7 us  hc_mix_down_kernel
+   80    5076.9 us  hc_mix_up_kernel
+   80     149.4 us  dsv4_hc_post_f32
+   80    1685.5 us  mul_mat_vec_q_moe
+   61     179.4 us  k_get_rows_float_vec
+   51      57.8 us  unary_gated_op_kernel
+   46      40.8 us  unary_op_kernel
+   44      93.7 us  rms_norm_f32
+   43     157.6 us  k_get_rows_float
+   42    1107.7 us  mul_mat_vec_f
+   41     525.3 us  mul_mat_f
+   40     135.0 us  topk_moe_cuda
+   40      61.5 us  moe_weighted_reduction_f32
+   40     130.7 us  mul_mat_vec_q
+   40      96.3 us  kernel
+   40      69.3 us  k_set_rows
+   31      61.2 us  unary_op_kernel_strided
+   30     198.2 us  ssm_conv_state_f32
+   30     526.8 us  gated_delta_net_cuda
+   20      60.2 us  rms_norm_mul_rope_f32
+   14      25.9 us  scale_f32
+   11      17.0 us  concat_cont
+   10       4.9 us  fill_kernel
+   10      34.5 us  rope_multi
+   10      13.5 us  flash_attn_mask_to_KV_max
+   10     108.9 us  flash_attn_ext_f16

@@ -1,0 +1,2 @@
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+# RunPod secure, data center not reported by the API (dataCenterId null); host load average 55-67 at the start

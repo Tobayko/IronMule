@@ -1,0 +1,6 @@
+8a9,13
+> // Q4F8: DSV4_HC_POST (identity comb, fused sigmoid gate) -> RMS_NORM -> MUL in one kernel; false where it does not apply
+> // (with check_only nothing is launched)
+> bool ggml_cuda_op_dsv4_hc_post_rms_norm(ggml_backend_cuda_context & ctx, ggml_tensor * hc_post,
+>         const ggml_tensor * gate_scale_in, const ggml_tensor * gate_scale_out,
+>         const ggml_tensor * rms_norm, ggml_tensor * mul, bool check_only = false);

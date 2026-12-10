@@ -1,0 +1,8 @@
+1083a1084,1090
+>     // MT6 (IronMule): n entries in one call, entry i with token tokens[i] of sequence seqs[i] at position pos[i]
+>     // (one position an entry), output outs[i] != 0 and, unless rows is NULL, state row rows[i]; returns how many were
+>     // added (fewer than n: entry n_added was refused)
+>     LLAMA_API int32_t llama_batch_ext_add_rows(struct llama_batch_ext * batch, int32_t n, const llama_token * tokens,
+>                                                const llama_pos * pos, const llama_seq_id * seqs, const int32_t * rows,
+>                                                const int8_t * outs);
+> 

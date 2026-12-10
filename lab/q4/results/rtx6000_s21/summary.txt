@@ -1,0 +1,12 @@
+s21 (2026-12-10, RTX PRO 6000 Blackwell Server Edition, 600 W, driver 595.112.07, RunPod EUR-IS-2, host load ~25)
+IronMule 48fb07c, llama.cpp 0c602eb + q4u1,q4f1-q4f6,q4f8,q4u2, CMAKE_CUDA_ARCHITECTURES=120, CUDA 13.2
+MXFP4_MOE from ggml-org's Q8_0 (llama-quantize --allow-requantize, 31.5 s): ffn_{gate,up,down}_exps -> mxfp4
+(272 -> 136 MiB each), everything else Q8_0; file 41.97 GB against Q4_K_M 32.90 GB
+test-backend-ops MUL_MAT type_a=mxfp4: 93 OK, 0 FAIL
+engine, plain decode, 2 alternating rounds:
+q4km_a 8 552.64 ttft 144.3 step 10.18 prefill_s 0.144 | 32 961.56 ttft 465.4 step 19.12 prefill_s 0.460
+mxfp4_a 8 566.51 ttft 140.5 step 9.94 prefill_s 0.140 | 32 825.87 ttft 452.8 step 25.17 prefill_s 0.450
+q4km_b 8 558.44 ttft 140.8 step 10.13 prefill_s 0.140 | 32 975.17 ttft 460.7 step 18.81 prefill_s 0.457
+mxfp4_b 8 567.08 ttft 137.8 step 10.01 prefill_s 0.137 | 32 834.42 ttft 455.0 step 24.69 prefill_s 0.452
+start-up pass cost (ms) by rows 1/8/16/32/256: q4km 8.81/11.21/12.54/15.94/36.2; mxfp4 9.08/11.01/13.57/21.36/39.9
+Rule (facts 18/18 and HTTP tok/s >= 1.03x at 8 and 32): engine 1.02x at 8, 0.86x at 32 -> stopped before HTTP.

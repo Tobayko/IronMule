@@ -1,0 +1,38 @@
+== 13:09:01 IronMule 45923a46 lab/q4/s7.sh: decode-step and prompt-pass profiles at 8 and 32 requests; step_kernels.py takes multi-row steps and the longest pass
+NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887 MiB, 2430 MHz, 600.00 W, 595.112.07
+jobs 13
+6.24 6.90 7.78 14/4043 8045
+HTTP arm: plain ()
+== 13:09:16 S5-DONE
+power 600.00 W 
+== 13:13:12 IronMule ironmule_q4f4_ks1 up after 235 s: IRONMULE_GGML_MTP=/models/gguf/mtp-Qwen4-35B-A3B-Q8_0.gguf IRONMULE_GGML_MTP_K=3 IRONMULE_GGML_MAX_ROWS=128 IRONMULE_GGML_MTP_KS=1:3,2:0
+{"ggml_gate": {"kernel_mode": "stock", "passes": true, "diagnostic": null, "ratio": 0.9992643968449509, "interval": [0.993360022649999, 1.0047578879807675]}}
+{"ggml_sequences": {"sequences": 64, "fitting": [8, 16, 32, 64], "rates": {"8": 952.1788763943904, "16": 1580.4560616055746, "32": 2061.136214931504, "64": 2762.5393504613057}, "reason": "the widest width whose doubling still bought the gain rule"}}
+ironmule_q4f4_ks1 0.931
+ironmule_q4f4_ks1 (0, 1, 172.02, 47.3, [59.4, 63.0], [131.8, 143.8])
+ironmule_q4f4_ks1 (0, 8, 498.7, 191.0, [187.9, 189.0], [319.3, 319.8])
+ironmule_q4f4_ks1 (0, 32, 865.04, 559.6, [554.8, 562.8], [612.4, 614.8])
+ironmule_q4f4_ks1 (1, 1, 171.79, 56.3, [58.8, 60.1], [130.3, 148.3])
+ironmule_q4f4_ks1 (1, 8, 506.71, 188.4, [185.2, 186.4], [313.3, 314.3])
+ironmule_q4f4_ks1 (1, 32, 786.51, 554.9, [549.9, 558.5], [700.7, 702.9])
+ironmule_q4f4_ks1 (2, 1, 178.92, 56.2, [59.5, 59.7], [122.9, 145.5])
+ironmule_q4f4_ks1 (2, 8, 508.55, 189.3, [185.4, 187.6], [310.9, 311.7])
+ironmule_q4f4_ks1 (2, 32, 887.71, 556.3, [551.7, 558.6], [584.2, 587.7])
+"quality": "18/18"
+power 600.00 W 
+rc=0
+== 13:15:49 vLLM up
+power 600.00 W 
+vllm_mtp 0.065
+vllm_mtp (0, 1, 164.06, 43.1, None, None)
+vllm_mtp (0, 8, 621.84, 89.0, None, None)
+vllm_mtp (0, 32, 1225.62, 276.9, None, None)
+vllm_mtp (1, 1, 177.53, 48.3, None, None)
+vllm_mtp (1, 8, 581.45, 81.4, None, None)
+vllm_mtp (1, 32, 1206.53, 223.4, None, None)
+vllm_mtp (2, 1, 175.27, 43.9, None, None)
+vllm_mtp (2, 8, 568.03, 80.3, None, None)
+vllm_mtp (2, 32, 1340.05, 233.7, None, None)
+"quality": "18/18"
+power 600.00 W 
+== 13:16:18 S7C-DONE

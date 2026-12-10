@@ -53,6 +53,15 @@ def test_the_template_renders_as_hugging_face_renders_it():
         render(template, [{"role": "bad", "content": ""}], add_generation_prompt=False, bos_token="")
 
 
+def test_templates_with_hugging_faces_generation_block_and_loop_controls_render():
+    # Qwen4's template marks the assistant's text with {% generation %} (transformers' assistant mask)
+    template = ("{% for m in messages %}{% if m.role == 'assistant' %}{% generation %}<a>{{ m.content }}</a>"
+                "{% endgeneration %}{% else %}<u>{{ m.content }}</u>{% endif %}"
+                "{% if loop.index == 2 %}{% break %}{% endif %}{% endfor %}")
+    messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}, {"role": "user", "content": "x"}]
+    assert render(template, messages) == "<u>hi</u><a>yo</a>"
+
+
 def test_compiled_template_keeps_concurrent_request_variables_separate(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -71,6 +80,22 @@ def test_compiled_template_keeps_concurrent_request_variables_separate(monkeypat
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         assert list(pool.map(request, range(16))) == [f"{i}-{i}" for i in range(16)]
+
+
+def test_a_group_is_tokenized_in_parallel_with_the_one_by_one_ids_in_order():
+    from ironmule.gguf_tokenizer import GgufTokenizer
+
+    tokenizer = object.__new__(GgufTokenizer)  # no vocabulary: encode stands in for llama.cpp's tokenizer
+    tokenizer.encode = lambda text, add_special_tokens=False: [ord(c) for c in text] + ([1] if add_special_tokens else [])
+    tokenizer.chat_template = "{% for m in messages %}<{{ m['role'] }}>{{ m['content'] }}{% endfor %}"
+    tokenizer.bos_token = tokenizer.eos_token = ""
+    texts = [f"text {i} " * i for i in range(40)]
+    assert tokenizer(texts)["input_ids"] == [tokenizer.encode(text) for text in texts]
+    assert tokenizer(texts, add_special_tokens=True)["input_ids"][3][-1] == 1
+    assert tokenizer("ab")["input_ids"] == [97, 98]
+    conversations = [[{"role": "user", "content": f"q{i}"}] for i in range(5)]
+    assert tokenizer.apply_chat_template(conversations) == [tokenizer.apply_chat_template(c) for c in conversations]
+    assert tokenizer.apply_chat_template(conversations, tokenize=False)[2] == "<user>q2"
 
 
 def test_a_gguf_answers_to_its_file_name_and_names_itself(tmp_path: Path):

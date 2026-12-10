@@ -1,0 +1,6 @@
+(0, 1) send spread ms 1212.6 ttft ms min/med/max [33.2, 59.7] t_send0 1778549.444762
+(0, 8) send spread ms 3.0 ttft ms min/med/max [188.8, 190.5] t_send0 1778550.898101
+(0, 32) send spread ms 10.1 ttft ms min/med/max [553.4, 557.9] t_send0 1778551.43128
+(1, 1) send spread ms 1182.8 ttft ms min/med/max [31.3, 58.8] t_send0 1778552.640968
+(1, 8) send spread ms 3.1 ttft ms min/med/max [187.3, 188.9] t_send0 1778554.039296
+(1, 32) send spread ms 12.3 ttft ms min/med/max [548.4, 554.0] t_send0 1778554.568489

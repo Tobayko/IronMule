@@ -1,0 +1,27 @@
+== 02:05:38 up after 110 s
+0 1 108.16 63.1 [68.3, 78.4] [212.2, 300.6]
+0 8 343.84 240.9 [230.2, 235.7] [464.5, 505.6]
+1 1 114.94 68.7 [65.4, 75.5] [210.7, 224.1]
+1 8 385.83 248.2 [224.6, 241.4] [346.2, 401.5]
+1381
+     19 run
+     19 rendered 1
+     19 gather start 1
+     19 batch command
+     17 gathered 1 expect 0
+      6 join rendered 1
+      6 join read 1
+      4 join rendered 2
+      4 join read 2
+      2 gathered 8 expect 0
+      1 stepprof {"steps": 1, "accept_take": 0.795, "native": 22.768, "observe": 0.01, "offers_rows": 0.39, "pilot_admit": 0.082, "select": 0.002, "tail": 0.001}
+      1 stepprof {"steps": 1, "accept_take": 0.37, "native": 19.057, "observe": 0.009, "offers_rows": 0.076, "pilot_admit": 0.081, "select": 0.002, "tail": 0.001}
+      1 pass_costs {"1": 17.89, "8": 20.17, "16": 23.19, "32": 25.62, "256": 40.87, "1024": 80.26}
+      1 job seq=7 tag=chatcmpl-df7cd33e33384b308cc39a0e12c2fd3f prompt=455 reused=0 tokens=32 reason=length seen=1731064.135194 prefill_start=1731064.162126 prefill_end=1731064.344167 first=1731064.345121 end=1731064.755769
+      1 job seq=7 tag=chatcmpl-9c55f271c7934da6bd0fee6f809fdf02 prompt=455 reused=0 tokens=32 reason=length seen=1731061.132631 prefill_start=1731061.158624 prefill_end=1731061.344434 first=1731061.345296 end=1731061.709377
+      1 job seq=6 tag=chatcmpl-ed81a6da482442dca94fad614c7c1d43 prompt=455 reused=0 tokens=32 reason=length seen=1731061.129348 prefill_start=1731061.158624 prefill_end=1731061.344434 first=1731061.345292 end=1731061.785640
+      1 job seq=6 tag=chatcmpl-24ea759c00244ddaaad43b923c49dc96 prompt=455 reused=0 tokens=32 reason=length seen=1731064.132555 prefill_start=1731064.162126 prefill_end=1731064.344167 first=1731064.345106 end=1731064.692685
+      1 job seq=5 tag=chatcmpl-9b6730b6b27f413f9754861b71ea4ebc prompt=455 reused=0 tokens=32 reason=length seen=1731064.117673 prefill_start=1731064.162126 prefill_end=1731064.344167 first=1731064.345024 end=1731064.692387
+      1 job seq=5 tag=chatcmpl-6e580abb22c24934b8427dc6c84acf75 prompt=455 reused=0 tokens=32 reason=length seen=1731061.124793 prefill_start=1731061.158624 prefill_end=1731061.344434 first=1731061.345287 end=1731061.709204
+      1 job seq=4 tag=chatcmpl-71e3aceec5e44256b59ca8c723eb94b7 prompt=455 reused=0 tokens=32 reason=length seen=1731064.111114 prefill_start=1731064.162126 prefill_end=1731064.344167 first=1731064.345014 end=1731064.738785
+== 02:05:50 S4F-DONE

@@ -1,0 +1,22 @@
+2a3,4
+> #include "common.cuh"
+> 
+11a14,16
+> // whether the cuBLAS fallback of mul_mat_id should sort the ids on the device instead of on the host
+> bool ggml_cuda_mm_ids_device_sort_supported(int n_experts, int n_tokens, int n_expert_used);
+> 
+12a18
+>         ggml_cuda_pool & pool,
+17a24,35
+> 
+> // cuBLAS fallback: the counting sort, whatever the shape; the bounds of expert i are expert_bounds[i:i+1],
+> // the skipped slots (id -1) come first: [0, expert_bounds[0])
+> void ggml_cuda_launch_mm_ids_sort(
+>         ggml_cuda_pool & pool,
+>         const int32_t * ids, int32_t * ids_src1, int32_t * ids_dst, int32_t * expert_bounds,
+>         int n_experts, int n_tokens, int n_expert_used, int nchannels_y, int si1, int sis1, bool write_inverse, cudaStream_t stream);
+> 
+> // inverts ids_dst of the sort (compact row -> token slot) into token slot -> compact row,
+> // the compact rows start after the n_skipped skipped slots, which all take the zero row after them
+> void ggml_cuda_launch_mm_ids_invert(
+>         const int32_t * ids_dst, int32_t * ids_inverse, int n, int n_skipped, cudaStream_t stream);
