@@ -12,3 +12,9 @@ padding log (v1 -> v2): 1,024-token calls, mean 32 rows an expert, largest 1,024
 HTTP facts 8 clients: base 18/18, fp8 (v1) 18/18; HTTP tok/s round 1: base 190.1 / 537.7 / 887.2, fp8 184.5 / 410.9 / 722.2
 nsys (v3, 32 requests, 2 waves): sm89_xmma_gemm_e4m3bf16 (cublasLt's pick on sm_120) 0.60 ms avg a call;
   q4m1_scatter 0.143 ms, q4m1_gather 0.125 ms avg; cudaStreamSynchronize 8,199 calls 0.34 ms avg
+s23b (21:06-21:20 UTC, US-NC-1), Q4M1 v4 (ebef2d3: routing reused for consecutive calls with the same ids tensor,
+FP8 input reused for the same src1, row-wise gather/scatter):
+  base:  8: 0.141-0.142 s 574-576 tok/s | 32: 0.463-0.464 s 991-998 tok/s
+  v4:    8: 0.173-0.174 s 542-545       | 32: 0.581-0.583 s 901-903  (digests equal to v2/v3)
+  no change against v3: the reuse most likely never applied (the three calls do not share one ids tensor object);
+  stopped before HTTP, pod deleted

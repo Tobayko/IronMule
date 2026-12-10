@@ -6443,6 +6443,10 @@ scattered back.
   call, about 72 ms a pass against MMQ's 144), but every call drains the stream to read the ids (0.34 ms a sync on
   average) and the GPU then waits for the host's sort and index upload, about 0.7-0.9 ms a call over 120 calls. The
   naive gather and scatter kernels add 0.27 ms a call.
+- v4 (s23b, about 0.6 USD more): routing reused for consecutive calls with the same ids tensor, the FP8 input
+  reused for gate and up, row-wise gather and scatter. Prompt pass 0.581-0.583 s against 0.463-0.464 base, the same
+  as v3 with equal digests: the reuse most likely never applied (the three calls of a layer do not share one ids
+  tensor object), and keying on the data address alone could reuse a stale routing of another layer.
 - Rule fixed before the data (facts 18/18, prompt pass at least 15 % shorter, HTTP not slower): not met.
 
 What follows: a version that can win must route on the device (expert counts and offsets in GPU memory, no stream
