@@ -6475,5 +6475,13 @@ RunPod secure, RTX PRO 6000 Blackwell Server Edition at 600 W, 21:22-22:10 UTC, 
   for 1.77 tokens a request: about 21 steps of 21.5 ms against 31 of 19.1, about +30 % decode throughput at 32
   (by the s24 numbers; output-changing like all MTP paths, so with the facts check).
 
-What follows: find what the MTP context's call blocks on (a synchronization with the target context's stream, the
-embeddings read across contexts, or its own readback) and remove it; then MTP at 32 is the largest open lever.
+Why the MTP calls are slow (ggml-cuda at 0c602eb, `ggml_backend_cuda_graph_compute`): a CUDA graph replays only when
+a call's node properties equal the previous call's. The MTP catch-up carries the rows the last verify step accepted,
+a different count every step at 32 requests (33-64), so every call is a warmup reset and runs eagerly: 287 kernels
+at about 25 us each, the 6-9 ms with 1.7 ms of GPU work. (MF1, which merges the catch-up into the draft call, was
+off here; s10 found it slower at 8 and 32.)
+
+What follows (MT3): give the MTP context the same shapes every step. The catch-up takes every verify row (32 x (1 +
+drafts) at 32 requests), as the target does, and `seq_rm` drops the rejected positions afterwards; the draft call
+keeps its 32 rows. Then its CUDA graphs replay and the step loses about 2 ms instead of 8: about +30 % decode
+throughput at 32 by the s24 numbers. Simulate against s24's step times, then measure plain against 1 draft with MT3.
