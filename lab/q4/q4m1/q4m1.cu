@@ -93,6 +93,63 @@ static __global__ void q4m1_scatter(const nv_bfloat16 * d, const int32_t * slot,
     }
 }
 
+// v4: one block a row, the threads walk the row (coalesced)
+// src_slot[p] = token * n_used + expert slot (or -1): the row is slot % ne11 in dim 1, token in dim 2, so the same
+// routing serves gate and up (ne11 1) and down (ne11 n_used)
+static __global__ void q4m1_gather_rows(const char * x, const int32_t * src_slot, __nv_fp8_e4m3 * y, int64_t k,
+                                        int64_t n_used, int64_t ne11, size_t nb11, size_t nb12, const float * scale) {
+    const int64_t p = blockIdx.x;
+    const int32_t v = src_slot[p];
+    const float inv = 1.0f / *scale;
+    const float * row = v >= 0 ? (const float *) (x + ((v % n_used) % ne11) * nb11 + (v / n_used) * nb12) : nullptr;
+    for (int64_t c = threadIdx.x; c < k; c += blockDim.x) {
+        y[p * k + c] = __nv_fp8_e4m3(row ? row[c] * inv : 0.0f);
+    }
+}
+
+static __global__ void q4m1_scatter_rows(const nv_bfloat16 * d, const int32_t * slot, char * dst, int64_t n,
+                                         int64_t n_used, size_t nb1, size_t nb2) {
+    const int64_t s = blockIdx.x;
+    const int32_t p = slot[s];
+    float * out = (float *) (dst + (s % n_used) * nb1 + (s / n_used) * nb2);
+    for (int64_t c = threadIdx.x; c < n; c += blockDim.x) {
+        out[c] = p >= 0 ? __bfloat162float(d[(int64_t) p * n + c]) : 0.0f;
+    }
+}
+
+// v4: the three MUL_MAT_IDs of a layer (gate, up, down) share their expert ids, and gate and up their input. The
+// routing (stream sync, sort, index upload) is done once for consecutive calls with the same ids tensor, and the
+// FP8 input once for consecutive calls with the same src1; both live in device buffers kept between calls.
+struct q4m1_route {
+    const ggml_tensor * ids = nullptr;
+    const void * ids_data = nullptr;
+    int64_t tokens = 0, rows = 0, total = 0, slots = 0;
+    std::vector<std::pair<int64_t, int64_t>> extra;
+    std::vector<int64_t> extra_at;
+    int32_t * index = nullptr;
+    size_t index_cap = 0;
+    const void * x_src = nullptr;
+    int64_t x_k = 0;
+    __nv_fp8_e4m3 * x8 = nullptr;
+    size_t x8_cap = 0;
+    float * xs = nullptr;  // scale, amax bits
+};
+static q4m1_route q4m1_r;
+
+template <typename T>
+static T * q4m1_grow(T * p, size_t & cap, size_t need) {
+    if (need <= cap) {
+        return p;
+    }
+    if (p != nullptr) {
+        CUDA_CHECK(cudaFree(p));
+    }
+    T * q = nullptr;
+    CUDA_CHECK(cudaMalloc(&q, need * sizeof(T)));
+    cap = need;
+    return q;
+}
+
 struct q4m1_weights {
     __nv_fp8_e4m3 * w = nullptr;
     float * scale = nullptr;
@@ -193,67 +250,87 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     const int64_t n_used = ids->ne[0], tokens = src1->ne[2], ne11 = src1->ne[1];
     const int64_t slots = n_used * tokens;
 
-    std::vector<char> ids_host(ggml_nbytes(ids));
-    CUDA_CHECK(cudaMemcpyAsync(ids_host.data(), ids->data, ggml_nbytes(ids), cudaMemcpyDeviceToHost, stream));
-    CUDA_CHECK(cudaStreamSynchronize(stream));
+    q4m1_route & R = q4m1_r;
+    const bool same_route = R.ids == ids && R.ids_data == ids->data && R.tokens == tokens && R.slots == slots;
+    if (!same_route) {
+        std::vector<char> ids_host(ggml_nbytes(ids));
+        CUDA_CHECK(cudaMemcpyAsync(ids_host.data(), ids->data, ggml_nbytes(ids), cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
 
-    std::vector<int32_t> count(E, 0);
-    for (int64_t t = 0; t < tokens; ++t) {
-        for (int64_t j = 0; j < n_used; ++j) {
-            const int32_t e = *(const int32_t *) (ids_host.data() + t * ids->nb[1] + j * ids->nb[0]);
-            if (e >= 0 && e < E) {
-                count[e]++;
+        std::vector<int32_t> count(E, 0);
+        for (int64_t t = 0; t < tokens; ++t) {
+            for (int64_t j = 0; j < n_used; ++j) {
+                const int32_t e = *(const int32_t *) (ids_host.data() + t * ids->nb[1] + j * ids->nb[0]);
+                if (e >= 0 && e < E) {
+                    count[e]++;
+                }
             }
         }
-    }
-    // the padded rows an expert, R: the count of the 9th busiest expert (a multiple of 16). s23: the routing is very
-    // uneven (one expert can take every token of a call), so padding every expert to the largest count multiplied
-    // the work up to 32x; the at most 8 busier experts get one more GEMM each for their rows beyond R
-    std::vector<int32_t> sorted(count);
-    std::sort(sorted.begin(), sorted.end(), std::greater<int32_t>());
-    const int64_t rows = std::max<int64_t>(16, (sorted[std::min<int64_t>(8, E - 1)] + 15) / 16 * 16);
-    std::vector<int64_t> extra_at(E, -1);  // first padded row of an expert's overflow block
-    int64_t total = E * rows;
-    std::vector<std::pair<int64_t, int64_t>> extra;  // (expert, overflow rows padded to 16)
-    for (int64_t e = 0; e < E; ++e) {
-        if (count[e] > rows) {
-            const int64_t r = (count[e] - rows + 15) / 16 * 16;
-            extra_at[e] = total;
-            extra.push_back({e, r});
-            total += r;
-        }
-    }
-    if (getenv("IRONMULE_MOE_FP8_LOG")) {
-        fprintf(stderr, "q4m1 K %lld N %lld tokens %lld rows %lld mean %.1f extra %zu total %lld\n", (long long) K,
-                (long long) N, (long long) tokens, (long long) rows, (double) slots / E, extra.size(), (long long) total);
-    }
-    std::vector<int32_t> host(total + slots, -1);  // src_row of every padded row, then the slot of every output
-    std::vector<int32_t> fill(E, 0);
-    for (int64_t t = 0; t < tokens; ++t) {
-        for (int64_t j = 0; j < n_used; ++j) {
-            const int32_t e = *(const int32_t *) (ids_host.data() + t * ids->nb[1] + j * ids->nb[0]);
-            if (e < 0 || e >= E) {
-                continue;
+        // the padded rows an expert, R: the count of the 9th busiest expert (a multiple of 16). s23: the routing is
+        // very uneven (one expert can take every token of a call), so padding every expert to the largest count
+        // multiplied the work up to 32x; the at most 8 busier experts get one more GEMM each for their rows beyond R
+        std::vector<int32_t> sorted(count);
+        std::sort(sorted.begin(), sorted.end(), std::greater<int32_t>());
+        R.rows = std::max<int64_t>(16, (sorted[std::min<int64_t>(8, E - 1)] + 15) / 16 * 16);
+        R.extra_at.assign(E, -1);
+        R.extra.clear();
+        R.total = E * R.rows;
+        for (int64_t e = 0; e < E; ++e) {
+            if (count[e] > R.rows) {
+                const int64_t r = (count[e] - R.rows + 15) / 16 * 16;
+                R.extra_at[e] = R.total;
+                R.extra.push_back({e, r});
+                R.total += r;
             }
-            const int64_t f = fill[e]++;
-            const int64_t p = f < rows ? e * rows + f : extra_at[e] + (f - rows);
-            host[p] = (int32_t) (t * ne11 + j % ne11);
-            host[total + t * n_used + j] = (int32_t) p;
         }
+        if (getenv("IRONMULE_MOE_FP8_LOG")) {
+            fprintf(stderr, "q4m1 K %lld N %lld tokens %lld rows %lld mean %.1f extra %zu total %lld\n", (long long) K,
+                    (long long) N, (long long) tokens, (long long) R.rows, (double) slots / E, R.extra.size(), (long long) R.total);
+        }
+        std::vector<int32_t> host(R.total + slots, -1);  // src_row of every padded row, then the slot of every output
+        std::vector<int32_t> fill(E, 0);
+        for (int64_t t = 0; t < tokens; ++t) {
+            for (int64_t j = 0; j < n_used; ++j) {
+                const int32_t e = *(const int32_t *) (ids_host.data() + t * ids->nb[1] + j * ids->nb[0]);
+                if (e < 0 || e >= E) {
+                    continue;
+                }
+                const int64_t f = fill[e]++;
+                const int64_t p = f < R.rows ? e * R.rows + f : R.extra_at[e] + (f - R.rows);
+                host[p] = (int32_t) (t * n_used + j);
+                host[R.total + t * n_used + j] = (int32_t) p;
+            }
+        }
+        R.index = q4m1_grow(R.index, R.index_cap, host.size());
+        CUDA_CHECK(cudaMemcpyAsync(R.index, host.data(), host.size() * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));  // host is freed when this block ends
+        R.ids = ids;
+        R.ids_data = ids->data;
+        R.tokens = tokens;
+        R.slots = slots;
+        R.x_src = nullptr;
     }
+    const int64_t rows = R.rows, total = R.total;
+    const auto & extra = R.extra;
+    const auto & extra_at = R.extra_at;
+    int32_t * index_ptr = R.index;
 
-    ggml_cuda_pool_alloc<int32_t> index(ctx.pool(), host.size());
-    ggml_cuda_pool_alloc<__nv_fp8_e4m3> x8(ctx.pool(), total * K);
+    if (R.x_src != src1->data || R.x_k != K) {
+        R.x8 = q4m1_grow(R.x8, R.x8_cap, (size_t) total * K);
+        if (R.xs == nullptr) {
+            CUDA_CHECK(cudaMalloc(&R.xs, 2 * sizeof(float)));
+        }
+        unsigned int * amax = (unsigned int *) (R.xs + 1);
+        CUDA_CHECK(cudaMemsetAsync(amax, 0, sizeof(unsigned int), stream));
+        q4m1_amax_rows<<<1024, 256, 0, stream>>>((const char *) src1->data, K, ne11 * tokens, ne11, src1->nb[1], src1->nb[2], amax);
+        q4m1_scale<<<1, 1, 0, stream>>>(amax, R.xs);
+        q4m1_gather_rows<<<total, 256, 0, stream>>>((const char *) src1->data, index_ptr, R.x8, K, n_used, ne11,
+                                                    src1->nb[1], src1->nb[2], R.xs);
+        R.x_src = src1->data;
+        R.x_k = K;
+    }
+    __nv_fp8_e4m3 * x8 = R.x8;
     ggml_cuda_pool_alloc<nv_bfloat16> d16(ctx.pool(), total * N);
-    ggml_cuda_pool_alloc<float> xs(ctx.pool(), 2);
-    CUDA_CHECK(cudaMemcpyAsync(index.get(), host.data(), host.size() * sizeof(int32_t), cudaMemcpyHostToDevice, stream));
-
-    unsigned int * amax = (unsigned int *) (xs.get() + 1);
-    CUDA_CHECK(cudaMemsetAsync(amax, 0, sizeof(unsigned int), stream));
-    q4m1_amax_rows<<<1024, 256, 0, stream>>>((const char *) src1->data, K, ne11 * tokens, ne11, src1->nb[1], src1->nb[2], amax);
-    q4m1_scale<<<1, 1, 0, stream>>>(amax, xs.get());
-    q4m1_gather<<<4096, 256, 0, stream>>>((const char *) src1->data, index.get(), x8.get(), K, total, ne11,
-                                          src1->nb[1], src1->nb[2], xs.get());
 
     static cublasLtHandle_t lt = nullptr;
     static void * ws = nullptr;
@@ -266,7 +343,7 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     Q4M1_LT(cublasLtMatmulDescCreate(&op, CUBLAS_COMPUTE_32F, CUDA_R_32F));
     const cublasOperation_t ta = CUBLAS_OP_T, tb = CUBLAS_OP_N;
     const float * sa = w->scale;
-    const float * sb = xs.get();
+    const float * sb = R.xs;
     Q4M1_LT(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_TRANSA, &ta, sizeof(ta)));
     Q4M1_LT(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_TRANSB, &tb, sizeof(tb)));
     Q4M1_LT(cublasLtMatmulDescSetAttribute(op, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER, &sa, sizeof(sa)));
@@ -288,7 +365,7 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     bool ok = q4m1_algo(lt, op, la, lb, ld, pref, K, N, rows, E, &algo);
     const float one = 1.0f, zero = 0.0f;
     if (ok) {
-        Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w, la, x8.get(), lb, &zero, d16.get(), ld, d16.get(), ld, &algo, ws, wsz, stream));
+        Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w, la, x8, lb, &zero, d16.get(), ld, d16.get(), ld, &algo, ws, wsz, stream));
     }
     // the overflow rows of the busiest experts, one GEMM each
     for (const auto & [e, r] : extra) {
@@ -301,7 +378,7 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
         Q4M1_LT(cublasLtMatrixLayoutCreate(&xd, CUDA_R_16BF, N, r, N));
         cublasLtMatmulAlgo_t xalgo;
         if (q4m1_algo(lt, op, xa, xb, xd, pref, K, N, r, 1, &xalgo)) {
-            Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w + e * N * K, xa, x8.get() + extra_at[e] * K, xb, &zero,
+            Q4M1_LT(cublasLtMatmul(lt, op, &one, w->w + e * N * K, xa, x8 + extra_at[e] * K, xb, &zero,
                                    d16.get() + extra_at[e] * N, xd, d16.get() + extra_at[e] * N, xd, &xalgo, ws, wsz, stream));
         } else {
             ok = false;
@@ -311,8 +388,8 @@ bool ironmule_q4m1_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * dst
         cublasLtMatrixLayoutDestroy(xa);
     }
     if (ok) {
-        q4m1_scatter<<<4096, 256, 0, stream>>>(d16.get(), index.get() + total, (char *) dst->data, N, slots, n_used,
-                                               dst->nb[1], dst->nb[2]);
+        q4m1_scatter_rows<<<slots, 256, 0, stream>>>(d16.get(), index_ptr + total, (char *) dst->data, N, n_used,
+                                                     dst->nb[1], dst->nb[2]);
         CUDA_CHECK(cudaGetLastError());
     } else {
         GGML_LOG_ERROR("q4m1: no cublasLt algorithm for K %lld N %lld rows %lld\n", (long long) K, (long long) N, (long long) rows);
