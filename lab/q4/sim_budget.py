@@ -49,6 +49,17 @@ LEVERS = {
     "L6 chunked GDN prefill (tensor cores; llama.cpp #26001, PrismML #387)": (
         {8: ("prompt", -4.0), 32: ("prompt", -16.0)},
         "gdn_single 21.4 ms of the 369 ms 32-request pass (s13 k32.txt); PrismML reports 850 -> 210 ms at 16k tokens"),
+    # L7 (2026-12-10, estimate): MXFP4_MOE weights (experts MXFP4, the rest Q8_0; requantized from ggml-org's Q8_0).
+    # llama.cpp 0c602eb runs MXFP4 matmuls on Blackwell's block-scaled FP4 tensor cores, W4A4 by default
+    # (mmq.cu ggml_cuda_mmq_get_prec_src1); s13's 32-request pass: mul_mat_q 144 ms + quantize_mmq 20 of 369. Assumed:
+    # those at about half (-24 % of the pass), the decode step's expert reads 20-25 % fewer bytes (about 26 GB
+    # against 33). Output-changing: the quality gate decides, not this estimate.
+    "L7 MXFP4_MOE weights on FP4 tensor cores (quality gate)": (
+        {8: ("prompt", -0.24 * 157.0), 32: ("prompt", -0.24 * 527.0)},
+        "mul_mat_q 144 + quantize_mmq 20 ms of the 369 ms pass at about half (s13 k32.txt; mmq.cu W4A4 path)"),
+    "L7b MXFP4_MOE: decode step": (
+        {8: ("step", -1.0), 32: ("step", -2.0)},
+        "expert matmuls 2.2 ms (8, mmvq) and 7.3 + 1.4 fixup ms (32, mmq) of the step, 20-25 % fewer bytes or FP4 mma"),
 }
 
 
@@ -79,7 +90,10 @@ def main() -> None:
         print(f"{name}: 8 -> {r[8]:.0f}, 32 -> {r[32]:.0f} tok/s   [{why}]")
     print()
     k = [n for n in LEVERS if n.startswith("K")]
-    sets = [k, k + ["L3b server host gap = engine gap"], k + ["L3b server host gap = engine gap", "L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass"], list(LEVERS)]
+    l7 = ["L7 MXFP4_MOE weights on FP4 tensor cores (quality gate)", "L7b MXFP4_MOE: decode step"]
+    sets = [l7, l7 + ["L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass",
+                      "L5 16-bit hyper-connection streams (quality gate)", "L6 chunked GDN prefill (tensor cores; llama.cpp #26001, PrismML #387)"],
+            k, k + ["L3b server host gap = engine gap"], k + ["L3b server host gap = engine gap", "L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass"], list(LEVERS)]
     for chosen in sets:
         r = apply(chosen)
         print("+".join(n.split()[0] for n in chosen))
