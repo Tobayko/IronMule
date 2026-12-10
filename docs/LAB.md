@@ -6276,9 +6276,10 @@ mtp8 (`MTP_KS=1:3,2:2,16:0` with LP1).
 
 Facts 18/18 in both arms. The rule fixed before the data (at least 1.03x at 8 clients) fails, so QS1 is unchanged.
 
-- Why the engine's +4 % disappears: at 8 clients MTP spreads the requests' finish times. Under def all eight end
-  within 1 s of each other (about 311-324 s into the run). Under mtp8 the first ends at 229-252 s, but the last at
-  260-424 s. Some prompts accept few drafts, and those requests run slower than plain decoding. Wall time follows
-  the slowest request, so the median is no faster, and in one round it is 27 % slower.
+- Why the engine's +4 % disappears: MTP spreads the requests' decode times (first token to end, median and slowest
+  request of the 8-client wave, from `/v1/ironmule/live`). Under def all eight take 311-324 ms, the slowest within
+  1 ms of the median. Under mtp8 the median request takes 229-252 ms (about 20 % faster), but the slowest takes
+  261-424 ms. Some prompts accept few drafts, and those requests decode slower than plain. Wall time follows the
+  slowest request, so the median wave is no faster, and one round was 27 % slower.
 - What follows: per-request draft control (drop drafts for a request whose acceptance stays low) is the lever that
   could keep MTP's gain for the requests that accept drafts. Simulate it on s18's acceptance before another pod run.
