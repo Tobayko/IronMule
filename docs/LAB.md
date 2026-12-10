@@ -6416,3 +6416,36 @@ RunPod secure, US-NE-1, RTX PRO 6000 Blackwell Server Edition, 20:21-20:24 UTC, 
   CUTLASS); the quality gate, since FP8 weights change the output.
 - Even then the simulator leaves 32 clients below vLLM: the decode steps (17-18 ms at 32 rows against vLLM's faster
   steps) are the other half of the gap, and no lever measured so far changes them much.
+
+## 2026-12-10 - s23: Q4M1, MoE prompt matmuls on FP8 tensor cores (lab prototype, not adopted)
+
+RunPod secure, US-NC-3, RTX PRO 6000 Blackwell Server Edition at 600 W. Pod 20:27-21:22 UTC at 2.69 USD/h, about
+2.5 USD. Prototype `lab/q4/q4m1/q4m1.cu` (hooked by `lab/q4/q4m1_apply.py`, opt-in `IRONMULE_MOE_FP8=1`), script
+`lab/q4/s23.sh`; results in `lab/q4/results/rtx6000_s23/summary.txt`.
+
+What it does: Q4_K/Q6_K expert tensors are converted once to FP8 E4M3 (one scale a tensor) and kept on the device;
+per MUL_MAT_ID of at least 2,048 rows the expert ids are read to the host, the rows sorted by expert, the activations
+gathered into padded per-expert blocks in FP8, one batched cublasLt FP8 GEMM computes all experts, and the rows are
+scattered back.
+
+| engine prompt pass | 8 requests | 32 requests |
+| --- | --- | --- |
+| base (MMQ) | 0.139 s | 0.452-0.460 s |
+| v1: every expert padded to the busiest | 0.20 s | 0.69 s |
+| v2: padded to the 9th busiest, separate GEMMs for the rest | 0.171 s | 0.569-0.575 s |
+| v3: v2 with cublasLt's heuristic cached | 0.171 s | 0.571-0.572 s |
+
+- Correct: facts 18/18 over HTTP with FP8 (v1); test-backend-ops errors are FP8 rounding (NMSE about 1.35e-3 against
+  llama.cpp's 5e-4 tolerance).
+- The routing is very uneven: in a 1,024-token call (mean 32 rows an expert) one expert takes all 1,024 rows. v1
+  padded every expert to that, up to 32x the work.
+- Why v3 is still slower (nsys): the FP8 GEMMs are faster than MMQ (cublasLt picks an sm89 E4M3 kernel, 0.60 ms a
+  call, about 72 ms a pass against MMQ's 144), but every call drains the stream to read the ids (0.34 ms a sync on
+  average) and the GPU then waits for the host's sort and index upload, about 0.7-0.9 ms a call over 120 calls. The
+  naive gather and scatter kernels add 0.27 ms a call.
+- Rule fixed before the data (facts 18/18, prompt pass at least 15 % shorter, HTTP not slower): not met.
+
+What follows: a version that can win must route on the device (expert counts and offsets in GPU memory, no stream
+sync) with a grouped GEMM whose per-expert sizes it reads there: a CUTLASS-style grouped FP8 GEMM, not cublasLt
+batching. Its ceiling is about -40 ms a 32-request pass (GEMMs about 72 ms plus gather and scatter, against 144),
+about 4 % of a 32-client wave by the simulator, still with FP8 changing the output.

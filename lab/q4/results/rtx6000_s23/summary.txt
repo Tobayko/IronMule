@@ -1,0 +1,14 @@
+s23 (2026-12-10, RTX PRO 6000 Blackwell Server Edition, 600 W, RunPod US-NC-3, 20:27-21:22 UTC)
+IronMule e170437..6d0be24, llama.cpp 0c602eb + patch sets + Q4M1 (lab/q4/q4m1/q4m1.cu via q4m1_apply.py), Q4_K_M
+test-backend-ops MUL_MAT_ID with Q4M1 (IRONMULE_MOE_FP8_MIN=64): q4_K 91 OK 58 FAIL, q6_K 4 OK 7 FAIL; the failures
+  are NMSE about 1.35e-3 against llama.cpp's 5e-4 tolerance (FP8 rounding, constant level)
+engine, prompt pass (prefill_s) and tok/s, 2 rounds each:
+  base:                     8: 0.139 s 582-584 tok/s | 32: 0.452-0.460 s 1003-1013 tok/s
+  v1 (pad to largest):      8: 0.199-0.202 s 514-517 | 32: 0.690-0.693 s 814-819
+  v2 (pad to 9th + extra):  8: 0.170-0.172 s 549-551 | 32: 0.569-0.575 s 911-916
+  v3 (+ cached heuristic):  8: 0.171 s 550-551       | 32: 0.571-0.572 s 914-915
+padding log (v1 -> v2): 1,024-token calls, mean 32 rows an expert, largest 1,024 (v1 padded 256 experts to it);
+  v2: R 80-96 rows, 7-8 overflow experts, 21-26k padded rows a call
+HTTP facts 8 clients: base 18/18, fp8 (v1) 18/18; HTTP tok/s round 1: base 190.1 / 537.7 / 887.2, fp8 184.5 / 410.9 / 722.2
+nsys (v3, 32 requests, 2 waves): sm89_xmma_gemm_e4m3bf16 (cublasLt's pick on sm_120) 0.60 ms avg a call;
+  q4m1_scatter 0.143 ms, q4m1_gather 0.125 ms avg; cudaStreamSynchronize 8,199 calls 0.34 ms avg
