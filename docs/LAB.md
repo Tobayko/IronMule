@@ -6393,3 +6393,26 @@ fused MoE kernels on FP8), not a different weight type in llama.cpp's MMQ.
   about 35, about -30 % of the pass. In the simulator that is about 0.85x vLLM at 32 clients alone, about 0.95-1.0x
   with the other open levers. It is a kernel of its own (a CUTLASS-style grouped GEMM over Q4_K or FP8 experts,
   with the ids sort of Q4U2), not a setting.
+
+## 2026-12-10 - s22: tensor-core GEMMs at the MoE prompt shape (probe, no model)
+
+RunPod secure, US-NE-1, RTX PRO 6000 Blackwell Server Edition, 20:21-20:24 UTC, about 0.15 USD.
+`lab/q4/moe_gemm_probe.cu` (CUDA 13.2, sm_120) times the prompt pass's expert work as 256 equal batches: gate and up
+(2,048 -> 1,024) and down (512 -> 2,048), per layer. Results in `lab/q4/results/rtx6000_s22/probe.txt`.
+
+| rows an expert | BF16 cuBLAS batched | FP8 E4M3 cublasLt batched |
+| --- | --- | --- |
+| 30 | 1.15 ms (42 TFLOPS) | 0.59 ms (82 TFLOPS) |
+| 128 | 1.34 ms (154 TFLOPS) | 0.74 ms (280 TFLOPS) |
+| 238 (the 32-request pass) | 1.57 ms (244 TFLOPS) | 0.91 ms (422 TFLOPS) |
+
+- llama.cpp's MMQ on Q4_K takes 3.6 ms a layer for the same work (s13: 144 ms over 40 layers). FP8 tensor cores do
+  it about 4x faster at this shape, before the token sort, activation quantization and scatter a real grouped MoE
+  GEMM needs.
+- Simulator lever L8 (a grouped FP8 MoE GEMM at an assumed 1.5 ms a layer, -23 % of the pass): alone 0.99x vLLM at 8
+  clients and 0.83x at 32; with L2, L4, L5 and L6 1.08x at 8 and 0.94x at 32 (s13 host).
+- What it would take: FP8 copies of the expert weights beside the Q4_K ones (about 32 GB more on a 96 GB card;
+  decode keeps Q4_K), or vLLM's FP8 checkpoint experts; a grouped GEMM over the sorted tokens (cublasLt grouped or
+  CUTLASS); the quality gate, since FP8 weights change the output.
+- Even then the simulator leaves 32 clients below vLLM: the decode steps (17-18 ms at 32 rows against vLLM's faster
+  steps) are the other half of the gap, and no lever measured so far changes them much.

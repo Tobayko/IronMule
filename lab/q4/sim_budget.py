@@ -57,6 +57,13 @@ LEVERS = {
     "L7 MXFP4_MOE weights on FP4 tensor cores (quality gate)": (
         {8: ("prompt", 0.0), 32: ("prompt", 0.0)},  # s21 measured: prompt pass 0.45 against 0.46 s
         "mul_mat_q 144 + quantize_mmq 20 ms of the 369 ms pass at about half (s13 k32.txt; mmq.cu W4A4 path)"),
+    # L8 (s22 probe, 2026-12-10): FP8 E4M3 expert GEMMs batched over 256 experts at 238 rows run 0.91 ms a layer on
+    # the card (cublasLt, 422 TFLOPS) against MMQ's 3.6. Assumed for a grouped FP8 MoE GEMM with the token sort,
+    # activation quantization and scatter: 1.5 ms a layer, so 144 -> 60 ms of the 369 ms pass (-23 %). Needs FP8
+    # expert weights resident beside the Q4_K ones for decode (about 32 GB more) and the quality gate.
+    "L8 grouped FP8 MoE GEMM in the prompt pass (quality gate)": (
+        {8: ("prompt", -0.23 * 157.0), 32: ("prompt", -0.23 * 527.0)},
+        "s22 probe: 0.91 ms a layer FP8 batched against 3.6 MMQ; 1.5 assumed with sort, quantize and scatter"),
     "L7b MXFP4_MOE: decode step": (
         {8: ("step", -0.2), 32: ("step", +6.0)},  # s21 measured: 9.9-10.0 / 24.7-25.2 against 10.1-10.2 / 18.8-19.1 ms
         "expert matmuls 2.2 ms (8, mmvq) and 7.3 + 1.4 fixup ms (32, mmq) of the step, 20-25 % fewer bytes or FP4 mma"),
@@ -91,7 +98,10 @@ def main() -> None:
     print()
     k = [n for n in LEVERS if n.startswith("K")]
     l7 = ["L7 MXFP4_MOE weights on FP4 tensor cores (quality gate)", "L7b MXFP4_MOE: decode step"]
-    sets = [l7, l7 + ["L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass",
+    l8 = ["L8 grouped FP8 MoE GEMM in the prompt pass (quality gate)"]
+    rest = ["L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass",
+            "L5 16-bit hyper-connection streams (quality gate)", "L6 chunked GDN prefill (tensor cores; llama.cpp #26001, PrismML #387)"]
+    sets = [l8, l8 + rest, l7, l7 + ["L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass",
                       "L5 16-bit hyper-connection streams (quality gate)", "L6 chunked GDN prefill (tensor cores; llama.cpp #26001, PrismML #387)"],
             k, k + ["L3b server host gap = engine gap"], k + ["L3b server host gap = engine gap", "L2 one prompt pass for mixed lengths", "L4 graph build overlapped with the previous pass"], list(LEVERS)]
     for chosen in sets:
