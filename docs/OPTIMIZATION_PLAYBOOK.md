@@ -185,6 +185,16 @@ step has room for it.
    - LP1 already lets all requests draft. It still needs a verify step of 2x rows that costs well under 1.35x a plain
      one; that cost lies in the expert and dense matmuls.
 
+6. **A grouped MoE GEMM on tensor cores for the prompt pass** (sessions 21-22).
+   - llama.cpp's MMQ runs the 32-request pass's expert matmuls at about 13 % of the int8 peak (144 ms against about
+     18). MXFP4 on the FP4 tensor cores is no faster (s21). FP8 batched GEMMs at the same shape take 0.91 ms a layer
+     against MMQ's 3.6 (s22 probe), before sort, quantization and scatter.
+   - Needs FP8 expert weights (resident copies or vLLM's FP8 checkpoint), a grouped GEMM and the quality gate.
+   - Expected (simulator L8): 0.99x vLLM at 8 clients and 0.83x at 32 alone; 1.08x and 0.94x with 1-5.
+
+Status after session 22 (`lab/q4/sim_budget.py`): no combination of measured or estimated levers reaches 1.10x at
+32 clients on this card; the 32-row decode step is the other half of that gap.
+
 Even 1-5 together reach only about 0.96x at 32 clients by the session 8 arithmetic. 1.10x at 32 needs the prompt
 pass about 3x faster, which means a prompt path built for this architecture: fused, in 16 bits, a single pass.
 
