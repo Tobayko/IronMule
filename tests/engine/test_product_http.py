@@ -624,3 +624,26 @@ def test_chat_request_asks_ready_not_the_whole_health_report():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_hl2_handler_threads_are_reused_across_requests():
+    from ironmule_product import http_server
+
+    if not http_server._HL2:
+        pytest.skip("HL2 is off in this environment")
+    service = ControlService()
+    try:
+        server = create_server(service, port=0)
+    except PermissionError as exc:
+        pytest.skip(f"loopback bind denied by test environment: {exc}")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for _ in range(5):
+            status, _ = request(server, "GET", "/health")
+            assert status == 200
+        # the client can read a response before its thread is idle again, so a second thread may start
+        assert server._handler_threads <= 2
+    finally:
+        server.shutdown()
+        server.server_close()

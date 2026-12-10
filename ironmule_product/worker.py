@@ -41,6 +41,7 @@ _PROTOCOL_OUT = sys.stdout
 _TRACE = bool(os.environ.get("IRONMULE_GGML_TRACE"))
 
 
+
 def _trace_note(label: str) -> None:
     """A marker in the engine's IRONMULE_GGML_TRACE file (diagnostics, off by default)."""
     if os.environ.get("IRONMULE_GGML_TRACE"):
@@ -1018,7 +1019,11 @@ def _run_engine_batch(command: dict[str, Any], model_id: str, tokenizer: Any,
                 # SV5: a join of several requests rendered like the batch's first requests (SV4's one template call
                 # and batched tokenization, checked equal to one by one); in a 32-client burst most requests arrive
                 # as one join of 25-31 (A100 pod 36: 7-12 ms one by one, before the prefill)
+                if _TRACE:  # PF3: when the engine's admission took a join, and its prompts' render time
+                    _trace_note(f"join drained {len(join['requests'])}")
                 rendered = _render_many(tokenizer, join["requests"]) if _sv5_on() else None
+                if _TRACE:
+                    _trace_note(f"join rendered {len(join['requests'])}")
                 for index, request in enumerate(join["requests"]):
                     try:
                         row = _render_engine_request(request, model_id, tokenizer, allow_stream=True, limit=limit,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from collections import deque
+import os
 import queue
 import threading
 import time
@@ -520,6 +521,10 @@ class ProductService:
             self.note("reject", id=request.request_id, reason="queue_full")
             raise Overloaded("request queue is full; retry later")
         self.note("admit", id=request.request_id, queued=queued, deadline_s=self.settings["request_timeout_s"])
+        if os.environ.get("IRONMULE_GGML_TRACE"):  # PF3: when the service queued the request (trace only)
+            from ironmule.ggml_engine import trace_note
+
+            trace_note(f"req {request.request_id} queued")
         return self._events(session)
 
     def cancel(self, request_id: str) -> bool:
