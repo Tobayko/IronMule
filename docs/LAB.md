@@ -6281,5 +6281,9 @@ Facts 18/18 in both arms. The rule fixed before the data (at least 1.03x at 8 cl
   1 ms of the median. Under mtp8 the median request takes 229-252 ms (about 20 % faster), but the slowest takes
   261-424 ms. Some prompts accept few drafts, and those requests decode slower than plain. Wall time follows the
   slowest request, so the median wave is no faster, and one round was 27 % slower.
-- What follows: per-request draft control (drop drafts for a request whose acceptance stays low) is the lever that
-  could keep MTP's gain for the requests that accept drafts. Simulate it on s18's acceptance before another pod run.
+- What follows: per-request draft control does not fix this. The step is shared: a request that stops drafting still
+  pays for the other requests' verify rows and draft calls (about 1.4x a plain step at 8 requests), and at about
+  10 % acceptance it gains only about 0.1 tokens per step, so it stays about 1.3x slower than plain. In a wave
+  whose wall time follows the slowest request, MTP at 8 clients only pays when every request accepts drafts, or
+  when a draft step costs almost nothing extra. MTP at 2-15 requests is closed for this workload. The open levers
+  are the prompt pass (about 22 ms of fixed GPU cost per pass) and the KV-256 graph rebuilds.
