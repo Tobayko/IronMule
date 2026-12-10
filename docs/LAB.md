@@ -6156,7 +6156,7 @@ HTTP, 3 repeats, medians; facts 18/18 for every arm that started:
 - The rule fixed before the data (1.10x at every width) is not met. Steering vLLM's settings does not reach +10 %
   either, and at 1 client there is nothing to gain.
 
-### 2026-12-10 — Q4 session 16 on an RTX PRO 6000: TF1's cost is two host-bound small prompt calls (+45 ms a 32-client burst); every burst also waits 36-43 ms before its first call
+### 2026-12-10 — Q4 session 16 on an RTX PRO 6000: TF1's cost is the fixed cost of its extra prompt pass (+45 ms a 32-client burst); every burst also waits 36-43 ms before its first call
 
 RunPod secure, CA-MTL-3, RTX PRO 6000 Blackwell Server Edition at 600 W, 28 vCPUs; a slower host than session 14's
 (default server 808 against 896 tok/s at 32 clients). Pod 05:27-06:12 UTC at 2.69 USD/h, about 2 USD. Script
@@ -6173,13 +6173,18 @@ Where the cost goes (traced server, the last 32-client wave of each arm):
 | default | one call, 7,984 rows, 480 ms (llama_decode 372, readback 106) | 516 ms |
 | TF1 | 704 rows (16 short) 64 ms (llama_decode 49); 455 rows (1 long) 55 ms (38); 6,825 rows (15 long) 406 ms | 569 ms |
 
-- The two small calls are host-bound: building and launching about 3,200 kernels takes 38-49 ms on the host, for
-  about 30 ms of GPU work each. Large prompt calls are GPU-bound, so the default call hides that time.
+- The two extra passes cost what every prompt pass costs on top of its rows: about 22 ms (the pass-cost fit of
+  `lab/q4/sim_ttft.py`). A pass of 455 or 704 rows already touches all 256 experts, so it reads the expert weights
+  in full, and it runs the same 3,200 kernels as a large pass. llama_decode's 38-49 ms are not host time: the large
+  default call also spends 372 ms there, because llama_decode blocks once the GPU's launch queue is full (corrected
+  the same day; a first reading called the small calls host-bound).
 - In both arms the first native call starts 36-43 ms after the client's first request. The client sends the 32
-  requests within 11-13 ms; the server has registered all of them about 27 ms in; then GA1's quiet window waits
-  another 13-16 ms.
+  requests within 11-13 ms; the engine registers each 10-13 ms (median) after it was sent; then GA1's quiet window
+  waits another 13-15 ms (3 x the widest gap of 4-5 ms).
+- One traced TF1 wave split: a few requests sent 20 ms in reached the engine only after its first prompt call
+  (100 ms), so they got a prompt pass of their own (the 740 tok/s outlier).
 
-What follows (levers that would make TF1 free):
-- Launch the small prompt calls without the host in the way: a CUDA graph for their shapes, or the next call's graph
-  built while the GPU runs the previous one.
-- Shorten the 36-43 ms before the first call (request handling and GA1's quiet window). That helps both arms.
+What follows: at 32 clients TF1 needs one pass more than llama.cpp's equal split (the 17th request's whole prompt
+must run early), and that pass costs about 22 ms of GPU time whatever launches it. A CUDA graph or an overlapped
+graph build would not remove it. Making TF1 free needs time won elsewhere: the 36-43 ms before the first call, and
+the graph rebuilds at the start of a wave and at the KV-256 crossing (about 8 ms a wave).
