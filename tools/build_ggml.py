@@ -77,7 +77,7 @@ VERSION = "0.3.16"
 # Q4F3 (2026-12-07, IronMule): the QSA k-pool count padded to 512 instead of 64, so the decode graph keeps its shape and
 # its CUDA graph at 32 sequences.
 UPSTREAM_BINDINGS = "0.3.38"
-UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f8", "q4u2"]}
+UPSTREAM_PATCHES: dict[str, list[str]] = {"0c602eb629d974b6aa6642bb83a98a49a2a172c3": ["q4u1", "q4f1", "q4f2", "q4f3", "q4f4", "q4f5", "q4f6", "q4f8", "q4u2", "mt6"]}
 LLAMA_CPP_GIT = "https://github.com/ggml-org/llama.cpp"
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
@@ -169,6 +169,9 @@ PATCH_SETS = {
     "q4u2": ([(f"ggml/src/ggml-cuda/{name}", f"{name}.diff") for name in ("getrows.cu", "ggml-cuda.cu", "mmf.cu", "mmid.cu",
                                                                        "mmid.cuh", "mmq.cu")]
              + [("tests/test-backend-ops.cpp", "test-backend-ops.cpp.diff")], []),  # after q4f8
+    # MT6 (2026-12-10): llama_batch_ext_add_rows, a call's MTP rows in one call instead of four ctypes calls a row (s25:
+    # about 1 us each, 31,128 add_token calls in 89 catch-ups); the engine uses it when the library has it
+    "mt6": ([("include/llama.h", "llama.h.diff"), ("src/llama-batch.cpp", "llama-batch.cpp.diff")], []),
 }
 
 

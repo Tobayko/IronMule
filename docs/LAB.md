@@ -6519,3 +6519,19 @@ What follows: the MTP prompt catch-up limited to each prompt's last positions (d
 target verifies every one, so the output stays the target's): about -35 ms a 32-request burst; with the llama_process
 host time halved (about -2 ms a step) MTP at 32 would reach about 1.02x plain by this arithmetic: a few percent, not
 the +10 % at 32 clients. MT4 stays (exact, faster).
+
+## 2026-12-10 - MT5 and MT6: the MTP prompt catch-up's cost (built, not yet measured on a GPU)
+
+No GPU this round (RunPod balance below zero, Kaggle quota not approved); both are built and checked locally, and
+`lab/q4/s27.sh` measures them on the RTX PRO 6000.
+
+- MT5 (commit 7b75c82, `IRONMULE_GGML_MTP_TAIL`, off by default): a prompt goes through the MTP layer with its last
+  TAIL rows only. Drafts only affect acceptance; the target verifies every one.
+- MT6 (native/ggml_patches/mt6, `llama_batch_ext_add_rows`; on when the library has it, `IRONMULE_GGML_MTP_BULK=0`
+  turns it off): a catch-up's rows go into the MTP batch in one native call instead of four ctypes calls a row
+  (s25: about 1 us each, 31,128 add_token calls in 89 catch-ups). Locally (this container's CPU), preparing a
+  7,616-row catch-up takes 1.26 ms against an estimated 30 ms for the per-row calls; 32 decode rows take 0.03 ms.
+  Same batch entries, kept rows and positions as the loop (`tests/engine/test_mtp.py`); llama.cpp 0c602eb with all
+  its patch sets and mt6 builds on CPU and exports the symbol, and the engine binds it.
+- Rules for s27, fixed before the data: MT6 stays if its digests equal those without it and it is not slower; MT5 is
+  worth an HTTP check if it is at least 2 % faster than 1 draft at 32 requests and not slower at 8.

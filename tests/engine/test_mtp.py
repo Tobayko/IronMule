@@ -129,6 +129,7 @@ class Fake:
 
 class FakeDev(Fake):
     """llama.cpp with the target's hidden rows on the device (llama_set_embeddings_nextn_dev)."""
+    llama_batch_ext_add_rows = None  # a library without MT6
 
     def llama_set_embeddings_nextn_dev(self, ctx, value):
         return True
@@ -148,6 +149,21 @@ class FakeDev(Fake):
         raise AssertionError("with device rows the target's rows do not come to the host")
 
 
+class FakeBulk(FakeDev):
+    """FakeDev with MT6's llama_batch_ext_add_rows: n entries in one call."""
+
+    def __init__(self):
+        super().__init__()
+        self.bulk = 0
+
+    def llama_batch_ext_add_rows(self, batch, n, tokens, pos, seqs, rows, outs):
+        self.bulk += 1
+        get = lambda p: np.ctypeslib.as_array(p, shape=(n,)).tolist() if n else []  # noqa: E731
+        for token, p_, seq, row, out in zip(get(tokens), get(pos), get(seqs), get(rows), get(outs)):
+            self.entries.append({"token": token, "seq": seq, "pos": p_, "out": bool(out), "row": row})
+        return n
+
+
 class Engine:
     gpu_layers, threads, model, ctx = 0, 4, "target-model", ctypes.c_void_p(4096)
     settings = {"flash_attn": True, "kv_unified": False}
@@ -165,11 +181,11 @@ def target_call(L, mtp, rows):
     mtp.process(rows)
 
 
-@pytest.mark.parametrize("fake", [Fake, FakeDev])
+@pytest.mark.parametrize("fake", [Fake, FakeDev, FakeBulk])
 def test_mtp_pairs_shifted_rows_drafts_and_keeps_the_accepted_row(fake):
     L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=3)
-    assert L.loaded is True and mtp.dev is (fake is FakeDev)
+    assert L.loaded is True and mtp.dev is (fake is not Fake)
     target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, True)])  # a prompt of three tokens
     catchup = L.calls[-1]
     # each token with the row of the token before it; the first with the empty kept row
@@ -191,7 +207,7 @@ def test_mtp_pairs_shifted_rows_drafts_and_keeps_the_accepted_row(fake):
     assert nxt == {0: [78, 79]} and L.calls[-2][0]["pos"] == 5 and L.calls[-2][0]["state"] == 151.0
 
 
-@pytest.mark.parametrize("fake", [Fake, FakeDev])
+@pytest.mark.parametrize("fake", [Fake, FakeDev, FakeBulk])
 def test_mtp_drafts_nothing_where_its_cache_is_not_at_the_request_and_resets_released_sequences(fake):
     L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=2)
@@ -319,7 +335,7 @@ def test_a_band_where_plain_is_clearly_cheaper_goes_off_and_its_requests_skip_th
     assert len(L.calls) == calls + 1 and mtp.last[0] == 0
 
 
-@pytest.mark.parametrize("fake", [Fake, FakeDev])
+@pytest.mark.parametrize("fake", [Fake, FakeDev, FakeBulk])
 def test_pad5_guesses_behind_the_drafts_move_the_kept_row_but_not_the_acceptance(fake):
     L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=3)
@@ -368,12 +384,34 @@ def test_mf1_the_catch_up_goes_with_the_next_draft_call_and_its_first_draft_row_
     assert [(e["token"], e["pos"], e["state"]) for e in L.calls[-1]] == [(78, 6, 177.0)] and mtp.defer is None
 
 
-def test_mt5_a_long_prompt_goes_through_the_mtp_layer_with_its_last_rows_only(monkeypatch):
+@pytest.mark.parametrize("fake", [FakeDev, FakeBulk])
+def test_mt5_a_long_prompt_goes_through_the_mtp_layer_with_its_last_rows_only(monkeypatch, fake):
     monkeypatch.setattr(MtpDrafter, "TAIL", 2)
-    L = FakeDev()
+    L = fake()
     mtp = MtpDrafter(Engine(L), "mtp.gguf", k=1)
     target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, False), (13, 3, 0, True),
                          (20, 0, 1, True)])  # a prompt of four tokens and one of one
     # sequence 0: tokens 12 and 13 only, 12 with the target's row of 11 (row 1), not the kept row; sequence 1 whole
     assert [(e["token"], e["pos"], e["state"]) for e in L.calls[0]] == [(12, 2, 111.0), (13, 3, 112.0), (20, 0, 0.0)]
     assert mtp.last == [3, 0] + [-1] * (len(mtp.last) - 2) and mtp.kept[0][0] == 113.0
+
+
+def test_mt6_a_catch_up_goes_into_the_batch_in_one_call_with_the_rows_of_the_loop():
+    calls = {}
+    for fake in (FakeDev, FakeBulk):
+        L = fake()
+        mtp = MtpDrafter(Engine(L), "mtp.gguf", k=1)
+        target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, True), (20, 0, 1, False), (21, 1, 1, True)])
+        target_call(L, mtp, [(12, 2, 0, True), (22, 2, 1, True)])
+        calls[fake] = (L.calls, mtp.kept.copy(), list(mtp.last))
+    assert calls[FakeDev][0] == calls[FakeBulk][0]
+    assert (calls[FakeDev][1] == calls[FakeBulk][1]).all() and calls[FakeDev][2] == calls[FakeBulk][2]
+    assert L.bulk == 2  # one native call per catch-up
+
+
+def test_mt6_a_refused_row_is_an_error(monkeypatch):
+    L = FakeBulk()
+    monkeypatch.setattr(L, "llama_batch_ext_add_rows", lambda *a: 1)
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=1)
+    with pytest.raises(RuntimeError, match="refused a token"):
+        target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, True)])

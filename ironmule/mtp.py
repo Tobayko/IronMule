@@ -136,6 +136,25 @@ class DraftChoice:
                 for band in sorted({b for b, _ in self.cost})}
 
 
+def add_rows_function(L: Any) -> Any:
+    """MT6: llama.cpp's `llama_batch_ext_add_rows` (native/ggml_patches/mt6) in the loaded library, or None."""
+    if os.environ.get("IRONMULE_GGML_MTP_BULK", "1") == "0":
+        return None
+    if hasattr(L, "llama_batch_ext_add_rows"):  # bindings that declare it (None: declared absent)
+        return L.llama_batch_ext_add_rows
+    try:
+        from pathlib import Path
+
+        folder = Path(L.llama_cpp._lib._name).parent if hasattr(L, "llama_cpp") else Path(os.environ["LLAMA_CPP_LIB_PATH"])
+        fn = ctypes.CDLL(str(next(folder.glob("libllama.so*")))).llama_batch_ext_add_rows
+    except Exception:  # noqa: BLE001 - a build without MT6
+        return None
+    i32 = ctypes.POINTER(ctypes.c_int32)
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_int32, i32, i32, i32, i32, ctypes.POINTER(ctypes.c_int8)]
+    fn.restype = ctypes.c_int32
+    return fn
+
+
 class MtpDrafter:
     # MF1 (2026-12-07, opt-in IRONMULE_GGML_MTP_MERGE=1, device rows only): the catch-up of a target call waits for the
     # next draft call and goes with it. Its first draft row (the sampled token at the next position, paired with the
@@ -228,6 +247,7 @@ class MtpDrafter:
         self.choice = DraftChoice()
         self._step: tuple[bool, float] | None = None  # this step's side and its draft seconds, for end_step
         self.merge = self.MERGE and self.dev  # MF1
+        self._add_rows = add_rows_function(L) if self.dev else None  # MT6
         self.defer: tuple[list[tuple[int, int, int, bool]], dict[int, list[int]], set[int]] | None = None
         self.limit: dict[int, int] = {}  # MF1: sequence -> the last position its deferred catch-up adds (settle)
         self.extra: dict[int, int] = {}  # MF1: sequence -> the position of the draft row it kept in the MTP cache
@@ -340,11 +360,10 @@ class MtpDrafter:
             # requests); the slots between them take their own sequences' kept rows, which only this call reads
             s0, s1 = min(spans), max(spans)
             L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + s0, s1 - s0 + 1, self._ptr(self.kept[s0:s1 + 1]))
-            for i, (token, pos, seq, _) in enumerate(rows):
-                beg, end = spans[seq]
-                if self.TAIL and end - beg + 1 > self.TAIL and i <= end - self.TAIL:
-                    continue  # MT5: before the prompt's tail
-                self._add_row(token, pos, seq, self.n_batch + seq if i == beg else i - 1)
+            if self._add_rows is not None:
+                self._bulk_rows(rows)
+            else:
+                self._loop_rows(rows, spans)
         else:
             for i, (token, pos, seq, _) in enumerate(rows):
                 state = self.kept[seq] if i == spans[seq][0] else h[i - 1]
@@ -364,6 +383,43 @@ class MtpDrafter:
             else:
                 self.kept[seq] = h[end]
             self.last[seq] = rows[end][1]
+
+    def _loop_rows(self, rows: Sequence[tuple[int, int, int, bool]], spans: dict[int, list[int]]) -> None:
+        """A catch-up's rows one at a time (a library without MT6's llama_batch_ext_add_rows)."""
+        for i, (token, pos, seq, _) in enumerate(rows):
+            beg, end = spans[seq]
+            if self.TAIL and end - beg + 1 > self.TAIL and i <= end - self.TAIL:
+                continue  # MT5: before the prompt's tail
+            self._add_row(token, pos, seq, self.n_batch + seq if i == beg else i - 1)
+
+    def _bulk_rows(self, rows: Sequence[tuple[int, int, int, bool]]) -> None:
+        """MT6 (2026-12-10): the same rows as `_loop_rows` in one native call. s25 counted 31,128 add_token calls, each
+        with three more, at about 1 us each: a 7,632-row prompt catch-up spent some 30 ms building its batch."""
+        np = self.np
+        a = np.array(rows, dtype=np.int64)
+        n = len(a)
+        i = np.arange(n)
+        seq = a[:, 2]
+        start = np.ones(n, dtype=bool)
+        start[1:] = seq[1:] != seq[:-1]
+        stop = np.ones(n, dtype=bool)
+        stop[:-1] = start[1:]
+        beg = np.maximum.accumulate(np.where(start, i, 0))
+        end = np.minimum.accumulate(np.where(stop, i, n)[::-1])[::-1]
+        keep = slice(None)
+        if self.TAIL:
+            keep = ~((end - beg + 1 > self.TAIL) & (i <= end - self.TAIL))  # MT5: before the prompt's tail
+        tok = np.ascontiguousarray(a[keep, 0], dtype=np.int32)
+        pos = np.ascontiguousarray(a[keep, 1], dtype=np.int32)
+        sq = np.ascontiguousarray(seq[keep], dtype=np.int32)
+        state = np.ascontiguousarray(np.where(start, self.n_batch + seq, i - 1)[keep], dtype=np.int32)
+        out = np.zeros(len(tok), dtype=np.int8)
+        c = ctypes
+        added = self._add_rows(self.batch, len(tok), tok.ctypes.data_as(c.POINTER(c.c_int32)),
+                               pos.ctypes.data_as(c.POINTER(c.c_int32)), sq.ctypes.data_as(c.POINTER(c.c_int32)),
+                               state.ctypes.data_as(c.POINTER(c.c_int32)), out.ctypes.data_as(c.POINTER(c.c_int8)))
+        if added != len(tok):
+            raise RuntimeError(f"the MTP batch refused a token ({added} of {len(tok)} added)")
 
     def draft(self, wants: dict[int, tuple[Sequence[int], int]], running: int) -> dict[int, list[int]]:
         """Up to `room` greedy drafts for each request (sequence -> (its tokens so far, room)); {} for none."""
