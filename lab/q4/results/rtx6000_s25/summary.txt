@@ -1,0 +1,12 @@
+s25 (2026-12-10, RTX PRO 6000 Blackwell Server Edition, 600 W, RunPod US-NC-2, 22:05-22:45 UTC), IronMule 3a0f2cc / 132357d
+llama.cpp 0c602eb + patch sets, Q4_K_M + Q8_0 MTP sidecar, engine, 1 draft = MTP_KS 1:3,2:1 + PAD_LAST=1
+mtp_prof (lab/q4/mtp_prof.py), 8 and 32 requests, 2 repeats (89 catch-ups):
+  MtpDrafter.process 4.42 ms a call (llama_process 1.99 ms; 32 get_embeddings_nextn_rows a call at 0.018 ms)
+  MtpDrafter.draft 2.55 ms a call (llama_process 1.99 ms; about 18 llama_get_sampled_token_ith at 0.058 ms)
+  batch building: 31,128 add_token, set_pos, set_output_logits and 29,703 set_embd_state_row calls, about 1 us each
+CUDA graph debug, decode phase: MTP graphs (280-281 nodes) reallocated 5 times; 15 CUDA graph replays, 9 warmup resets
+MT4 (132357d: one upload and one download of the kept rows a catch-up), 2 alternating rounds:
+  plain:      8: 566.6 / 579.0 tok/s, step 9.65-9.78 | 32: 989.1 / 1000.0, step 17.98-18.08 (31 steps)
+  1 draft:    8: 559.5 / 563.0, step 12.86-12.89      | 32: 915.4 / 918.2, step 25.70-25.75 (21 steps)
+  + MT4:      8: 573.3 / 567.5, step 12.54-12.68      | 32: 948.4 / 940.5, step 24.26-24.62 (21 steps)
+  digests equal with and without MT4 at 8 and 32

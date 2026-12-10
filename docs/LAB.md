@@ -6485,3 +6485,30 @@ What follows (MT3): give the MTP context the same shapes every step. The catch-u
 drafts) at 32 requests), as the target does, and `seq_rm` drops the rejected positions afterwards; the draft call
 keeps its 32 rows. Then its CUDA graphs replay and the step loses about 2 ms instead of 8: about +30 % decode
 throughput at 32 by the s24 numbers. Simulate against s24's step times, then measure plain against 1 draft with MT3.
+
+## 2026-12-10 - s25: the MTP drafter's host time, and MT4 (one copy each way)
+
+RunPod secure, US-NC-2, RTX PRO 6000 Blackwell Server Edition at 600 W, 22:05-22:45 UTC, about 1.8 USD.
+`lab/q4/mtp_prof.py` times the drafter's methods and llama.cpp calls without changing the product code; results in
+`lab/q4/results/rtx6000_s25/summary.txt`.
+
+- A step's MTP host time at 1 draft: the catch-up 4.4 ms (llama_process 2.0, 32 single-row downloads, 32 single-row
+  uploads, the batch built with about 4 ctypes calls a row) and the draft call 2.6 ms (llama_process 2.0, about 18
+  single token reads at 0.06 ms). The MTP graphs are mostly reused (5 reallocations in the decode phase).
+- MT4 (commit 132357d, `ironmule/mtp.py`): the catch-up uploads the kept rows of its sequences in one copy and
+  downloads the call's rows in one copy. Digests equal at 8 and 32; MTP tests and the engine suite green.
+
+| engine, 2 rounds | 8 requests | 32 requests |
+| --- | --- | --- |
+| plain | 566.6 / 579.0 | 989.1 / 1,000.0 |
+| 1 draft | 559.5 / 563.0 | 915.4 / 918.2 |
+| 1 draft + MT4 | 573.3 / 567.5 | 948.4 / 940.5 |
+
+- MT4: +1.5 % at 8 and +3 % at 32 for MTP's 1-draft path, exact. MTP still trails plain decoding at 32 (0.95x): its
+  step costs 24.4 ms against 18.0 for 1.48x the tokens.
+- What is left of the 6.4 ms: the verify rows on the target (about 1.5 ms), the MTP layer on the GPU (about 1.7), the
+  two llama_process calls' host time (about 2 ms each, beyond their GPU time) and the batch building (about 0.8).
+
+What follows: the batch could be filled in one call (a native batch-from-arrays entry instead of four calls a row),
+and the draft tokens read in one call; with those and the llama_process host time halved, the simulator's +20-30 %
+for MTP at 32 comes within reach. MT4 stays (exact, faster).
