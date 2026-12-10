@@ -366,3 +366,14 @@ def test_mf1_the_catch_up_goes_with_the_next_draft_call_and_its_first_draft_row_
     mtp.settle(0, used=1, accepted=1)
     mtp.flush()
     assert [(e["token"], e["pos"], e["state"]) for e in L.calls[-1]] == [(78, 6, 177.0)] and mtp.defer is None
+
+
+def test_mt5_a_long_prompt_goes_through_the_mtp_layer_with_its_last_rows_only(monkeypatch):
+    monkeypatch.setattr(MtpDrafter, "TAIL", 2)
+    L = FakeDev()
+    mtp = MtpDrafter(Engine(L), "mtp.gguf", k=1)
+    target_call(L, mtp, [(10, 0, 0, False), (11, 1, 0, False), (12, 2, 0, False), (13, 3, 0, True),
+                         (20, 0, 1, True)])  # a prompt of four tokens and one of one
+    # sequence 0: tokens 12 and 13 only, 12 with the target's row of 11 (row 1), not the kept row; sequence 1 whole
+    assert [(e["token"], e["pos"], e["state"]) for e in L.calls[0]] == [(12, 2, 111.0), (13, 3, 112.0), (20, 0, 0.0)]
+    assert mtp.last == [3, 0] + [-1] * (len(mtp.last) - 2) and mtp.kept[0][0] == 113.0

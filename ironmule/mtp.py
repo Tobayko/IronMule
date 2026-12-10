@@ -144,6 +144,11 @@ class MtpDrafter:
     # A step at 1 request ran the verify call, the catch-up call and 3 draft calls of about 1 ms each (docs/LAB.md, Q4
     # session 4); this saves one of them, and the separate catch-up call after a prompt.
     MERGE = os.environ.get("IRONMULE_GGML_MTP_MERGE") == "1"
+    # MT5 (2026-12-10, opt-in IRONMULE_GGML_MTP_TAIL=n, device rows): a sequence with more than n rows in a target
+    # call (a prompt) goes through the MTP layer with its last n only. s25: at 32 requests the catch-up of 7,632 prompt
+    # rows delayed the first token by about 50 ms. The drafts then see a shorter context; the target verifies every
+    # draft, so only the acceptance can change, not the output.
+    TAIL = int(os.environ.get("IRONMULE_GGML_MTP_TAIL", "0") or 0)
 
     def __init__(self, engine: Any, gguf: str, k: int = 3, max_running: int | None = None):
         import numpy as np
@@ -336,7 +341,10 @@ class MtpDrafter:
             s0, s1 = min(spans), max(spans)
             L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + s0, s1 - s0 + 1, self._ptr(self.kept[s0:s1 + 1]))
             for i, (token, pos, seq, _) in enumerate(rows):
-                self._add_row(token, pos, seq, self.n_batch + seq if i == spans[seq][0] else i - 1)
+                beg, end = spans[seq]
+                if self.TAIL and end - beg + 1 > self.TAIL and i <= end - self.TAIL:
+                    continue  # MT5: before the prompt's tail
+                self._add_row(token, pos, seq, self.n_batch + seq if i == beg else i - 1)
         else:
             for i, (token, pos, seq, _) in enumerate(rows):
                 state = self.kept[seq] if i == spans[seq][0] else h[i - 1]
