@@ -1,0 +1,10 @@
+# s16 (CA-MTL-3): untraced HTTP, 5 alternating server pairs, tok/s and first token p50 per pair
+def 8 tok/s [485.89, 477.19, 460.42, 494.5, 478.98] median 478.98 first p50 181.5 p95 183.7
+def 32 tok/s [793.69, 809.65, 791.16, 808.11, 845.94] median 808.11 first p50 532.7 p95 538.7
+tf1 8 tok/s [472.33, 478.42, 482.58, 467.87, 471.89] median 472.33 first p50 120.8 p95 184.1
+tf1 32 tok/s [812.96, 740.01, 803.91, 785.58, 695.15] median 785.58 first p50 143.0 p95 578.4
+# engine, 3 rounds (eb_*): tok/s, first token p50
+base 8 [537.56, 543.73, 548.21] median 543.73 first p50 143.4
+base 32 [930.46, 954.14, 959.49] median 954.14 first p50 466.9
+tf1 8 [523.36, 531.2, 532.65] median 531.2 first p50 94.2
+tf1 32 [908.33, 927.73, 939.21] median 927.73 first p50 78.1

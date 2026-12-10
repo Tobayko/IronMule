@@ -6155,3 +6155,31 @@ HTTP, 3 repeats, medians; facts 18/18 for every arm that started:
   tokens; 2 drafts 1.089x). ref's own spread at 32 clients is 1,061-1,299, so the 32-client gain is within it.
 - The rule fixed before the data (1.10x at every width) is not met. Steering vLLM's settings does not reach +10 %
   either, and at 1 client there is nothing to gain.
+
+### 2026-12-10 — Q4 session 16 on an RTX PRO 6000: TF1's cost is two host-bound small prompt calls (+45 ms a 32-client burst); every burst also waits 36-43 ms before its first call
+
+RunPod secure, CA-MTL-3, RTX PRO 6000 Blackwell Server Edition at 600 W, 28 vCPUs; a slower host than session 14's
+(default server 808 against 896 tok/s at 32 clients). Pod 05:27-06:12 UTC at 2.69 USD/h, about 2 USD. Script
+`lab/q4/s16.sh`; summary in `lab/q4/results/rtx6000_s16/summary.txt`.
+
+Untraced HTTP, 5 alternating server pairs, medians: 8 clients 479.0 (default) against 472.3 tok/s (TF1), x0.986,
+first token 182 against 121 ms; 32 clients 808.1 against 785.6, x0.972, first token 533 against 143 ms; facts 18/18.
+Engine, 3 rounds: x0.977 at 8, x0.972 at 32.
+
+Where the cost goes (traced server, the last 32-client wave of each arm):
+
+| arm | native calls of the prompt phase | to the last prompt call's end |
+| --- | --- | --- |
+| default | one call, 7,984 rows, 480 ms (llama_decode 372, readback 106) | 516 ms |
+| TF1 | 704 rows (16 short) 64 ms (llama_decode 49); 455 rows (1 long) 55 ms (38); 6,825 rows (15 long) 406 ms | 569 ms |
+
+- The two small calls are host-bound: building and launching about 3,200 kernels takes 38-49 ms on the host, for
+  about 30 ms of GPU work each. Large prompt calls are GPU-bound, so the default call hides that time.
+- In both arms the first native call starts 36-43 ms after the client's first request. The client sends the 32
+  requests within 11-13 ms; the server has registered all of them about 27 ms in; then GA1's quiet window waits
+  another 13-16 ms.
+
+What follows (levers that would make TF1 free):
+- Launch the small prompt calls without the host in the way: a CUDA graph for their shapes, or the next call's graph
+  built while the GPU runs the previous one.
+- Shorten the 36-43 ms before the first call (request handling and GA1's quiet window). That helps both arms.
