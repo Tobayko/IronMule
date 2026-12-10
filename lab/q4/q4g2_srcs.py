@@ -64,6 +64,19 @@ def main(src: Path) -> None:
             }
         }
 """)
+    # graph_optimize runs on views of the caller's graph (split->graph = ggml_graph_view(graph, ...)), so the node
+    # order can change too: keep it beside the sources, and put it back first
+    t = sub(t, "static std::map<const void *, std::vector<ggml_tensor *>> q4g2_srcs;\n",
+            "static std::map<const void *, std::vector<ggml_tensor *>> q4g2_srcs;\n"
+            "static std::map<const void *, std::vector<ggml_tensor *>> q4g2_order;\n")
+    t = sub(t, "            const auto & saved = q4g2_srcs[res];\n",
+            "            const auto & order = q4g2_order[res];\n"
+            "            GGML_ASSERT(order.size() == (size_t) ggml_graph_n_nodes(gf));\n"
+            "            std::copy(order.begin(), order.end(), ggml_graph_nodes(gf));\n"
+            "            const auto & saved = q4g2_srcs[res];\n")
+    t = sub(t, "            auto & saved = q4g2_srcs[res];\n",
+            "            q4g2_order[res].assign(ggml_graph_nodes(gf), ggml_graph_nodes(gf) + ggml_graph_n_nodes(gf));\n"
+            "            auto & saved = q4g2_srcs[res];\n")
     c.write_text(t)
     print("q4g2 srcs applied")
 

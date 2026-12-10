@@ -20,12 +20,10 @@ stamp() { echo "== $(date +%H:%M:%S) $*"; }
 G=/models/Qwen4-35B-A3B-Q4_K_M.gguf
 SRC=$LLAMA_CPP_LIB_PATH/../../src
 stamp "s20c: Q4G2"
-if [ ! -f $SRC/.q4g1 ]; then
-  cp $SRC/llama-context.cpp $W/llama-context.cpp.orig; cp $SRC/llama-context.h $W/llama-context.h.orig
-  /opt/im/bin/python lab/q4/q4g1_apply.py $SRC && touch $SRC/.q4g1
-fi
-[ -f $SRC/.q4g2 ] || { /opt/im/bin/python lab/q4/q4g2_apply.py $SRC && touch $SRC/.q4g2; }
-[ -f $SRC/.q4g2s ] || { /opt/im/bin/python lab/q4/q4g2_srcs.py $SRC && touch $SRC/.q4g2s; }
+# from the unpatched files each time, then Q4G1, Q4G2 and its source fix
+[ -f $W/llama-context.cpp.orig ] || { cp $SRC/llama-context.cpp $W/llama-context.cpp.orig; cp $SRC/llama-context.h $W/llama-context.h.orig; }
+cp $W/llama-context.cpp.orig $SRC/llama-context.cpp; cp $W/llama-context.h.orig $SRC/llama-context.h
+for p in q4g1_apply q4g2_apply q4g2_srcs; do /opt/im/bin/python lab/q4/$p.py $SRC || exit 1; done
 diff $W/llama-context.cpp.orig $SRC/llama-context.cpp > $W/llama-context.cpp.diff
 diff $W/llama-context.h.orig $SRC/llama-context.h > $W/llama-context.h.diff
 cmake --build $LLAMA_CPP_LIB_PATH/.. --target llama -j 13 > $W/build_q4g1.log 2>&1
