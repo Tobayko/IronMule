@@ -6453,3 +6453,27 @@ What follows: a version that can win must route on the device (expert counts and
 sync) with a grouped GEMM whose per-expert sizes it reads there: a CUTLASS-style grouped FP8 GEMM, not cublasLt
 batching. Its ceiling is about -40 ms a 32-request pass (GEMMs about 72 ms plus gather and scatter, against 144),
 about 4 % of a 32-client wave by the simulator, still with FP8 changing the output.
+
+## 2026-12-10 - s24: where MTP loses at 32 requests (diagnosis)
+
+RunPod secure, RTX PRO 6000 Blackwell Server Edition at 600 W, 21:22-22:10 UTC, about 2.2 USD. Scripts
+`lab/q4/s24.sh`, `lab/q4/step_cost.py`; results in `lab/q4/results/rtx6000_s24/summary.txt`. Engine, 32 requests.
+
+| | tok/s | step | steps a wave |
+| --- | --- | --- | --- |
+| plain | 950-970 | 18.6-19.1 ms | 31 |
+| 1 draft (LP1) | 844-892 | 26.7-28.6 ms | 20-21 (acceptance 0.77) |
+
+- The verify step itself is nearly free: its kernels take 19.4 ms against 19.1 for a plain step (1.01x; the expert
+  matmuls +1.3 ms). A 32-row step is bound by expert weight reads, and twice the rows read about the same weights.
+- The loss is the MTP context: after each verify step 287 kernels span 6.3-9.3 ms with only 1.7 ms of kernel time,
+  and the next verify step waits another 3-9 ms (the engine's draft_ms_per_step: 4.1 ms; the catch-up about 2.5).
+- Not the cause: CUDA graphs (disabled: unchanged), graph rebuilds (Q4G1 with 4 arenas: unchanged), IronMule's Python
+  bookkeeping (cProfile: well under 1 ms a step). The time is in the MTP context's llama_process calls, which block
+  about 5.8 ms each for 1.7 ms of GPU work.
+- What it is worth: with the MTP calls at their GPU time (about 2 ms a step), a 1-draft step would cost about 21.5 ms
+  for 1.77 tokens a request: about 21 steps of 21.5 ms against 31 of 19.1, about +30 % decode throughput at 32
+  (by the s24 numbers; output-changing like all MTP paths, so with the facts check).
+
+What follows: find what the MTP context's call blocks on (a synchronization with the target context's stream, the
+embeddings read across contexts, or its own readback) and remove it; then MTP at 32 is the largest open lever.
