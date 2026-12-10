@@ -69,7 +69,7 @@ BASE="IRONMULE_KG=0 IRONMULE_W4=0 IRONMULE_GGML_PACK=1 IRONMULE_GGML_UBATCH=8192
 if [[ $PHASES == *P* ]] && command -v nsys > /dev/null; then
   stamp "P: nsys, plain decoding"; pw
   for w in 32 8; do
-    (env $BASE PK1_SPEC=0 PK1_LABEL=k$w timeout 900 nsys profile -t cuda -f true -o $W/k$w $EB --widths $w --repeats 2 \
+    (env $BASE PK1_SPEC=0 PK1_LABEL=k$w timeout 900 nsys profile -t cuda --cuda-graph-trace=node -f true -o $W/k$w $EB --widths $w --repeats 2 \
        > $W/k$w.jsonl 2> $W/k$w.err)
     grep -E "Traceback|Error" $W/k$w.err | head -3
     nsys export -t sqlite -f true -o $W/k$w.sqlite $W/k$w.nsys-rep > /dev/null 2>&1

@@ -36,18 +36,18 @@ def steps(path: str) -> list[tuple[float, float, dict[str, tuple[int, float]]]]:
 
 
 def waves(xs: list) -> list[list]:
-    """Runs of decode steps: kernel count within 30 % of the median's, a span under 40 ms, no host gap of 30 ms."""
-    n = statistics.median(sum(c for c, _ in s[2].values()) for s in xs)
-    run: list = []
-    out = []
+    """Runs of at least 20 similar steps: kernel count within 15 % of the run's first step, span under 40 ms, no host
+    gap of 30 ms. Decode waves; start-up probes alternate shapes and break up."""
+    out, run = [], []
+    count = lambda s: sum(c for c, _ in s[2].values())
     for s in xs:
-        if abs(sum(c for c, _ in s[2].values()) - n) <= 0.3 * n and s[1] < 40 and (s[0] < 30 or not run):
+        if run and abs(count(s) - count(run[0])) <= 0.15 * count(run[0]) and s[1] < 40 and s[0] < 30:
             run.append(s)
-        else:
-            if len(run) >= 16:
-                out.append(run)
-            run = []
-    if len(run) >= 16:
+            continue
+        if len(run) >= 20:
+            out.append(run)
+        run = [s] if s[1] < 40 else []
+    if len(run) >= 20:
         out.append(run)
     return out
 
