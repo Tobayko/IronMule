@@ -331,8 +331,10 @@ class MtpDrafter:
                     L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
             self.defer, self.limit = (list(rows), dict(spans), skip), {}
         elif self.dev:
-            for seq, (beg, _) in spans.items():
-                L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + seq, 1, self._ptr(self.kept[seq]))
+            # MT4 (2026-12-10): the kept rows of the call's sequences go up in one copy (s25: 32 copies a step at 32
+            # requests); the slots between them take their own sequences' kept rows, which only this call reads
+            s0, s1 = min(spans), max(spans)
+            L.llama_set_embeddings_nextn_rows(self.e.ctx, self.n_batch + s0, s1 - s0 + 1, self._ptr(self.kept[s0:s1 + 1]))
             for i, (token, pos, seq, _) in enumerate(rows):
                 self._add_row(token, pos, seq, self.n_batch + seq if i == spans[seq][0] else i - 1)
         else:
@@ -341,12 +343,16 @@ class MtpDrafter:
                 self._add(token, pos, seq, False, self._ptr(state))
         if not self.merge:
             self._process()
+        if self.dev:  # MT4: the call's rows come down in one copy, not one a sequence
+            if getattr(self, "_down", None) is None or self._down.shape[0] < n:
+                self._down = np.empty((max(n, 64), self.n_embd), dtype=np.float32)
+            L.llama_get_embeddings_nextn_rows(self.e.ctx, 0, n, self._ptr(self._down))
         for seq, (beg, end) in spans.items():
             # host: the call's rows; device: where they are, and in which call (see settle)
             self.rows[seq] = (beg, end - beg + 1, self.calls) if self.dev else h[beg:end + 1].copy()
             self.first[seq] = rows[beg][1]
             if self.dev:
-                L.llama_get_embeddings_nextn_rows(self.e.ctx, end, 1, self._ptr(self.kept[seq]))
+                self.kept[seq] = self._down[end]
             else:
                 self.kept[seq] = h[end]
             self.last[seq] = rows[end][1]
