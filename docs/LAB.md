@@ -6334,3 +6334,19 @@ the s13 host. +10 % at 32 needs a 765 ms wave against 1,133 now; the prompt comp
 about 160 ms, about 3.3x faster. The expert matmuls alone take 144 ms of the 369 ms pass in Q4_K MMQ at about 30 %
 of the int8 peak. vLLM serves the FP8 checkpoint with tensor-core grouped GEMMs. No millisecond lever in the current
 GGUF path closes that; it needs a different prompt path (other weight format and GEMM), not more tuning.
+
+### 2026-12-10 - the burst's wait before the worker, locally (`lab/q4/burst_lag.py`, stand-in worker, no GPU)
+
+The client sends a 32-request burst within 8-9 ms; the last request reaches the worker after 37-39 ms (median of 6
+waves). Server trace points (PF3): parsing about 0.9 ms a request; parsed to queued median 5 ms, at most 19 ms.
+What it is not:
+
+- the service lock: holds over 0.5 ms add up to 5.4 ms in 4 waves (`--locks`);
+- the join forwarding cadence: 0.1 / 0.5 / 2 ms poll give 37.7 / 40.6 / 38.7 ms;
+- the GIL switch interval: 5 / 1 / 0.2 ms give 39.1 / 43.1 / 43.5 ms (as on pod 18);
+- the repeated batch admission checks (HL3, validation and encoding cached per request object, the line length
+  computed exactly): 38-40 ms against 37-38 without; reverted. yappi's 0.4 ms a call was its own overhead.
+
+It is about 0.9 ms of Python CPU per request, which the GIL serializes over the 32 requests. Halving it saves about
+15 ms of a 1,133 ms wave at 32 clients (about 1.3 %); a front end that is not one Python process would be needed for
+more. Like the levers above, this does not change the conclusion of the time budget.
