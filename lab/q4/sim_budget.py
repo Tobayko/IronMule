@@ -55,10 +55,10 @@ LEVERS = {
     # those at about half (-24 % of the pass), the decode step's expert reads 20-25 % fewer bytes (about 26 GB
     # against 33). Output-changing: the quality gate decides, not this estimate.
     "L7 MXFP4_MOE weights on FP4 tensor cores (quality gate)": (
-        {8: ("prompt", -0.24 * 157.0), 32: ("prompt", -0.24 * 527.0)},
+        {8: ("prompt", 0.0), 32: ("prompt", 0.0)},  # s21 measured: prompt pass 0.45 against 0.46 s
         "mul_mat_q 144 + quantize_mmq 20 ms of the 369 ms pass at about half (s13 k32.txt; mmq.cu W4A4 path)"),
     "L7b MXFP4_MOE: decode step": (
-        {8: ("step", -1.0), 32: ("step", -2.0)},
+        {8: ("step", -0.2), 32: ("step", +6.0)},  # s21 measured: 9.9-10.0 / 24.7-25.2 against 10.1-10.2 / 18.8-19.1 ms
         "expert matmuls 2.2 ms (8, mmvq) and 7.3 + 1.4 fixup ms (32, mmq) of the step, 20-25 % fewer bytes or FP4 mma"),
 }
 

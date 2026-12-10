@@ -6350,3 +6350,31 @@ What it is not:
 It is about 0.9 ms of Python CPU per request, which the GIL serializes over the 32 requests. Halving it saves about
 15 ms of a 1,133 ms wave at 32 clients (about 1.3 %); a front end that is not one Python process would be needed for
 more. Like the levers above, this does not change the conclusion of the time budget.
+
+## 2026-12-10 - s21: MXFP4_MOE weights on Blackwell's FP4 tensor cores (not adopted)
+
+RunPod secure, EUR-IS-2 (US had no capacity; the first pod there never started and was deleted), RTX PRO 6000
+Blackwell Server Edition at 600 W. Pods 13:31-14:01 UTC at 2.69 USD/h, about 1.3 USD. Script `lab/q4/s21.sh`;
+results in `lab/q4/results/rtx6000_s21/summary.txt`.
+
+llama.cpp 0c602eb runs MXFP4 and NVFP4 matmuls with Blackwell's block-scaled FP4 `mma` (W4A4 by default,
+`mmq.cu`). The simulator (L7, an estimate) gave 1.07x vLLM at 8 clients and 0.89x at 32 if the expert matmuls ran
+at half their Q4_K time. MXFP4_MOE was made from ggml-org's Q8_0 (experts MXFP4, the rest Q8_0, 42 GB against
+Q4_K_M's 33 GB); test-backend-ops MUL_MAT mxfp4 93/93 OK.
+
+| engine, 2 rounds | 8 requests tok/s, step | 32 requests tok/s, step | prompt pass at 32 |
+| --- | --- | --- | --- |
+| Q4_K_M | 552.6 / 558.4, 10.1-10.2 ms | 961.6 / 975.2, 18.8-19.1 ms | 0.457-0.460 s |
+| MXFP4_MOE | 566.5 / 567.1, 9.9-10.0 ms | 825.9 / 834.4, 24.7-25.2 ms | 0.450-0.452 s |
+
+- The prompt pass is no faster, and a 32-row step is 30 % slower; the start-up step prices show the MXFP4 path
+  slower from 16 rows on (32 rows 21.4 against 15.9 ms, 256 rows 39.9 against 36.2).
+- The FP4 tensor cores do not pay at these shapes: 256 experts with about 30 rows each in the prompt pass and
+  about 1 row each in a 32-row step, where the matmuls are limited by weight reads and tile overhead, not by math.
+  The Q8_0 dense tensors also read more bytes than Q4_K_M's.
+- Rule fixed before the data (facts 18/18, HTTP tok/s at least 1.03x at 8 and 32): the engine gave 1.02x at 8 and
+  0.86x at 32, so the HTTP phase was stopped; no quality check was needed.
+
+What follows: L7 is removed from the simulator's assumptions; with it measured, the open levers stay at 1.00x at 8
+and 0.84x at 32 (above). A faster prompt pass would need matmuls built for MoE shapes with few rows per expert (vLLM's
+fused MoE kernels on FP8), not a different weight type in llama.cpp's MMQ.
