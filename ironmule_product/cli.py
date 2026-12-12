@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .errors import InvalidRequest, ModelNotFound, ProductError, StateError
 from .state import ProductStore
@@ -418,7 +418,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
                                              "ratio": shared.get("ratio"),
                                              "interval": shared.get("interval")}
                 print(json.dumps({"ggml_shared_pool": checked["shared_serving"]}), flush=True)
-        plan = (None if checked.get("streams_serving")  # KG3: the agent's KV switches would undo the streams
+        plan = (None if args.agent != "on" or checked.get("streams_serving")  # KG3: KV switches undo the streams
                 else _ggml_agent_plan(width, store.root, flash_only=bool(checked.get("shared_serving"))))
         if plan is not None:  # AG10: the agent may switch among the measured widths while it serves
             checked["agent"] = plan
@@ -475,8 +475,20 @@ def _pinned_ggml_options(device: str, args, spec: ModelSpec, store: ProductStore
     return result
 
 
-def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
-    parser = _parser("serve", "Serve a registered local model through the OpenAI-compatible API.")
+def _agent_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--agent", choices=("off", "on"),
+                        help="Enable local learning on the model worker. With GGUF, test prompt budgets and "
+                             "eligible worker settings. With MLX, the agent can choose a qualified engine and "
+                             "numeric plan, which may change answers. Default off, or on with --placement auto. "
+                             "Use separately from --learning and --dispatch-policy.")
+    parser.add_argument("--placement", choices=("reference", "auto"), default="reference",
+                        help="With --gguf, auto qualifies available CPU and GPU workers and tests routing "
+                             "while idle. --agent off keeps automatic routing but disables the worker agent.")
+
+
+def serve(argv: list[str], *, calibration_minutes: float | None = None,
+          on_ready: Callable[[int], None] | None = None) -> int:
+    parser = _parser("serve", "Serve a local GGUF or a registered model through the OpenAI-compatible API.")
     choice = parser.add_mutually_exclusive_group()  # one of --model, --no-model or --gguf (GG4), checked below
     choice.add_argument("--model", help="registered model to keep loaded")
     choice.add_argument("--no-model", action="store_true", help="control plane only; generation returns unavailable")
@@ -539,14 +551,7 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
                         help="with --learning: the same learner without model rollouts (comparison arm)")
     parser.add_argument("--no-replay", action="store_true",
                         help="with --learning: no idle replay qualification (an external harness qualifies, P3)")
-    parser.add_argument("--agent", choices=("off", "on"), default=None,
-                        help="AG1: the IronMule agent decides each group's order and width, learns what this "
-                             "machine's groups cost from every request, trains a schedule while idle and serves it "
-                             "only after it beat the incumbent in a replayed comparison on this server. Never "
-                             "changes an answer; one worker; not with --learning or --dispatch-policy")
-    parser.add_argument("--placement", choices=("reference", "auto"), default="reference",
-                        help="auto: qualify CPU and GPU workers for this GGUF, compare request placement on the "
-                             "hardware while idle, and use the native latency model where it wins")
+    _agent_arguments(parser)
     parser.add_argument("--gpus", default=None, metavar="all|0,1",
                         help="HW1: one model worker per listed CUDA GPU (`all`: every GPU this machine shows), "
                              "each request on the GPU with the shortest queue. Each worker loads the whole model; "
@@ -850,8 +855,11 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None) -> int:
         server = create_server(service, host=args.host, port=args.port,
                                api_key=os.environ.get(args.api_key_env),
                                tls_cert=args.tls_cert, tls_key=args.tls_key)
+        ready = service.health()["ready"]
         print(json.dumps({"service": "ironmule", "host": server.server_address[0],
-                          "port": server.server_address[1], "ready": service.health()["ready"]}), flush=True)
+                          "port": server.server_address[1], "ready": ready}), flush=True)
+        if ready and on_ready is not None:
+            on_ready(server.server_address[1])
         server.serve_forever(poll_interval=0.1)
     except KeyboardInterrupt:
         return 0
@@ -999,34 +1007,39 @@ def _cpu_only() -> bool:
     return not ((sys.platform == "darwin" and platform.machine() == "arm64") or shutil.which("nvidia-smi"))
 
 
-def _open_when_ready(url: str) -> None:
-    import time
-    import urllib.request
-    import webbrowser
-
-    for _ in range(600):  # the page answers once the model is loaded; give it five minutes
-        try:
-            urllib.request.urlopen(url, timeout=1).close()
-        except OSError:
-            time.sleep(0.5)
-            continue
-        webbrowser.open(url)
-        return
-
-
 def start(argv: list[str]) -> int:
-    parser = _parser("start", "Set up, get one model (asking before any download), serve it and open the chat page.")
-    parser.add_argument("--model", help=f"model to chat with (default: the one already registered, else {DEFAULT_MODEL})")
-    parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--yes", action="store_true", help="download the model without asking")
-    parser.add_argument("--no-browser", action="store_true", help="only print the chat address")
-    parser.add_argument("--engine", choices=("reference", "tuned", "rust2"), default="reference",
-                        help="see `ironmule serve --help`")
+    parser = _parser("start", "Set up a local model and open the browser chat. "
+                     "Try ironmule start --gguf MODEL.gguf --placement auto")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--model", help=f"MLX model (default: first registered, else {CPU_MODEL} on CPU "
+                        f"or {DEFAULT_MODEL} on GPU)")
+    choice.add_argument("--gguf", type=Path, metavar="FILE",
+                        help="local GGUF with a chat template, using the installed llama.cpp backend. "
+                             "No download or registration.")
+    parser.add_argument("--port", type=int, default=8080, help="chat port (default 8080, or 0 for a free port)")
+    parser.add_argument("--yes", action="store_true", help="download the MLX model without asking")
+    parser.add_argument("--no-browser", action="store_true", help="print the chat address without opening the browser")
+    parser.add_argument("--engine", choices=("reference", "tuned", "rust2", "ggml"),
+                        help="defaults to ggml with --gguf, otherwise see `ironmule serve --help`")
     parser.add_argument("--chat-reuse", action="store_true", help="see `ironmule serve --help`")
     parser.add_argument("--learning", choices=("off", "active", "paused"), default="off",
                         help="see `ironmule serve --help`")
-    parser.add_argument("--agent", choices=("off", "on"), default="off", help="see `ironmule serve --help`")
+    _agent_arguments(parser)
     args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be from 0 to 65535")
+    if args.gguf is not None:
+        if args.engine not in (None, "ggml") or args.chat_reuse or args.learning != "off":
+            parser.error("--gguf uses ggml. Use --agent on or --placement auto for local learning.")
+        if not args.gguf.is_file():
+            raise InvalidRequest("--gguf must name a local file")
+        # A standalone worker detects the tokenizer from the resolved snapshot path.
+        if args.gguf.resolve().suffix.lower() != ".gguf":
+            raise InvalidRequest("the local file must have a .gguf extension")
+    elif args.placement == "auto" or args.engine == "ggml":
+        parser.error("--placement auto and --engine ggml require --gguf FILE")
+    elif args.agent == "on" and args.learning != "off":
+        parser.error("--agent decides groups itself; use it without --learning")
     store = ProductStore(args.state_dir)
     cpu_only = _cpu_only()
     try:
@@ -1036,6 +1049,29 @@ def start(argv: list[str]) -> int:
         if cpu_only:  # a CPU answer takes minutes; the 120 s default would cut every one off
             store.set_request_timeout(CPU_REQUEST_TIMEOUT_S)
     state = ["--state-dir", str(store.root)]
+    if args.gguf is not None:
+        command = ["--gguf", str(args.gguf.resolve()), "--placement", args.placement]
+    else:
+        command = _start_mlx(args, store, state, cpu_only)
+        if command is None:
+            return 1
+    if args.agent is not None:  # explicit off overrides --placement auto's worker default
+        command.extend(["--agent", args.agent])
+
+    def show_chat(port: int) -> None:
+        # Announce the actual bound address, even after long calibration or a request for port zero.
+        url = f"http://127.0.0.1:{port}/"
+        print(f"Chat ready at {url}  Press Ctrl+C to stop IronMule.", flush=True)
+        if not args.no_browser:
+            import webbrowser
+            threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+    print(f"Loading {command[1]}...", flush=True)
+    return serve([*command, "--port", str(args.port), *state], on_ready=show_chat)
+
+
+def _start_mlx(args, store: ProductStore, state: list[str], cpu_only: bool) -> list[str] | None:
+    """Resolve the MLX model and any explicitly accepted download or CPU plan."""
     registered = [spec.model_id for spec in store.models()]
     model = args.model or (registered[0] if registered else CPU_MODEL if cpu_only else DEFAULT_MODEL)
     if model not in registered:
@@ -1048,7 +1084,7 @@ def start(argv: list[str]) -> int:
             if answer.strip().lower() not in ("", "y", "yes"):
                 print("ironmule: nothing downloaded; answer yes, pass --yes, or pick a cached model with --model",
                       file=sys.stderr)
-                return 1
+                return None
             add.append("--download")
         with contextlib.redirect_stdout(io.StringIO()):  # the registry's JSON is noise here
             models("add", add)
@@ -1061,16 +1097,11 @@ def start(argv: list[str]) -> int:
             answer = "n"
         if answer.strip().lower() in ("", "y", "yes"):
             plan = ["--compute-dtype", "dequantize"]
-    url = f"http://127.0.0.1:{args.port}/"
-    print(f"Loading {model}. The chat opens at {url} once it is ready; Ctrl+C stops IronMule.", flush=True)
-    if not args.no_browser:
-        threading.Thread(target=_open_when_ready, args=(url,), daemon=True).start()
-    engine = (["--engine", args.engine] if args.engine != "reference" else []) + (
+    engine = (["--engine", args.engine] if args.engine else []) + (
         ["--chat-reuse"] if args.chat_reuse else []) + (
         ["--no-thinking"] if cpu_only else []) + (  # CPU5: thinking costs minutes on a CPU
-        ["--learning", args.learning] if args.learning != "off" else []) + (
-        ["--agent", args.agent] if args.agent != "off" else [])
-    return serve(["--model", model, "--port", str(args.port), *engine, *plan, *state])
+        ["--learning", args.learning] if args.learning != "off" else [])
+    return ["--model", model, *engine, *plan]
 
 
 def optimize(argv: list[str]) -> int:

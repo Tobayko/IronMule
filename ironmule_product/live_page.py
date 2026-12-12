@@ -56,6 +56,7 @@ canvas{width:100%;height:100%;display:block}
 .panel{padding:18px 21px;margin:12px 0}
 .panelhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .caption{font:11px var(--mono);color:var(--muted)}
+.timing-note{font-size:13px;color:var(--muted);margin:10px 0 0}
 .table-shelf{overflow:auto}
 .rows{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;white-space:nowrap}
 .rows :is(th,td){padding:9px 10px;border-top:1px solid #dce5dc;text-align:right;font-variant-numeric:tabular-nums}
@@ -113,7 +114,12 @@ main{padding:16px 13px 32px}
 <section class="hero" aria-labelledby="rateLabel"><div><div id="rateLabel" class="kicker">Last completion throughput</div><div class="big"><strong id="rate">—</strong><span>tok/s</span></div><small class="herotext" id="scope"></small></div><div class="chart"><canvas id="plot" aria-hidden="true"></canvas><small id="plotLabel"></small></div></section>
 <div class="cards" id="cards"></div>
 <section class="panel" id="placementPanel" hidden><div class="panelhead"><h2>Hardware routing</h2><span id="placementPhase" class="caption"></span></div><dl class="details" id="placementDetails"></dl></section>
-<section class="panel"><div class="panelhead"><h2 id="tableTitle">Request history</h2><span id="rowCount" class="caption"></span></div><div class="table-shelf"><table class="rows" id="table"></table></div><p id="empty" class="empty"></p></section>
+<section class="panel"><div class="panelhead"><h2 id="tableTitle">Request history</h2><span id="rowCount" class="caption"></span></div><div class="table-shelf"><table class="rows" id="table"></table></div><p id="empty" class="empty"></p>
+<p id="timingNote" class="timing-note" hidden>Time per output token (TPOT) estimates the interval from first to last visible text divided by the reported completion tokens minus one. Coverage counts streams with measurable timing. A dash means unavailable. Single-token and fully buffered replies have no measurable interval.</p></section>
+<section class="panel" id="loadPanel" hidden><div class="panelhead"><h2>Paired engine ratios</h2></div>
+<p class="timing-note">Each value is the median across repeats of IronMule divided by the comparison engine. Higher throughput and lower latencies are better. TPOT ratios require complete timing coverage for both engines.</p>
+<p class="timing-note" id="gapNote" hidden>Gaps measure pauses between visible stream events. One event can contain several tokens. The p95 ratios compare each request’s first pause and longest pause across the workload.</p>
+<div class="table-shelf"><table class="rows" id="loadTable"></table></div><p class="empty" id="loadEmpty"></p></section>
 <section class="panel" id="paired" hidden><div class="panelhead"><h2>Paired deployment results</h2></div>
 <p>Ratios use IronMule GGUF divided by vLLM AWQ. Higher throughput and lower first-token latency are faster.</p>
 <div class="table-shelf"><table class="rows" id="pairedTable"></table></div><p class="empty" id="pairedEmpty"></p></section>
@@ -126,6 +132,8 @@ const sharedWatch = document.documentElement.dataset.watch === "shared";
 const $ = (id) => document.getElementById(id),
   present = (n) => typeof n === "number" && Number.isFinite(n);
 const fmt = (n, d = 1) => (present(n) ? n.toLocaleString(undefined, { maximumFractionDigits: d }) : "—");
+const ms = (n) => present(n) ? fmt(n, 2) + " ms" : "—";
+const ratio = (value) => present(value) ? fmt(value, 3) + "×" : "—";
 const engineName = (e) => ({ ironmule: "IronMule", llama_cpp: "llama.cpp", vllm: "vLLM", ironmule_gguf: "IronMule GGUF", vllm_awq: "vLLM AWQ", stock: "Split KV", batch: "Grouped prefill", shared: "Shared KV" })[e] || "—";
 const at = (t) => (present(t) ? new Date(t * 1000).toLocaleTimeString() : "—");
 const txt = (id, v) => {
@@ -220,7 +228,7 @@ function renderAdmission(a, workers) {
   $("admissionPanel").hidden = !a;
   if (!a) return;
   const names = {waiting: "Waiting for local observations", testing: "Testing a budget", deferred: "Trial deferred",
-    qualified: "Budget qualified", retained_incumbent: "Previous budget retained"};
+    withdrawn: "Budget withdrawn after a slowdown", qualified: "Budget qualified", retained_incumbent: "Previous budget retained"};
   const reasons = {unchanged_execution: "Execution did not change", quality: "Quality check failed",
     throughput_margin: "Throughput margin missed", first_token_regression: "First-token latency increased",
     incomplete_holdout: "Holdout incomplete", invalid_measurement: "Invalid measurement"};
@@ -233,8 +241,14 @@ function renderAdmission(a, workers) {
     present(target.max_tokens) ? fmt(target.max_tokens, 0) + " output-token limit" : null,
     present(target.samples) ? fmt(target.samples, 0) + " observed batches" : null].filter(Boolean);
   if (shape.length) rows.push(["Trial workload", shape.join(" · ")]);
-  if (present(last.incumbent_budget)) rows.push(["Incumbent admission budget", fmt(last.incumbent_budget, 0) + " tokens"]);
-  if (present(last.candidate_budget)) rows.push(["Candidate admission budget", fmt(last.candidate_budget, 0) + " tokens"]);
+  if (present(a.budget_hits)) rows.push(["Budget applications", fmt(a.budget_hits, 0)]);
+  if (last.proposal) {
+    const method = last.proposal.method === "linucb" ? "LinUCB" : "Initial budget search";
+    rows.push(["Trial selection", method + " · " + fmt(last.proposal.observations, 0) + " prior trials"]);
+  }
+  const budgetName = n => n === 0 ? "Engine default" : fmt(n, 0) + " tokens";
+  if (present(last.incumbent_budget)) rows.push(["Incumbent admission budget", budgetName(last.incumbent_budget)]);
+  if (present(last.candidate_budget)) rows.push(["Candidate admission budget", budgetName(last.candidate_budget)]);
   if (last.status && names[last.status]) rows.push(["Last trial", names[last.status]]);
   if (last.reason) rows.push(["Trial deferred", reasons[last.reason] || last.reason]);
   const findings = (last.reasons || []).map(code => reasons[code]).filter(Boolean);
@@ -344,6 +358,9 @@ function draw() {
   $("provider").hidden = true;
   const deployment = isBench && b.kind === "deployment";
   $("paired").hidden = !deployment;
+  const tpot = isBench && !!b.tpot_definition;
+  $("timingNote").hidden = !tpot || !b.runs?.length;
+  $("loadPanel").hidden = !tpot || !b.paired_loads?.length;
   renderPlacement(isBench ? null : r.placement);
   renderAdmission(isBench ? null : r.admission_learning, r.workers);
   if (!isBench) {
@@ -447,7 +464,8 @@ function draw() {
     txt("tableTitle", "Measured workloads");
     txt("rowCount", fmt(b.run_count, 0) + " completed");
     table(
-      [prefill ? "Prompt processing" : "Engine", "Repeat", "Concurrency", "tok/s", "TTFT p50", "TTFT p95", "Holdout"],
+      [prefill ? "Prompt processing" : "Engine", "Repeat", "Concurrency", "tok/s", "TTFT p50", "TTFT p95",
+        ...(tpot ? ["TPOT p50", "TPOT p95", "Coverage"] : []), "Holdout"],
       rows
         .slice()
         .reverse()
@@ -456,8 +474,10 @@ function draw() {
           present(v.repeat) ? fmt(v.repeat + 1, 0) : "—",
           fmt(v.concurrency, 0),
           fmt(v.tokens_per_second),
-          fmt(v.ttft_median_ms) + " ms",
-          fmt(v.ttft_p95_ms) + " ms",
+          ms(v.ttft_median_ms),
+          ms(v.ttft_p95_ms),
+          ...(tpot ? [ms(v.tpot_median_ms), ms(v.tpot_p95_ms),
+            present(v.tpot_observed_requests) ? v.tpot_observed_requests + " / " + v.requests : "—"] : []),
           v.quality ? v.quality.passed + " / " + v.quality.total : "—"
         ]),
       b.status === "idle"
@@ -466,8 +486,18 @@ function draw() {
           ? "The benchmark progress report could not be read."
           : "Workloads appear as each engine finishes measuring them."
     );
+    if (!$("loadPanel").hidden) {
+      const gaps = b.paired_loads.some(v => present(v.first_gap_p95_ratio) || present(v.max_gap_p95_ratio));
+      $("gapNote").hidden = !gaps;
+      table(["Compared with", "Concurrency", "tok/s", "req/s", "TTFT p50", "TTFT p95", "TPOT p50", "TPOT p95",
+          ...(gaps ? ["First gap p95", "Longest gap p95"] : [])],
+        b.paired_loads.map(v => [
+          engineName(v.opponent), fmt(v.concurrency, 0), ratio(v.throughput_ratio), ratio(v.request_rate_ratio),
+          ratio(v.ttft_median_ratio), ratio(v.ttft_p95_ratio), ratio(v.tpot_median_ratio), ratio(v.tpot_p95_ratio),
+          ...(gaps ? [ratio(v.first_gap_p95_ratio), ratio(v.max_gap_p95_ratio)] : [])
+        ]), "", "loadTable", "loadEmpty");
+    }
     if (deployment) {
-      const ratio = value => present(value) ? fmt(value, 3) + "×" : "—";
       table(["Repeat", "Concurrency", "tok/s ratio", "req/s ratio", "TTFT p95 ratio", "Holdout · GGUF / AWQ", "Equal output work"],
         (b.pairs || []).map(pair => [
           present(pair.repeat) ? fmt(pair.repeat + 1, 0) : "—", fmt(pair.concurrency, 0),
@@ -485,7 +515,7 @@ function draw() {
       ["Stage", b.stage || provider.phase || provider.event],
       ["Current engine", engineName(b.engine)],
       ["Concurrency", fmt(b.concurrency, 0)],
-      ...(deployment ? [["Comparison", "Different weight formats"]] : [["Verdict", (b.verdict || "").replaceAll("_", " ") || null]]),
+      ...(deployment ? [["Comparison", "Different weight formats"]] : [["Qualification", (b.verdict || "").replaceAll("_", " ") || null]]),
       ["Error", (b.error_code || "").replaceAll("_", " ") || null],
       ["Repeat", present(b.repeat) ? fmt(b.repeat + 1, 0) : "—"],
       ...(b.failed_engine ? [["Last failing engine", [engineName(b.failed_engine), b.failed_stage].filter(Boolean).join(" · ")]] : []),

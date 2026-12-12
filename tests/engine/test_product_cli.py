@@ -99,7 +99,7 @@ def test_start_without_a_gpu_picks_a_small_model_and_asks_before_dequantize(
         {"model_id": model, "status": "available"} for model in (product_cli.DEFAULT_MODEL, product_cli.CPU_MODEL)])
     monkeypatch.setattr(product_cli, "models", lambda *_args: None)
     monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or answer)
-    monkeypatch.setattr(product_cli, "serve", lambda argv: served.append(argv) or 0)
+    monkeypatch.setattr(product_cli, "serve", lambda argv, *, on_ready: served.append(argv) or 0)
     assert product_cli.start(["--no-browser", "--state-dir", str(tmp_path / "state")]) == 0
     argv = served[0][:served[0].index("--state-dir")]
     assert [a for a in argv if a not in ("--port", "8080")] == expected

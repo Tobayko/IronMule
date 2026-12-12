@@ -212,13 +212,16 @@ def _read_json(path: Path) -> Any:
         raise StateError(f"product state file is invalid: {path.name}") from exc
 
 
-def _atomic_write(path: Path, value: Any) -> None:
+def _atomic_write(path: Path, value: Any, *, compact_limit: int | None = None) -> None:
+    """Keep normal state limits. A compact export can use its reader's byte limit, including the newline."""
     _regular_or_missing(path)
     try:
+        compact = compact_limit is not None
         encoded = json.dumps(
-            value, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False
+            value, ensure_ascii=False, sort_keys=True, indent=None if compact else 2, allow_nan=False,
+            separators=(",", ":") if compact else None,
         ).encode("utf-8")
-        if len(encoded) > _MAX_JSON_BYTES:
+        if len(encoded) > (_MAX_JSON_BYTES if compact_limit is None else compact_limit - 1):
             raise StateError(f"product state file is too large: {path.name}")
         fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
         temporary = Path(temporary_name)

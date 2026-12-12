@@ -289,6 +289,10 @@ def doctor(argv: Iterable[str] = ()) -> int:
     return 0
 
 
+_PRODUCT = "Local LLM server for GGUF and MLX models"
+_HARDWARE = "Linux CPU, NVIDIA CUDA and Apple Silicon Metal"
+
+
 def info(argv: Iterable[str] = ()) -> int:
     parser = argparse.ArgumentParser(
         prog="ironmule info", description="Show IronMule package information."
@@ -298,7 +302,8 @@ def info(argv: Iterable[str] = ()) -> int:
         print(_banner())
         return 0
     print(f"IronMule {_ironmule_version()}")
-    print("Adaptive MLX inference runtime for local LLMs on Apple Silicon")
+    print(_PRODUCT)
+    print(f"Runs on {_HARDWARE}")
     print("Measured, not assumed.")
     return 0
 
@@ -329,8 +334,9 @@ def _banner() -> str:
     label = lambda text: paint(f"{text:<9}", "dim")  # noqa: E731
     return box([
         f"{paint('◆ IronMule', 'bold', 'amber')} {paint(_ironmule_version(), 'dim')}",
-        "Fast local LLMs: the same tokens as the reference, or no speed-up.",
+        _PRODUCT,
         "",
+        f"{label('supports')}{_HARDWARE}",
         f"{label('device')}{device}",
         f"{label('runtime')}{runtime}",
         f"{label('private')}offline; no model is downloaded unless you ask",
@@ -339,12 +345,12 @@ def _banner() -> str:
 
 _COMMAND_GROUPS = (
     ("Get started", (
-        ("start", "Get a model, serve it and open the chat in your browser"),
+        ("start", "Chat with a local GGUF (--gguf FILE) or an MLX model in your browser"),
         ("autopilot", "Measure, tune and keep optimising this machine and model, then answer"),
         ("doctor", "Check MLX and the device it computes on (Metal, CUDA or CPU)"),
     )),
     ("Serve", (
-        ("serve", "Serve a registered local model through HTTP/SSE"),
+        ("serve", "Serve a local GGUF or a registered model through HTTP/SSE"),
         ("hardware", "Calibrate, train or time the native CPU/GPU placement controller"),
         ("setup", "Initialize desktop/server product settings"),
     )),

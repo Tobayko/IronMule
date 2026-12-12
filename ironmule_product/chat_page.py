@@ -45,16 +45,22 @@ header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex
 .error { color: #ff6b6b; }
 .stats { color: var(--muted); font: 12px/1.4 var(--mono); margin: -4px 14% 12px 2px; font-variant-numeric: tabular-nums; }
 .stats b { color: var(--accent); font-weight: 600; }
-form { display: flex; gap: 10px; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 20px;
+form { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 20px;
        border-top: 1px solid var(--line); }
-textarea { flex: 1; resize: none; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+#budget { width: 100%; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; font-size: 13px; }
+#budget label { white-space: nowrap; }
+#budget select { margin-left: 4px; background: var(--panel); color: var(--fg); border: 1px solid var(--muted);
+                 border-radius: 6px; padding: 6px; font: 13px var(--mono); }
+#limitHint { flex: 1 1 240px; color: #a4b0bf; }
+.limitStop { color: var(--off); }
+textarea { flex: 1; min-width: 0; resize: none; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
            background: var(--panel); color: var(--fg); outline: none; }
 textarea:focus { border-color: rgba(62,232,181,.6); box-shadow: 0 0 0 3px rgba(62,232,181,.12); }
 button { font: 600 14px var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 0 22px; border: 0;
          border-radius: 10px; color: #04120d; cursor: pointer;
          background: linear-gradient(135deg, var(--accent), var(--accent2)); }
 button:disabled { opacity: .45; cursor: default; }
-#status { padding: 6px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font: 12px/1.4 var(--mono);
+#status:not([hidden]) { padding: 6px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font: 12px/1.4 var(--mono);
           display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #status span { overflow-wrap: anywhere; }
 #status button { font-size: 11px; padding: 3px 10px; border-radius: 6px; }
@@ -75,18 +81,46 @@ button:disabled { opacity: .45; cursor: default; }
   <button id="toggle" type="button" hidden></button><button id="rollback" type="button" hidden>Roll back</button></div>
 <main id="log"></main>
 <form id="form">
-  <textarea id="input" rows="2" placeholder="Message. Enter sends, Shift+Enter starts a new line." autofocus></textarea>
+  <div id="budget">
+    <label>Reply limit
+      <select id="limit" aria-describedby="limitHint">
+        <option value="1024" selected>1,024 tokens</option>
+        <option value="128">128 tokens</option>
+        <option value="64">64 tokens</option>
+        <option value="32">32 tokens</option>
+        <option value="16">16 tokens</option>
+        <option value="8">8 tokens</option>
+        <option value="4">4 tokens</option>
+      </select>
+    </label>
+    <span id="limitHint" aria-live="polite">Replies may stop mid-sentence at the limit.</span>
+  </div>
+  <textarea id="input" rows="2" aria-label="Message" placeholder="Message. Enter sends, Shift+Enter starts a new line." autofocus></textarea>
   <button id="send" type="submit">Send</button>
 </form>
 <script>
 const log = document.getElementById("log"), form = document.getElementById("form");
 const input = document.getElementById("input"), send = document.getElementById("send");
+const limit = document.getElementById("limit"), limitHint = document.getElementById("limitHint");
 const label = document.getElementById("model");
 const engineLabel = document.getElementById("engine"), speed = document.getElementById("speed");
 const speedLabel = document.getElementById("speedlabel"), spark = document.getElementById("spark");
 const history = [];
 let model = null;
 let key = sessionStorage.getItem("ironmule-key") || "";
+
+const limitWarning = limitHint.textContent;
+let placementEnabled = false;
+function describeLimit() {
+  let hint = limitWarning;
+  if (placementEnabled) {
+    hint += Number(limit.value) > 128
+      ? " Above 128 tokens the server uses the shortest queue. Try 64 to allow learned routing."
+      : " The server can use learned routing if it has tested this chat length, limit and queue load.";
+  }
+  if (limitHint.textContent !== hint) limitHint.textContent = hint;
+}
+limit.addEventListener("change", describeLimit);
 
 // What /health reports, in words: the stock path without a numeric plan is IronMule switched off.
 function engineName(health) {
@@ -156,6 +190,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (!text || !model || send.disabled) return;
+  const maxTokens = Number(limit.value);
   input.value = "";
   send.disabled = true;
   add("user", text);
@@ -167,7 +202,7 @@ form.addEventListener("submit", async (event) => {
   // Tokens per second = completion tokens / time since sending, the same for every engine, so
   // an answer that arrives whole (IronMule's engine) and a streamed one compare directly.
   const started = performance.now(), points = [];
-  let answer = "", tokens = 0, first = null;
+  let answer = "", tokens = 0, first = null, atLimit = false;
   const show = (final) => {
     const seconds = (performance.now() - started) / 1000, rate = tokens / seconds;
     speed.textContent = tokens ? rate.toFixed(1) : seconds.toFixed(1) + "s";
@@ -183,7 +218,7 @@ form.addEventListener("submit", async (event) => {
   const ticker = setInterval(() => show(false), 100);
   try {
     const response = await api("/v1/chat/completions", {method: "POST",
-      body: JSON.stringify({model, messages: history, max_tokens: 1024, stream: true})});
+      body: JSON.stringify({model, messages: history, max_tokens: maxTokens, stream: true})});
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       throw new Error((body.error && body.error.message) || response.statusText);
@@ -201,7 +236,9 @@ form.addEventListener("submit", async (event) => {
         const chunk = JSON.parse(line.slice(6));
         if (chunk.error) throw new Error(chunk.error.message || "generation failed");
         if (chunk.usage) tokens = chunk.usage.completion_tokens;
-        const delta = chunk.choices && chunk.choices[0].delta.content;
+        const choice = chunk.choices?.[0];
+        if (choice?.finish_reason === "length") atLimit = true;
+        const delta = choice?.delta?.content;
         if (delta) {
           if (first === null) first = performance.now();
           if (!chunk.usage) tokens += 1;
@@ -214,6 +251,14 @@ form.addEventListener("submit", async (event) => {
     history.push({role: "assistant", content: answer});
     clearInterval(ticker);
     show(true);
+    if (atLimit) {
+      const notice = document.createElement("span");
+      notice.className = "limitStop";
+      notice.setAttribute("role", "status");
+      notice.textContent = " · Stopped at the " + maxTokens + "-token limit";
+      stats.appendChild(notice);
+    }
+    log.scrollTop = log.scrollHeight;
   } catch (error) {
     clearInterval(ticker);
     stats.remove();
@@ -242,6 +287,13 @@ function describe(s) {
   const parts = [(s.serving && s.serving.ready ? "Serving ready" : "Serving not ready") +
                  (s.serving && s.serving.device ? " (" + s.serving.device + ")" : "")];
   parts.push("Learning " + s.mode);
+  if (s.placement) {
+    const p = s.placement, last = p.last_decision;
+    parts.push(p.active ? "Learned routing available" : "Shortest queue (" + p.phase.replaceAll("_", " ") + ")");
+    // The latest server decision may belong to another client.
+    if (last) parts.push("Last server request · " + last.worker + " (" + last.reason.replaceAll("_", " ") + ")");
+    return parts.join(" · ");
+  }
   const c = s.candidate;
   if (c && c.state === "qualifying") parts.push("Candidate " + c.version + " in qualification " + c.triplets + "/" + c.triplets_needed);
   else if (c) parts.push("Last candidate " + c.version + ": " + c.state);
@@ -264,6 +316,8 @@ async function refresh() {
     const s = await response.json();
     statusBar.hidden = false;
     learning.textContent = describe(s);
+    placementEnabled = Boolean(s.placement);
+    describeLimit();
     toggle.hidden = !(s.mode === "active" || s.mode === "paused");
     toggle.textContent = s.mode === "active" ? "Pause learning" : "Resume learning";
     toggle.dataset.action = s.mode === "active" ? "pause" : "resume";

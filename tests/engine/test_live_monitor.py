@@ -47,6 +47,65 @@ def test_benchmark_progress_contains_metrics_without_raw_evidence(tmp_path):
     assert benchmark(path)["updated_at"] is None
 
 
+def test_tpot_projects_only_aggregate_latency_and_coverage_for_known_protocol(tmp_path):
+    from ironmule_product import compare
+
+    path = tmp_path / "progress.json"
+    samples = [{"visible_span_ms": span, "visible_ttft_ms": 5, "tokens": n, "prompt_tokens": 3,
+                "finish_reason": "stop"} for span, n in [(20, 3), (60, 4), (None, 1)]]
+    metrics = compare.performance_metrics(samples, 1, visible_only=True)
+    row = {"engine": "ironmule", **metrics}
+    report = {"schema": "ironmule.compare.v1", "status": "running", "runs": [
+        row, {**row, "tpot_censored_requests": 3}, {**row, "tpot_median_ms": 25},
+        {**row, "tpot_p95_ms": None}, {**row, "tpot_censored_requests": True}]}
+    path.write_text(json.dumps(report))
+    assert "tpot" not in json.dumps(benchmark(path))
+    report["protocol"] = {"tpot_definition": compare.TPOT_DEFINITION, "repeats": 3}
+    path.write_text(json.dumps(report))
+    view = benchmark(path)
+    assert view["tpot_definition"] == compare.TPOT_DEFINITION
+    assert "paired_loads" not in view
+    first, all_missing, *invalid = view["runs"]
+    assert first["tpot_median_ms"] == 15 and first["tpot_p95_ms"] == 20
+    assert first["tpot_observed_requests"] == 2 and first["requests"] == 3
+    assert all_missing["tpot_observed_requests"] == 0
+    assert all("tpot_median_ms" not in r and "tpot_p95_ms" not in r for r in [all_missing, *invalid])
+    assert all(k not in json.dumps(view) for k in ("visible_span_ms", "tpot_ms", "generation"))
+
+
+def test_monitor_reports_only_completed_paired_loads_and_verified_ratios(tmp_path):
+    from ironmule_product.compare import GAP_DEFINITION, TPOT_DEFINITION
+
+    path = tmp_path / "record"
+    load = {"status": "does_not_qualify", "paired_cells": 3, "strict_reasons": ["median_tpot_not_lower"],
+            "ratios": {"throughput_ratio": {"median": 0.9}, "tpot_median_ratio": {"median": 1.2},
+                       "first_gap_p95_ratio": {"median": 0.7}, "max_gap_p95_ratio": {"median": 1.3},
+                       "tpot_p95_ratio": {"median": 1.4}, "private": {"median": 7}}}
+    loads = {"by_concurrency": {"1": load, "2": {**load, "status": "incomplete"}, "4": {**load, "paired_cells": 1},
+                                "8": {**load, "strict_reasons": ["tpot_unverified", "gaps_unverified"]}}}
+    report = {"schema": "ironmule.compare.v1", "status": "complete",
+              "protocol": {"tpot_definition": TPOT_DEFINITION, "repeats": 3},
+              "verdict": {"by_opponent": {"vllm": loads, "private": loads}}}
+    path.write_text(json.dumps(report))
+    assert benchmark(path)["paired_loads"] == [
+        {"opponent": "vllm", "concurrency": 1, "throughput_ratio": 0.9,
+         "tpot_median_ratio": 1.2, "tpot_p95_ratio": 1.4},
+        {"opponent": "vllm", "concurrency": 8, "throughput_ratio": 0.9}]
+    report["protocol"]["gap_definition"] = GAP_DEFINITION
+    report["runs"] = [{"engine": "ironmule", "gaps": ["private"]}]
+    path.write_text(json.dumps(report))
+    view = benchmark(path)
+    verified, missing = view["paired_loads"]
+    assert verified["first_gap_p95_ratio"] == 0.7 and verified["max_gap_p95_ratio"] == 1.3
+    assert "gap" not in json.dumps(missing) and "private" not in json.dumps(view)
+    report["protocol"]["gap_definition"] = "per_token"
+    path.write_text(json.dumps(report))
+    assert "gap" not in json.dumps(benchmark(path)["paired_loads"])
+    report["status"] = "timeout"
+    path.write_text(json.dumps(report))
+    assert "paired_loads" not in benchmark(path)
+
+
 @pytest.mark.parametrize("value", [b'{', b'{"schema": "other"}', b'0' * ((4 << 20) + 1)])
 def test_unreadable_report_has_no_live_claim(tmp_path, value):
     path = tmp_path / "progress.json"

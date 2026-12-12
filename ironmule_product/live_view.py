@@ -17,12 +17,16 @@ ERRORS = {"launch_failed", "identity_unverified", "measurement_failed", "learnin
           "invalid_input"}
 DEPLOYMENT_SCHEMA = "ironmule.deployment-comparison.v1"
 PREFILL_SCHEMA = "ironmule.prefill-http.v1"
+# The standalone watch gateway bundles only live_view and live_page, without the comparison runner.
+TPOT_DEFINITION = "visible_span_per_completion_token_after_first"
+GAP_DEFINITION = "non_whitespace_sse_intervals"
 PREFILL_ARMS = {"stock", "batch", "shared"}
 DEPLOYMENTS = {"ironmule_gguf", "vllm_awq"}
 DEPLOYMENT_STAGES = STAGES | {"hashing", "verifying_prompts", "verified"}
 VERDICTS = {"pending", "incomplete", "does_not_qualify", "qualifies"}
 ENGINES = {"ironmule", "vllm", "llama_cpp"}
-REASONS = {"insufficient_repeats_or_loads", "missing_arm", "throughput_margin", "first_token_regressed",
+REASONS = {"comparison_interrupted", "invalid_measurement", "duplicate_measurement", "nondefault_vllm_configuration",
+           "insufficient_repeats_or_loads", "missing_arm", "throughput_margin", "first_token_regressed",
            "request_rate_regressed", "quality_regressed", "uninformative_quality_reference",
            "served_prompt_lengths_differ", "failed_arm", "prompt_ids_unmatched", "unverified_device_placement",
            "stock_provenance_unverified", "generated_lengths_or_stops_differ", *ERRORS}
@@ -114,6 +118,53 @@ def _deployment_pairs(pairs):
     return result
 
 
+def _tpot(item):
+    """Only show the estimate with its coverage. Never project individual stream timings."""
+    total, missing = item.get("requests"), item.get("tpot_censored_requests")
+    if type(total) is not int or total < 1 or type(missing) is not int or not 0 <= missing <= total:
+        return {}
+    if total == missing:
+        return {"tpot_observed_requests": 0}
+    median, p95 = number(item.get("tpot_median_ms")), number(item.get("tpot_p95_ms"))
+    if not median or not p95 or p95 < median:
+        return {}
+    return {"tpot_observed_requests": total - missing, "tpot_median_ms": median, "tpot_p95_ms": p95}
+
+
+def _paired_loads(verdict, protocol):
+    """Read the runner's medians of paired ratios, never ratios of displayed medians."""
+    repeats = protocol.get("repeats")
+    gaps = protocol.get("gap_definition") == GAP_DEFINITION
+    opponents = verdict.get("by_opponent") if isinstance(verdict, dict) else None
+    if not isinstance(opponents, dict) or type(repeats) is not int or not 3 <= repeats <= 9:
+        return []
+    rows = []
+    for engine in ("vllm", "llama_cpp"):
+        opponent = opponents.get(engine)
+        loads = opponent.get("by_concurrency") if isinstance(opponent, dict) else None
+        if not isinstance(loads, dict) or len(loads) > 8:
+            continue
+        for width, load in loads.items():
+            if (not re.fullmatch(r"[1-9][0-9]?", width) or int(width) > 64 or not isinstance(load, dict)
+                    or load.get("status") not in ("qualifies", "does_not_qualify")
+                    or load.get("paired_cells") != repeats or not isinstance(load.get("ratios"), dict)):
+                continue
+            row = {"opponent": engine, "concurrency": int(width)}
+            reasons = load.get("strict_reasons")
+            keys = ["throughput_ratio", "request_rate_ratio", "ttft_median_ratio", "ttft_p95_ratio"]
+            if isinstance(reasons, list) and "tpot_unverified" not in reasons:
+                keys.extend(("tpot_median_ratio", "tpot_p95_ratio"))
+            if gaps and isinstance(reasons, list) and "gaps_unverified" not in reasons:
+                keys.extend(("first_gap_p95_ratio", "max_gap_p95_ratio"))
+            for key in keys:
+                metric = load["ratios"].get(key)
+                value = number(metric.get("median")) if isinstance(metric, dict) else None
+                if value:
+                    row[key] = value
+            rows.append(row)
+    return rows
+
+
 def benchmark(path, expected_schema=None):
     try:
         with path.open("rb") as f:
@@ -129,6 +180,8 @@ def benchmark(path, expected_schema=None):
         deployment = schema == DEPLOYMENT_SCHEMA
         prefill = schema == PREFILL_SCHEMA
         measured = deployment or prefill
+        protocol = data.get("protocol")
+        tpot = not measured and isinstance(protocol, dict) and protocol.get("tpot_definition") == TPOT_DEFINITION
         engine_key, engines = ("engine", ENGINES)
         stages, statuses = STAGES, STATUSES
         if measured:
@@ -153,6 +206,8 @@ def benchmark(path, expected_schema=None):
             row = {k: number(item.get(k)) for k in ("repeat", "concurrency", "requests", "completion_tokens",
                                                      "tokens_per_second", "requests_per_second", "ttft_median_ms", "ttft_p95_ms")}
             row.update(engine=item.get(engine_key) if item.get(engine_key) in engines else None, quality=None)
+            if tpot:
+                row.update(_tpot(item))
             if isinstance(quality, dict):
                 passed, total = (quality.get(k) for k in ("passed", "total"))
                 if type(passed) is int and type(total) is int and 0 <= passed <= total and total > 0:
@@ -190,6 +245,10 @@ def benchmark(path, expected_schema=None):
             failed_stage = failure.get("stage") if isinstance(failure, dict) else None
             return {**common, "kind": "deployment", "pairs": _deployment_pairs(data.get("pairs", [])),
                     "failed_stage": failed_stage if failed_stage in DEPLOYMENT_STAGES else None}
+        if tpot:
+            common["tpot_definition"] = TPOT_DEFINITION
+            if status == "complete":
+                common["paired_loads"] = _paired_loads(verdict, protocol)
         return {**common, "verdict": verdict.get("status") if isinstance(verdict, dict) and verdict.get("status") in VERDICTS else None,
                 "reasons": [r for r in reasons if isinstance(r, str) and r in REASONS] if isinstance(reasons, list) else [],
                 "failed_engine": failure.get("engine") if failure.get("engine") in ENGINES else None,
@@ -207,7 +266,7 @@ def admission_learning(value):
     """Project the worker's local trial state without prompts, identifiers or child errors."""
     if not isinstance(value, dict) or type(value.get("enabled")) is not bool:
         return None
-    statuses = ("disabled", "waiting", "testing", "deferred", "qualified", "retained_incumbent")
+    statuses = ("disabled", "waiting", "testing", "deferred", "qualified", "retained_incumbent", "withdrawn")
     reasons = ("unchanged_execution", "quality", "throughput_margin", "first_token_regression",
                "incomplete_holdout", "invalid_measurement")
     deferrals = ("another local trial is running", "candidate budgets already measured for this workload",
@@ -221,7 +280,7 @@ def admission_learning(value):
         return {key: source[key] for key in keys if type(source.get(key)) is int and 0 <= source[key] <= 2**31}
 
     result = {"enabled": value["enabled"], "status": value.get("status") if value.get("status") in statuses else None,
-              **counts(value, ("observations", "rules", "remaining_cooldown_s"))}
+              **counts(value, ("observations", "rules", "remaining_cooldown_s", "budget_hits"))}
     last = value.get("last")
     if isinstance(last, dict):
         decision = counts(last, ("candidate_budget", "incumbent_budget"))
@@ -231,6 +290,9 @@ def admission_learning(value):
             decision["reason"] = last["reason"]
         if isinstance(last.get("reasons"), list):
             decision["reasons"] = [reason for reason in reasons if reason in last["reasons"]]
+        proposal = last.get("proposal")
+        if isinstance(proposal, dict) and proposal.get("method") in ("initial_cut", "linucb"):
+            decision["proposal"] = {"method": proposal["method"], **counts(proposal, ("observations",))}
         target = last.get("selection")
         if isinstance(target, dict) and target.get("focus") == "admission":
             decision["selection"] = counts(target, ("concurrency", "max_tokens", "samples"))

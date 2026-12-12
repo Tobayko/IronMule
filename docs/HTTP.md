@@ -6,6 +6,12 @@
 client, Cursor, or Open WebUI can talk to it. It is standard library only: no web
 framework, and the package gains no dependency for it.
 
+## Start a chat with a local GGUF
+
+After [building the GGML backend](../README.md#serve-a-gguf-on-linux-cpu), run `ironmule start --gguf /path/to/chat.gguf --placement auto`. The file needs a chat template. This command initializes missing settings, checks local workers and opens the chat when ready. Add `--port 0` for a free port and `--no-browser` to print the address without opening it. `--placement auto` enables the worker agent unless you pass `--agent off`. Plain `start --gguf FILE` uses one worker with agent mode off.
+
+The chat starts with a 1,024-token reply limit. A shorter limit may truncate the answer. Learned routing is only available for limits up to 128 and within the measured prompt and queue range. The last route shown belongs to the whole server. [Placement measurements](../training/hardware-placement.md)
+
 ## Run it
 
 ```bash
@@ -44,6 +50,28 @@ when it is ready:
 | `--dispatch-policy`, `--dispatch-evidence` | none | opt-in learned dispatch with the comparison that qualifies it (LD1, below) |
 | `--agent` | `off` | `on`: the IronMule agent decides each group's order and width and learns online (AG1, AG2, below); with no `--engine` and no `--compute-dtype` it first chooses the plan and engine itself (AG4, below); with `--gpus` one agent per card; not with `--learning` or `--dispatch-policy` |
 
+## Experimental GGUF scheduling
+
+`IRONMULE_GROUP_DRAFT=1` lets the GPU scheduler verify equally sized groups of draft tokens on consecutive
+KV streams. The depth depends on measured row costs, available space, recent draft acceptance and the remaining
+output lengths. The model still verifies each guess. The option defaults off. Changing the option requires a new
+local qualification. With `IRONMULE_GGML_PAD=0` there are no measured prices for this decision.
+
+`IRONMULE_GROUP_TAIL=1` with group drafts enabled raises the verification budget to 32 rows.
+The optional collective strategy uses up to 64 past answers in the worker to propose continuations.
+Use separate workers across trust boundaries. `IRONMULE_GGML_MAX_SEQS=32` limits the GPU's automatic
+width search. An explicitly fixed `IRONMULE_GGML_SEQS` still takes precedence.
+
+For the optional [A100 prefill profiles](../lab/pk1/rotate/README.md), `GET /health` includes
+`ggml.prefill_trial.int8` for the qualified projections and `ggml.prefill_trial.cublas_lt` for
+the tuned library. A qualified method may still skip a particular request based on its matrix sizes.
+The numerical gate checks actual launches while scoring text and turns both methods off for the reference.
+
+`IRONMULE_EARLY_PREFILL=1` can stream a first token when a short prompt finishes inside a packed call. It
+requires a verified AM1 callback. A short prompt may then wait for the other prompts before receiving its
+second token. Check both first-token time and the first subsequent pause.
+See the [A100 experiment](LAB.md#2026-12-11-a100-ironmule-only) for the measured settings and their limits.
+
 ## Routes
 
 | Method | Path | Behaviour |
@@ -77,6 +105,20 @@ lengths, time from submission to dispatch, time from dispatch to first token and
 from first token to completion. The benchmark tab can also read a prompt-processing
 trial report and show each configuration's throughput, p95 latency and checked answers.
 Prompts and responses stay private.
+
+For current `ironmule compare` reports, the workload table includes median and p95
+time per output token (TPOT). Each request contributes the time from first to last
+visible text divided by the completion-token count minus one. Coverage shows how
+many requests supplied that estimate. Single-token, fully buffered and hidden-reasoning
+streams have no reliable estimate. A dash means unavailable. The final table shows
+the median of each engine pair's ratios across repeats at the same concurrency.
+It omits TPOT ratios when either engine lacks complete timing data. The ordinary
+qualification verdict can still pass in this case. See the [comparison criteria](COMPARE.md).
+
+When both engines have verified stream timings, the paired table also compares
+the p95 of the first pause and the p95 of the longest pause per request.
+Pauses run between consecutive SSE events carrying visible text. An event can
+contain several tokens. Lower ratios mean shorter pauses for IronMule.
 
 For a benchmark-only monitor on loopback, run the following command and open
 the address it prints.
@@ -202,7 +244,7 @@ dispatch decides the order and the policy keeps its measured width.
 The model runs in a separate worker process. When it dies, reports a generation error
 (for example CUDA out of memory), stops answering or breaks the protocol:
 
-- every request in its group ends with an explicit error: `503 backend_unavailable`
+- every still-open request in its group gets `503 backend_unavailable`
   before the first token, or an SSE error frame and `[DONE]` after it. A partly streamed
   answer is never continued, restarted or repeated;
 - the server replaces the worker, but only after the old process has been reaped, and only
@@ -222,8 +264,10 @@ Each request's own deadline (`request_timeout_s`, 120 s by default) ends only th
 request. A worker that is alive but sends nothing for 300 s while it generates is retired as
 without progress (STAB3), its group ends with `503` and it is replaced; before, it was retired
 only a full request timeout after the group's last deadline, and every request behind it waited
-out its own deadline. In a group, a request's last token and completion arrive when the worker's
-engine run ends, so a short request grouped with a long one can wait for it.
+out its own deadline. During grouped GGML streaming, each member gets its own completion after its terminal token or cancellation.
+The worker checks the streamed IDs and stop reasons against the returned results when the group ends.
+A later group error cannot retract a completed response. Buffered paths can still make short requests wait
+for the whole group.
 
 `/health` adds `worker` (`state`: ready, restarting, lost, refused or unavailable; `pid`,
 `restarts`, `refused`, the last `exit` with reason, exit status and whether it was reaped,

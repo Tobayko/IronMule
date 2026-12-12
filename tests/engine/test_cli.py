@@ -292,6 +292,8 @@ def test_info_is_available_from_source_checkout(capsys):
     output = capsys.readouterr().out
     assert "IronMule" in output
     assert "Measured, not assumed." in output
+    for label in ("GGUF", "MLX", "Linux CPU", "NVIDIA CUDA", "Apple Silicon"):
+        assert label in output and label in cli._banner()
 
 
 def test_cli_can_be_imported_without_mlx():
