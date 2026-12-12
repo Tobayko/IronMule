@@ -1,0 +1,175 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1276,6 +1276,123 @@
+     return on;
+ }
+
++// Lab: stage the next static PK2 weight while the current cuBLAS operation
++// runs. No copy survives this graph. One visible GPU, immutable weights.
++static std::atomic<uint64_t> im_overlap_hits{0};
++extern "C" GGML_BACKEND_API uint64_t ironmule_overlap_hits();
++extern "C" GGML_BACKEND_API uint64_t ironmule_overlap_hits() {
++    return im_overlap_hits.load(std::memory_order_relaxed);
++}
++
++static void im_convert(const void * data, ggml_type type, size_t ne, half * out, cudaStream_t stream) {
++    if (type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {
++        const int64_t nb = ne / QK_K;
++        ironmule_dequant_q4_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q4_K *)data, out, nb);
++    } else {
++        const to_fp16_cuda_t convert = ggml_get_to_fp16_cuda(type);
++        GGML_ASSERT(convert != nullptr);
++        convert(data, out, ne, stream);
++    }
++}
++
++struct im_offer {
++    const ggml_tensor * node;
++    const ggml_tensor * weight;
++    const void * data;
++    size_t elements;
++    cudaStream_t stream;
++    half * ptr;
++};
++static thread_local const im_offer * im_current = nullptr;
++
++struct im_pipeline {
++    static constexpr size_t capacity = size_t(128) << 20; // per slot, in half elements
++    ggml_cuda_pool_alloc<half> slots;
++    cudaStream_t main = nullptr, aux = nullptr;
++    cudaEvent_t ready = nullptr, safe = nullptr;
++    im_offer next = {};
++    int slot = 0;
++    bool enabled;
++
++    explicit im_pipeline(bool direct) {
++        static const bool on = [] {
++            const char * s = getenv("IRONMULE_PREFILL_OVERLAP");
++            return s && s[0] == '1' && !s[1];
++        }();
++        enabled = on && direct && ironmule_pk2_min_rows() > 0 && ggml_backend_cuda_get_device_count() == 1;
++    }
++
++    bool eligible(const ggml_tensor * dst, int device) const {
++        if (dst->op != GGML_OP_MUL_MAT || ggml_is_empty(dst) || dst->type != GGML_TYPE_F32 ||
++            dst->op_params[0] != GGML_PREC_DEFAULT) return false;
++        const ggml_tensor * w = dst->src[0], * x = dst->src[1];
++        if (!w || !x || x->type != GGML_TYPE_F32 || x->ne[1] < 64 || x->ne[1] < ironmule_pk2_min_rows() ||
++            x->ne[2] != 1 || x->ne[3] != 1 || w->ne[2] != 1 || w->ne[3] != 1 ||
++            (w->type != GGML_TYPE_Q4_K && w->type != GGML_TYPE_Q6_K) ||
++            !w->data || w->view_src || w->op != GGML_OP_NONE || !ggml_is_contiguous(w) ||
++            (size_t)ggml_nelements(w) > capacity || !w->buffer ||
++            w->buffer->buft != ggml_backend_cuda_buffer_type(device) ||
++            ggml_backend_buffer_get_usage(w->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS) return false;
++        return true;
++    }
++
++    // Only the normal, non-split stream consumes these weights. The graph's
++    // immutable CUDA weights are ready before the first release event.
++    bool begin(ggml_backend_cuda_context & ctx, const ggml_tensor * node) {
++        if (!enabled || !eligible(node, ctx.device)) return false;
++        if (!main) {
++            enabled = false;
++            cudaStreamCaptureStatus status;
++            CUDA_CHECK(cudaStreamIsCapturing(ctx.stream(), &status));
++            if (status != cudaStreamCaptureStatusNone) return false;
++            aux = ctx.stream(ctx.device, 1);
++            CUDA_CHECK(cudaStreamIsCapturing(aux, &status));
++            if (status != cudaStreamCaptureStatusNone) return false;
++            size_t avail, total;
++            CUDA_CHECK(cudaMemGetInfo(&avail, &total));
++            if (avail < (size_t(2) << 30)) return false;
++            slots.alloc(ctx.pool(), 2 * capacity);
++            main = ctx.stream();
++            CUDA_CHECK(cudaEventCreateWithFlags(&ready, cudaEventDisableTiming));
++            CUDA_CHECK(cudaEventCreateWithFlags(&safe, cudaEventDisableTiming));
++            enabled = true;
++        }
++        if (next.ptr) {
++            CUDA_CHECK(cudaStreamWaitEvent(main, ready, 0));
++            if (node == next.node) im_current = &next;
++        }
++        // All previous GEMMs finish before the other slot may be overwritten.
++        CUDA_CHECK(cudaEventRecord(safe, main));
++        return true;
++    }
++
++    void advance(ggml_backend_cuda_context & ctx, ggml_cgraph * g, int i) {
++        im_current = nullptr;
++        next = {};
++        for (++i; i < g->n_nodes; ++i) {
++            const ggml_tensor * node = g->nodes[i];
++            if (!eligible(node, ctx.device)) continue;
++            const ggml_tensor * w = node->src[0];
++            next = {node, w, w->data, (size_t)ggml_nelements(w), main, slots.get() + capacity * slot};
++            slot ^= 1;
++            CUDA_CHECK(cudaStreamWaitEvent(aux, safe, 0));
++            im_convert(next.data, w->type, next.elements, next.ptr, aux);
++            CUDA_CHECK(cudaGetLastError());
++            CUDA_CHECK(cudaEventRecord(ready, aux));
++            break;
++        }
++    }
++
++    ~im_pipeline() {
++        if (!main) return;
++        im_current = nullptr;
++        // A prefetched but skipped node must also retire before pool reuse.
++        if (next.ptr) CUDA_CHECK(cudaStreamWaitEvent(main, ready, 0));
++        CUDA_CHECK(cudaEventDestroy(ready));
++        CUDA_CHECK(cudaEventDestroy(safe));
++    }
++};
++
+ static void ggml_cuda_op_mul_mat_cublas(
+     ggml_backend_cuda_context & ctx,
+     const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, const char * src0_dd_i, const float * src1_ddf_i,
+@@ -1337,19 +1454,21 @@
+     } else if (fast_fp16_hardware_available(cc) && use_fp16) {
+         // convert src0 and src1 to fp16, multiply as fp16, convert dst to fp32
+         ggml_cuda_pool_alloc<half> src0_as_f16(ctx.pool(id));
++        const half * src0_ptr = (const half *)src0_dd_i;
+         if (src0->type != GGML_TYPE_F16) {
+-            const to_fp16_cuda_t to_fp16_cuda = ggml_get_to_fp16_cuda(src0->type);
+-            GGML_ASSERT(to_fp16_cuda != nullptr);
+-            size_t ne = row_diff*ne00;
+-            src0_as_f16.alloc(ne);
+-            if (src0->type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {  // PK5
+-                const int64_t nb = ne / QK_K;
+-                ironmule_dequant_q4_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q4_K *) src0_dd_i, src0_as_f16.get(), nb);
++            const size_t ne = row_diff*ne00;
++            const im_offer * p = im_current;
++            if (p && p->node == dst && p->weight == src0 && p->data == src0_dd_i &&
++                p->elements == ne && p->stream == stream && row_low == 0 && row_high == src0->ne[1]) {
++                src0_ptr = p->ptr;
++                if (!im_overlap_hits.fetch_add(1, std::memory_order_relaxed))
++                    GGML_LOG_INFO("IronMule: consumed a prefetched weight\n");
+             } else {
+-                to_fp16_cuda(src0_dd_i, src0_as_f16.get(), ne, stream);
++                src0_as_f16.alloc(ne);
++                im_convert(src0_dd_i, src0->type, ne, src0_as_f16.get(), stream);
++                src0_ptr = src0_as_f16.get();
+             }
+         }
+-        const half * src0_ptr = src0->type == GGML_TYPE_F16 ? (const half *) src0_dd_i : src0_as_f16.get();
+
+         ggml_cuda_pool_alloc<half> src1_as_f16(ctx.pool(id));
+         const half * src1_kept = nullptr;  // PK3
+@@ -3227,6 +3346,7 @@
+         // With the use of CUDA graphs, the execution will be performed by the graph launch.
+         if (!use_cuda_graph || cuda_graph_update_required) {
+
++            im_pipeline pipeline(!use_cuda_graph);
+             for (int i = 0; i < cgraph->n_nodes; i++) {
+                 ggml_tensor * node = cgraph->nodes[i];
+
+@@ -3268,7 +3388,9 @@
+                 GGML_UNUSED(integrated);
+ #endif // NDEBUG
+
++                const bool prefill = pipeline.begin(*cuda_ctx, node);
+                 bool ok = ggml_cuda_compute_forward(*cuda_ctx, node);
++                if (prefill) pipeline.advance(*cuda_ctx, cgraph, i);
+                 if (!ok) {
+                     GGML_LOG_ERROR("%s: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
+                 }

@@ -1,8 +1,24 @@
 # Known limits and validity domain
 
-Stated as measured, not as hoped. Anything not listed here was not tested.
+Each result applies to its measured hardware, runtime, model, precision and workload.
+For GGUF and accelerator results, see the [lab notebook](LAB.md) and [deployment comparisons](../README.md#how-much-faster).
+The [December A100 run](LAB.md#2026-12-11-a100-ironmule-only) exercised W4 and AM1 v2 on Qwen3-32B Q4_K_M.
+Its vLLM references come from different machines and a different quantization. External timing runs disable admission
+learning. The online admission controller still needs a separate GPU training and holdout comparison. Group drafts are
+opt-in. They can change the target's numerical path and output text, and early prefill can increase the first gap
+on short requests in a mixed batch.
 
-## Validity domain of every performance number
+The [December 12 prefill profiles](LAB.md#2026-12-12-a100-signed-rotation-and-group-drafts)
+target one A100 SXM4 80 GB and a single immutable Qwen3-32B Q4_K_M model.
+The `chat`, `balanced`, `swift` and `short` profiles cap each prompt plus reply at 1,280 tokens. The others allow 2,048.
+The INT8 projections change numerics and reserve up to 25.96 GiB of extra GPU memory. The `wide` profile
+also changes KV precision. Use a fresh local gate for each profile. The `bounded` and `short` profiles passed
+startup qualification and then missed an arithmetic question at 32 clients. The 18 short checks and the text
+likelihood bound do not establish equal quality on all tasks. The harder inventory questions exposed errors.
+The single-client test has repeated prompt patterns that help draft reuse. It does not predict cold latency
+for unrelated prompts.
+
+## Original preregistered MLX measurements
 
 | | |
 | :-- | :-- |
@@ -16,7 +32,7 @@ Stated as measured, not as hoped. Anything not listed here was not tested.
 | Context | 276 to 2048 tokens |
 | Concurrency | up to 8 requests |
 
-No claim holds outside this box. Another model, another quantisation, another MLX
+The original MLX measurements apply only within this box. Another model, another quantisation, another MLX
 build or another machine requires re-measurement, which is what the fingerprint
 exists to force.
 

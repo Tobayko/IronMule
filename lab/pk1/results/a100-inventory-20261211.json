@@ -1,0 +1,122 @@
+[
+  {
+    "limit": 32,
+    "seed": 7309,
+    "items": [
+      {
+        "task": "7309:inventory-0",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-1",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-2",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-3",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-4",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-5",
+        "finish": "length",
+        "tokens": 32,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 7,
+        "last_number_expected": false
+      }
+    ]
+  },
+  {
+    "limit": 128,
+    "seed": 7309,
+    "items": [
+      {
+        "task": "7309:inventory-0",
+        "finish": "stop",
+        "tokens": 59,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 11,
+        "last_number_expected": true
+      },
+      {
+        "task": "7309:inventory-1",
+        "finish": "stop",
+        "tokens": 57,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 11,
+        "last_number_expected": false
+      },
+      {
+        "task": "7309:inventory-2",
+        "finish": "stop",
+        "tokens": 48,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 9,
+        "last_number_expected": true
+      },
+      {
+        "task": "7309:inventory-3",
+        "finish": "stop",
+        "tokens": 41,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 8,
+        "last_number_expected": true
+      },
+      {
+        "task": "7309:inventory-4",
+        "finish": "stop",
+        "tokens": 41,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 8,
+        "last_number_expected": true
+      },
+      {
+        "task": "7309:inventory-5",
+        "finish": "stop",
+        "tokens": 54,
+        "correct": false,
+        "numeric_only": false,
+        "numeric_fields": 11,
+        "last_number_expected": false
+      }
+    ]
+  }
+]

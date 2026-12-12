@@ -1,0 +1,91 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1284,10 +1284,88 @@
+     return im_overlap_hits.load(std::memory_order_relaxed);
+ }
+
++// Q6_K stores 256 weights in 210 bytes. Even blocks and odd blocks both
++// guarantee 2-byte alignment. Wider input loads would need a different layout.
++static __device__ __forceinline__ uint16_t im_pair(const uint8_t * p) {
++    uint16_t bits;
++    memcpy(&bits, (const uint16_t *)p, sizeof(bits));
++    return bits;
++}
++
++static __device__ __forceinline__ half2 im_q6_pair(unsigned lo, unsigned hi, float d) {
++    const unsigned q = (lo & 0x0f0f) | ((hi & 0x0303) << 4);
++    return __floats2half2_rn(d * (int(q & 63) - 32), d * (int(q >> 8) - 32));
++}
++
++template<int mode>
++static __global__ void im_q6_vec(const block_q6_K * __restrict__ x, half * __restrict__ y, int64_t nb) {
++    const int64_t i = (int64_t)blockIdx.x * 8 + threadIdx.x / 32;
++    if (i >= nb) return;
++    const int t = threadIdx.x % 32, ip = t / 16;
++    const float d = x[i].d;
++    if (mode == 1) {
++        const int offset = 2 * (t % 16);
++        const uint8_t * ql = x[i].ql + 64 * ip + offset;
++        const unsigned a = im_pair(ql), b = im_pair(ql + 32);
++        const unsigned hi = im_pair(x[i].qh + 32 * ip + offset);
++        const int8_t * sc = x[i].scales + 8 * ip + offset / 16;
++        half2 * dst = (half2 *)(y + i * QK_K + 128 * ip + offset);
++        dst[ 0] = im_q6_pair(a,      hi,      d * sc[0]);
++        dst[16] = im_q6_pair(b,      hi >> 2, d * sc[2]);
++        dst[32] = im_q6_pair(a >> 4, hi >> 4, d * sc[4]);
++        dst[48] = im_q6_pair(b >> 4, hi >> 6, d * sc[6]);
++    } else {
++        const int quarter = (t / 4) % 4, offset = 8 * (t % 4);
++        const uint8_t * ql = x[i].ql + 64 * ip + 32 * (quarter & 1) + offset;
++        const uint8_t * qh = x[i].qh + 32 * ip + offset;
++        const float scale = d * x[i].scales[t / 2];
++        struct alignas(16) eight { half2 h[4]; } v;
++#pragma unroll
++        for (int j = 0; j < 4; ++j) {
++            v.h[j] = im_q6_pair(im_pair(ql + 2*j) >> (4*(quarter / 2)),
++                                im_pair(qh + 2*j) >> (2*quarter), scale);
++        }
++        uint4 words;
++        memcpy(&words, &v, sizeof(words));
++        asm volatile("st.global.v4.u32 [%0], {%1,%2,%3,%4};"
++                     :: "l"(y + i * QK_K + 8*t), "r"(words.x), "r"(words.y), "r"(words.z), "r"(words.w)
++                     : "memory");
++    }
++}
++
++// Lab entry point for direct bit comparisons with the original CUDA converter.
++// Only pass device buffers on the current GPU and a stream on that device.
++extern "C" GGML_BACKEND_API int ironmule_q6_test(const void *, half *, int64_t, int, cudaStream_t);
++extern "C" GGML_BACKEND_API int ironmule_q6_test(const void * data, half * out, int64_t ne, int mode, cudaStream_t stream) {
++    if (!data || !out || ne <= 0 || ne % QK_K || ne > (int64_t(1) << 38) ||
++        ((uintptr_t)data & 1) || ((uintptr_t)out & 15) || mode < 0 || mode > 2) return -1;
++    const int64_t nb = ne / QK_K;
++    if (mode == 1) im_q6_vec<1><<<(nb+7)/8, 256, 0, stream>>>((const block_q6_K *)data, out, nb);
++    else if (mode == 2) im_q6_vec<2><<<(nb+7)/8, 256, 0, stream>>>((const block_q6_K *)data, out, nb);
++    else ggml_get_to_fp16_cuda(GGML_TYPE_Q6_K)(data, out, ne, stream);
++    return int(cudaGetLastError());
++}
++
++static int im_q6_mode() {
++    static const int mode = [] {
++        const char * s = getenv("IRONMULE_Q6_VECTOR");
++        return s && (s[0] == '1' || s[0] == '2') && !s[1] ? int(s[0] - '0') : 0;
++    }();
++    return mode;
++}
++
+ static void im_convert(const void * data, ggml_type type, size_t ne, half * out, cudaStream_t stream) {
+     if (type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {
+         const int64_t nb = ne / QK_K;
+         ironmule_dequant_q4_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q4_K *)data, out, nb);
++    } else if (type == GGML_TYPE_Q6_K && ironmule_pk2_min_rows() > 0 && im_q6_mode() &&
++               ne && ne % QK_K == 0 && ((uintptr_t)data & 1) == 0 && ((uintptr_t)out & 15) == 0) {
++        const int64_t nb = ne / QK_K;
++        if (im_q6_mode() == 1) im_q6_vec<1><<<(nb+7)/8, 256, 0, stream>>>((const block_q6_K *)data, out, nb);
++        else im_q6_vec<2><<<(nb+7)/8, 256, 0, stream>>>((const block_q6_K *)data, out, nb);
++        static std::atomic<bool> reported{false};
++        if (!reported.exchange(true, std::memory_order_relaxed))
++            GGML_LOG_INFO("IronMule: Q6_K vector conversion mode %d\n", im_q6_mode());
+     } else {
+         const to_fp16_cuda_t convert = ggml_get_to_fp16_cuda(type);
+         GGML_ASSERT(convert != nullptr);

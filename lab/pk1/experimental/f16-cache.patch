@@ -1,0 +1,217 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -528,7 +528,108 @@
+
+ // cuda buffer
+
++// Lab: one optional, bounded slab for immutable PK2 weights. Lifetime is the
++// CUDA buffer's, never the numerical value of a pointer from a previous model.
++static size_t ironmule_cache_bytes() {
++    static const size_t bytes = []() -> size_t {
++        const char * s = std::getenv("IRONMULE_F16_CACHE_MIB");
++        if (!s || !*s) return 0;
++        size_t mib = 0;
++        for (; *s; ++s) {
++            if (*s < '0' || *s > '9') return 0;
++            mib = 10*mib + (*s - '0');
++            if (mib > 32768) return 0;
++        }
++        return mib << 20;
++    }();
++    return bytes;
++}
++
++static std::mutex ironmule_cache_mutex;
++static bool ironmule_cache_owned = false;  // process-wide ceiling even with several models
++static std::atomic<uint64_t> ironmule_cache_hits{0};
++extern "C" GGML_BACKEND_API uint64_t ironmule_f16_cache_hits();
++extern "C" GGML_BACKEND_API uint64_t ironmule_f16_cache_hits() {
++    return ironmule_cache_hits.load(std::memory_order_relaxed);
++}
++
++struct ironmule_weight_cache {
++    half * slab = nullptr;
++    size_t used = 0;
++    bool disabled = false;
++    struct entry { size_t ne; ggml_type type; half * data; };
++    std::map<const void *, entry> entries;
++
++    void invalidate() {
++        if (!ironmule_cache_bytes()) return;
++        std::lock_guard<std::mutex> guard(ironmule_cache_mutex);
++        // Initial model uploads precede the first fill. Once populated, never
++        // recycle a slot on a write. In-flight GEMMs can finish reading it.
++        if (slab) disabled = true;
++    }
++
++    void release(int device) {
++        if (!slab) return;
++        std::lock_guard<std::mutex> guard(ironmule_cache_mutex);
++        const int before = ggml_cuda_get_device();
++        ggml_cuda_set_device(device);
++        CUDA_CHECK(cudaFree(slab));
++        ggml_cuda_set_device(before);
++        ironmule_cache_owned = false;
++    }
++
++    template<class Convert>
++    const half * get(const void * data, ggml_type type, size_t ne, cudaStream_t stream, Convert convert) {
++        cudaStreamCaptureStatus capture;
++        CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
++        if (capture != cudaStreamCaptureStatusNone) return nullptr;
++
++        std::lock_guard<std::mutex> guard(ironmule_cache_mutex);
++        const size_t bytes = ironmule_cache_bytes();
++        if (disabled || ne > bytes/sizeof(half)) return nullptr;
++        if (!slab) {
++            if (ironmule_cache_owned) return nullptr;
++            size_t available, total;
++            CUDA_CHECK(cudaMemGetInfo(&available, &total));
++            // Keep at least 12 GiB free for runtime scratch and later KV growth.
++            if (available < bytes + (size_t(12) << 30)) {
++                disabled = true;
++                return nullptr;
++            }
++            const cudaError_t err = cudaMalloc((void **) &slab, bytes);
++            if (err == cudaErrorMemoryAllocation) {
++                (void) cudaGetLastError();
++                slab = nullptr;
++                disabled = true;
++                return nullptr;
++            }
++            CUDA_CHECK(err);
++            ironmule_cache_owned = true;
++            GGML_LOG_INFO("IronMule: reserved %zu MiB for prefill weights\n", bytes >> 20);
++        }
++        auto it = entries.find(data);
++        if (it != entries.end()) {
++            if (it->second.ne != ne || it->second.type != type) return nullptr;
++            if (ironmule_cache_hits.fetch_add(1, std::memory_order_relaxed) == 0) {
++                GGML_LOG_INFO("IronMule: first fp16 weight reuse, %zu cached matrices\n", entries.size());
++            }
++            return it->second.data;
++        }
++        if (ne > bytes/sizeof(half) - used) return nullptr;
++        half * p = slab + used;
++        convert(p);
++        // Wait only on cold insertion. Any other non-capturing stream may
++        // consume the result immediately after publication.
++        CUDA_CHECK(cudaGetLastError());
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++        entries.emplace(data, entry{ne, type, p});
++        used += ne;
++        return p;
++    }
++};
++
+ struct ggml_backend_cuda_buffer_context {
++    ironmule_weight_cache cache;
+     int device;
+     void * dev_ptr = nullptr;
+     std::string name;
+@@ -539,6 +640,7 @@
+     }
+
+     ~ggml_backend_cuda_buffer_context() {
++        cache.release(device);
+         CUDA_CHECK(cudaFree(dev_ptr));
+     }
+ };
+@@ -581,6 +683,7 @@
+ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, uint8_t value, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->cache.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemsetAsync((char *)tensor->data + offset, value, size, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -589,6 +692,7 @@
+ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->cache.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemcpyAsync((char *)tensor->data + offset, data, size, cudaMemcpyHostToDevice, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -606,6 +710,7 @@
+     if (ggml_backend_buffer_is_cuda(src->buffer)) {
+         ggml_backend_cuda_buffer_context * src_ctx = (ggml_backend_cuda_buffer_context *)src->buffer->context;
+         ggml_backend_cuda_buffer_context * dst_ctx = (ggml_backend_cuda_buffer_context *)dst->buffer->context;
++        dst_ctx->cache.invalidate();
+         if (src_ctx->device == dst_ctx->device) {
+             CUDA_CHECK(cudaMemcpyAsync(dst->data, src->data, ggml_nbytes(src), cudaMemcpyDeviceToDevice, cudaStreamPerThread));
+         } else {
+@@ -626,6 +731,7 @@
+ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->cache.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemsetAsync(ctx->dev_ptr, value, buffer->size, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -1337,19 +1443,41 @@
+     } else if (fast_fp16_hardware_available(cc) && use_fp16) {
+         // convert src0 and src1 to fp16, multiply as fp16, convert dst to fp32
+         ggml_cuda_pool_alloc<half> src0_as_f16(ctx.pool(id));
++        const half * src0_ptr = (const half *) src0_dd_i;
+         if (src0->type != GGML_TYPE_F16) {
+             const to_fp16_cuda_t to_fp16_cuda = ggml_get_to_fp16_cuda(src0->type);
+             GGML_ASSERT(to_fp16_cuda != nullptr);
+-            size_t ne = row_diff*ne00;
+-            src0_as_f16.alloc(ne);
+-            if (src0->type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {  // PK5
+-                const int64_t nb = ne / QK_K;
+-                ironmule_dequant_q4_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q4_K *) src0_dd_i, src0_as_f16.get(), nb);
+-            } else {
+-                to_fp16_cuda(src0_dd_i, src0_as_f16.get(), ne, stream);
++            const size_t ne = row_diff*ne00;
++            const auto convert = [&](half * target) {
++                if (src0->type == GGML_TYPE_Q4_K && ironmule_pk2_min_rows() > 0 && ironmule_pk5_on()) {
++                    const int64_t nb = ne / QK_K;
++                    ironmule_dequant_q4_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q4_K *) src0_dd_i, target, nb);
++                } else {
++                    to_fp16_cuda(src0_dd_i, target, ne, stream);
++                }
++            };
++            src0_ptr = nullptr;
++            static const bool both = [] {
++                const char * s = std::getenv("IRONMULE_F16_CACHE_Q4");
++                return s && s[0] == '1' && s[1] == 0;
++            }();
++            if (ironmule_cache_bytes() && ironmule_pk2_min_rows() > 0 && src1_ncols >= 64 &&
++                (src0->type == GGML_TYPE_Q6_K || (both && src0->type == GGML_TYPE_Q4_K)) &&
++                src0->buffer && ggml_backend_buffer_is_cuda(src0->buffer) &&
++                ggml_backend_buffer_get_usage(src0->buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS &&
++                src0->view_src == nullptr && src0->data == src0_dd_i && row_low == 0 &&
++                src0->ne[2] == 1 && src0->ne[3] == 1 && ne % QK_K == 0) {
++                auto * owner = (ggml_backend_cuda_buffer_context *) src0->buffer->context;
++                if (owner->device == id) {
++                    src0_ptr = owner->cache.get(src0_dd_i, src0->type, ne, stream, convert);
++                }
++            }
++            if (!src0_ptr) {
++                src0_as_f16.alloc(ne);
++                convert(src0_as_f16.get());
++                src0_ptr = src0_as_f16.get();
+             }
+         }
+-        const half * src0_ptr = src0->type == GGML_TYPE_F16 ? (const half *) src0_dd_i : src0_as_f16.get();
+
+         ggml_cuda_pool_alloc<half> src1_as_f16(ctx.pool(id));
+         const half * src1_kept = nullptr;  // PK3
+@@ -2697,6 +2825,7 @@
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+
++    ((ggml_backend_cuda_buffer_context *) buf->context)->cache.invalidate();
+     CUDA_CHECK(cudaMemcpyAsync((char *)tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
+ }
+
+@@ -2735,6 +2864,7 @@
+         return false;
+     }
+
++    buf_ctx_dst->cache.invalidate();
+     if (backend_src != backend_dst) {
+         // copy on src stream
+         if (cuda_ctx_src->device == cuda_ctx_dst->device) {

@@ -38,9 +38,11 @@ def main():
             rows, elapsed = compare.batch(a.engine, server, prompts, width, a.max_tokens, deadline)
             m = compare.performance_metrics(rows, elapsed)
             out = {"label": a.label, "engine": a.engine, "repeat": rep, "width": width,
+                   "seed": seed, "prompt_sha256": hashlib.sha256(json.dumps(prompts).encode()).hexdigest(),
                    "tok_s": round(m["tokens_per_second"], 2), "wall_s": round(m["wall_s"], 3),
                    "ttft_p50_ms": round(m["ttft_median_ms"], 1), "ttft_p95_ms": round(m["ttft_p95_ms"], 1),
                    "tokens": m["completion_tokens"], "prompt_tokens": sum(m["performance_prompt_tokens"]),
+                   "generation": m["generation"], "prompt_lengths": m["performance_prompt_tokens"],
                    "texts": hashlib.sha256(json.dumps([r["text"] for r in rows]).encode()).hexdigest()[:16]}
             if a.engine == "ironmule":  # the server's own intervals for this wave: queue, dispatch to first token
                 try:
@@ -56,7 +58,8 @@ def main():
             if a.quality:
                 qs = cases(seed)
                 qrows, _ = compare.batch(a.engine, server, [c.prompt for c in qs], width, MAX_TOKENS, deadline)
-                out["quality"] = f"{sum(correct(c, r['text']) for c, r in zip(qs, qrows))}/{len(qs)}"
+                out["missed"] = [c.key for c, r in zip(qs, qrows, strict=True) if not correct(c, r["text"])]
+                out["quality"] = f"{len(qs) - len(out['missed'])}/{len(qs)}"
             print(json.dumps(out), flush=True)
 
 

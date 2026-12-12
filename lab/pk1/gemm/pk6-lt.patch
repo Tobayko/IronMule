@@ -1,0 +1,28 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1434,6 +1434,25 @@
+         if (GGML_CUDA_CC_IS_CDNA(cc) || GGML_CUDA_CC_IS_RDNA4(cc) || ironmule_pk2_min_rows() > 0) {
+             const float alpha = 1.0f;
+             const float beta = 0.0f;
++            // Lab only: prequalified, device-local cuBLASLt alternatives for PK2.
++            // Keep the original buffers, precision, stream and no-workspace contract.
++            if (ironmule_pk2_min_rows() > 0 && src1_ncols >= ironmule_pk2_min_rows() &&
++                src1_ncols <= 8192 && row_diff == ldc && ne00 == ne10 &&
++                src0->ne[2] == 1 && src0->ne[3] == 1 && src1->ne[2] == 1 && src1->ne[3] == 1 &&
++                (src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q6_K) &&
++                ggml_backend_cuda_get_device_count() == 1 && cc == 800 &&
++                row_diff <= INT32_MAX && ne10 <= INT32_MAX) {
++                using launch_fn = int (*)(int, int, int, const half *, const half *, float *, cudaStream_t);
++                static const launch_fn launch = []() -> launch_fn {
++                    const char * path = std::getenv("IRONMULE_LT_LIB");
++                    const char * table = std::getenv("IRONMULE_LT_PLAN");
++                    if (!path || !*path || !table || !*table) return nullptr;
++                    void * lib = dlopen(path, RTLD_LOCAL | RTLD_NOW);
++                    return lib ? (launch_fn)dlsym(lib, "ironmule_lt_matmul") : nullptr;
++                }();
++                if (launch && launch((int)row_diff, (int)src1_ncols, (int)ne10,
++                                     src0_ptr, src1_ptr, dst_dd_i, stream)) return;
++            }
+             CUBLAS_CHECK(
+                 cublasGemmEx(ctx.cublas_handle(id), CUBLAS_OP_T, CUBLAS_OP_N,
+                         row_diff, src1_ncols, ne10,

@@ -28,6 +28,32 @@ held near 33.75 output tok/s on the short-output workload. The cost of waiting f
 admission under the original HTTP burst remains open.
 [L40S controller decisions and measurement scope](LAB.md#2026-11-18-qwen3-32b-prefill-observations-and-controller-decisions-on-an-l40s)
 
+## Next hardware check for the December controller and W4 changes
+
+The [December A100 run](LAB.md#2026-12-11-a100-ironmule-only) covered the combined W4, packed prefill,
+group speculation and tokenization changes. Use its per-load rates and visible pauses for follow-up work.
+It kept admission learning off and used one W4 table, leaving the independent controller and cold-cache
+comparisons below open.
+
+The [December 12 follow-up](LAB.md#2026-12-12-a100-signed-rotation-and-group-drafts)
+measured new 24- and 32-row kernels, INT8 prompt processing, spare-row draft
+verification and recovery after 64 clients. Keep the 2,048-token `rotate` run
+as a reference for smooth output at 32 clients. The `bounded` and `short`
+trials lost an arithmetic answer despite passing the startup checks. The
+1,280-token `balanced` trial passed the archive questions and 180 extra
+checks. Its p95 pause after the first token was 1.78 s at 32 clients.
+The [swift trial](LAB.md#2026-12-12-a100-shared-ffn-inputs) cleared the
+10% median target against the fastest archive at both eight and 32 clients.
+Check how well the gain holds on unseen traffic and across fresh starts.
+The operator chose the prefill experiments. Learning to choose between them
+on fresh traffic is still open.
+
+Start with the recorded A100 8- and 32-client gaps and profile prompt rendering, packed prefill and decode separately. Compare the old and new W4 tuning on the same GGUF, GPU and driver from cold caches, recording transfer volume, peak memory, calibration time, correctness and per-width kernel choices. Exercise widths 17 through 24 and configured CUDA graphs. Reject any incorrect dispatch or fallback presented as a speedup.
+
+Compare W4R activation preparation with and without sums on the variants that consume only half values. Check reuse when the next operation needs sums. For AM1 v2, alternate full logits, compact results and compact results with `IRONMULE_EARLY_PREFILL=1`. Record fallback rows and output equivalence. Measure the first-to-second visible event gap, inter-token tails, TPOT and total time alongside TTFT. A faster first token alone can hide a longer stall. Check that the selected admission cuts change real work under slot limits, shared prefixes and warm KV reuse.
+
+Run short chats, document bursts and short chats again. Use separate state directories for the reference, a strong fixed budget chosen on training traffic and the online controller. Record trial cost, actual budget applications and withdrawals. Freeze the selected rules for a fresh HTTP comparison. Reuse archived vLLM references during development. For a close or changed deployment, [compare on the same host](COMPARE.md) with 1, 8 and 32 clients, at least three alternating rounds, identical prompts, verified device placement and fixed output lengths. Report every load independently. A throughput gain with slower first tokens or lost answers misses the target. These changes still need measurement on a GPU.
+
 ## The main goal (maintainer decision, 2026-10-30)
 
 The owner made one entry the project's main goal: a working IronMule agent. It decides on its own how the

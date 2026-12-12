@@ -3384,3 +3384,401 @@ A second experiment used independent one- and three-thread workers on the same C
 The v3 follow-up used the same two CPU workers. IronMule rejected the first campaign after 98.04 seconds because the faster routes changed responses and output counts. Then 32 short requests arrived four at a time. IronMule learned a new workload plan that included two requests ahead on one worker and one on the other. It recreated and drained the observed queues for each measured route. The second campaign took 70.05 seconds. The native reward policy and the native latency model tied on the selection set, and the controller selected the immediate latency model. In the two fresh rounds its total completion time was 48.68% and 55.47% of the shortest-queue reference. Time to first token was 46.69% and 51.38% of the reference. Visible responses, output-token counts and stop reasons matched on every selected route. A subsequent foreground request used the qualified three-thread route. Offline fitting and holdout replay of the saved trace took 0.82 ms with the native trainer already built.
 
 Reproduce this load transition with `python -m lab.placement.cpu_pair --gguf MODEL --state-dir STATE --short-traffic --burst-size 4`. The results cover a single host and this small GGUF with short outputs. [Queue patterns, paired timings and verdicts](../lab/placement/results/smollm2-cpu-reward-burst-v3.json)
+
+### 2026-12-11, offline NVIDIA tuning checks and local CPU smoke tests
+
+* W4 tuning now prepares each matrix once per layout on the GPU. It rotates packed copies sized from the device L2 cache within a workspace target, validates candidate outputs, then rechecks up to three leaders in opposite orders. This follows the [CUDA best practices on host and device transfers](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#data-transfer-between-host-and-device). The added 24-row measurement covers the 17–24 tile group. CUDA Toolkit 13.1.1 compiled the source for SM80, SM90 and SM100. Each library exposed 269 variants, including Q4_K and Q6_K for all four tile groups. The isolated admission worker wrote and read back four pairs of width masks in each library on the host. There was no CUDA device. Kernel correctness, device memory usage, calibration time and serving gains remain unmeasured.
+* On an AMD EPYC 9V74 with a four-core quota and llama-cpp-python 0.3.16's Qwen2 vocabulary, mixed `performance_prompts` (seed 20261119 + width) took 11.172 vs 5.670 ms at eight prompts and 46.156 vs 18.764 ms at 32 prompts to render and tokenize. These are medians across 15 alternating pairs of serial rendering and the adaptive path, including its initial probe. A second 15-pair run of the checked-in harness measured 12.109 vs 4.379 ms at eight prompts and 45.591 vs 14.657 ms at 32 prompts. All token lists matched, including a separate single-core fallback check. The test only used a vocabulary. Reproduce the two mixed loads with `python -m lab.sv.gguf_render --gguf "$IRONMULE_GGML_BINDINGS/vendor/llama.cpp/models/ggml-vocab-qwen2.gguf" --chatml` after loading the GGML environment. The first burst can be slower because it measures both paths. The worker uses at most four threads and requires identical IDs and at least 20% lower encoding time on that probe.
+* A synthetic two-layer random-weight GGUF on the CPU exercised the local chat launch with automatic placement and streaming limits of 8 and 32 tokens. Four admission trials on eight simultaneous 98-token prompts with a six-token output limit tried budgets of 98, 686, 588 and 490. The four pairs in each trial matched token digests but failed the copy-task quality check. No budget was adopted. In a separate installed-wheel run, four waves of eight concurrent requests completed. The idle worker tested a 113-token budget after observing four groups. The live endpoint reported a failed quality check and zero active rules. The random model tests the refusal path only.
+* [Replaying the recorded SmolLM2 queues](../training/hardware-placement.md#how-much-did-adapting-to-individual-requests-help) confirmed the same fixed worker and learned routing times on both held-out rounds. The next comparison needs live workload transitions and a strong fixed configuration.
+
+**Historical target, no new GPU run.** In the [pod 21 IronMule log](../lab/pk1/results/a100-ironmule-http-pod21-sv4.jsonl) and the [vLLM AWQ log](../lab/pk1/results/a100-vllm-awq-pod21.jsonl), the median of the three 8-client runs was 159.19 vs 183.27 output tokens/s. At equal output counts, reaching a 3% throughput lead would require cutting about 213–260 ms per wave across those three runs (`IronMule wall time − vLLM wall time / 1.03`). That is much more than the entire CPU rendering time observed here. At 32 clients the respective median throughputs were 268.92 and 273.18 tokens/s, but median first-token times were 2,753 and 1,707 ms. Concentrate the next GPU run on prefill and decode at eight clients and early first tokens at 32. The older data used different quantizations and a different protocol. It cannot qualify the current build.
+
+### 2026-12-11, packed prompt preparation and token delivery
+
+On the same AMD EPYC 9V74, llama-cpp-python 0.3.16 with the AM1 v2 patch ran on CPU. The model was the synthetic two-layer, random-weight Llama GGUF. These checks cover mechanics and token identity. They cannot establish answer quality, user-visible latency or a GPU serving win.
+
+* Over 15 alternating pairs the host prepared the same mixed 36- and 444-token prompts with the row writer and the reusable column writer. Median setup fell from 1.031 to 0.087 ms at eight requests (1,920 rows) and from 4.834 to 0.384 ms at 32 (7,680 rows). The harness checked all input columns and output indices. Run `python -m lab.sv.ggml_batch --pairs 15` in the GGML environment.
+* For an isolated packed test, one CPU thread ran eight cold split-KV streams, four short and four long, with a six-token output limit. Both arms used the column writer and compact results. We forced packing on CPU, disabled Pilot and speculation, warmed both arms and alternated their order for 15 pairs. Token IDs and stop reasons matched in all pairs. Run `python -m lab.sv.early_prefill --gguf MODEL.gguf --pairs 15` with an AM1 v2 build and a local Llama fixture. Timings below are medians across waves, using the median within each length group. They end at engine emission, before detokenization or HTTP.
+
+| Engine timing (ms) | Ordinary packed | Early notification |
+| --- | ---: | ---: |
+| Short first token | 32.359 | 3.613 |
+| Short first-to-second gap | 1.074 | 29.693 |
+| Long first token | 32.363 | 32.330 |
+| Last first token | 32.364 | 32.333 |
+| Whole wave | 36.416 | 36.486 |
+
+Short first tokens arrived earlier in all 15 pairs. Most of the wait moved to the next token. Keep early notification opt-in and measure visible event gaps on the target GPU before considering a default change.
+
+* Separately, with packing disabled, the first short request was previously held behind seven independent native calls. Against revision `6f89b06` its median first token moved from 42.708 to 0.558 ms on the same mixed lengths over 15 alternating pairs. The median for all four short requests moved from 1.281 to 1.226 ms and the whole wave from 47.276 to 47.264 ms. All output IDs and stops matched, also for eight 36-token and eight one-token prompts.
+* The grouped streaming bridge reused detokenization work. With a Qwen2 vocabulary, 32 scripted output tokens per member and 25 alternating pairs, median total time for eight members was 1.831 vs 1.273 ms and for 32 members 5.045 vs 3.367 ms. A repeat under concurrent CPU load gave 2.023 vs 1.409 ms and 9.588 vs 7.668 ms. Stream events matched. This excludes inference, worker IPC and the network. Run `python -m lab.sv.gguf_stream --gguf "$IRONMULE_GGML_BINDINGS/vendor/llama.cpp/models/ggml-vocab-qwen2.gguf"`.
+* CUDA Toolkit 13.1.1 built the updated W4 library for SM80, SM90 and SM100. Each exposed 269 variants. Of those, 129 dequantize weights once and can omit activation sums. In the specialized preparation kernel, disassembly showed zero shuffle and one global store instruction sites versus five and three with sums on each target. This checks generated code only. Verify output accuracy, reuse across variant switches and elapsed time on a GPU.
+
+To reproduce the native checks without downloading weights, export the two paths printed by the patched GGML builder. From the repository root, create a temporary GGUF using the bundled writer. This leaves the fixture in its own temporary directory for reuse.
+
+```bash
+model=$(PYTHONPATH="$IRONMULE_GGML_BINDINGS/vendor/llama.cpp/gguf-py" python -m lab.sv.tiny_gguf)
+IRONMULE_TEST_GGUF="$model" IRONMULE_AM1_TEST_GGUF="$model" python -m pytest -n 0 \
+  tests/engine/test_am1_native.py tests/engine/test_early_prefill.py tests/engine/test_ggml_batch.py
+python -m lab.sv.early_prefill --gguf "$model" --pairs 15
+```
+
+The regenerated file matched the original byte for byte (SHA-256 `4a214dd78dec21b790a4f2c76fe48175443924355cd7a72cde88979a2feacbda`). Repeating the 15 packed pairs with the regenerated file during other CPU tests again matched all output IDs and stops. Median short first-token times were 33.919 and 3.750 ms, first gaps 1.441 and 30.486 ms, and whole waves 40.207 and 37.694 ms. The two runs disagree on the size and direction of the whole-wave change.
+
+In a separate installed-wheel smoke test using the ordinary CPU server, the local HTTP comparison client received 256 output tokens across eight requests. All eight streams had usable first, last and gap timings. The median estimated time per token was 1.316 ms, while the p95 first pause was 8.935 ms. This single wave checks instrumentation under concurrent host activity. It has no comparison arm.
+
+### 2026-12-11, CPU stress tests
+
+Linux on AMD EPYC 9V74, Python 3.12.14, one thread per GGML engine, llama-cpp-python 0.3.16 with AM1 v2 and the synthetic two-layer GGUF above. [Reproduction commands](../tests/README.md#linux-stress-tests).
+
+* The shared pool could stall on a legal full-context request or count the suffix it was about to replace against its own capacity. A failed decode could also strand padding in an idle KV stream. The new tests exercise recovery and check cache accounting over 4,500 seeded transitions. With the native backend, 178 requests in shuffled waves of 1, 8, 32, 64, 64, 8 and 1 streams matched isolated full-logit references for token IDs and stop reasons. A separate 512-token, single-sequence pool alternated two 504-token prompts with a common prefix and eight output tokens. All three responses matched cold runs.
+* Five local HTTP launches used eight slots. Each served 16 serial references, 64 concurrent replays in waves of 8, 16, 32 and 8, four intentional disconnects and one recovery check. Across 425 requests all 320 concurrent streams matched their serial response text, usage and stop reasons. The 16 references included eight same-length pairs with different answers. No worker replacement was needed.
+* The CPU controller tested 12 different budgets on queues of 16 requests. The output digests matched in all 48 alternating pairs. The random model failed the copy tasks, so no budget qualified and the thirteenth attempt was deferred. These checks cover rejection and exhaustion. Changing the controller implementation requires local requalification.
+* A separate installed-wheel smoke test sent the [stress workload](COMPARE.md#harder-workloads) to IronMule alone with seed 7301, a 2,048-token context and 32 output tokens. Desktop mode rejected a request in the 32-client burst with HTTP 429. With the server queue used for comparisons, all 48 timed and 108 graded requests completed across 1, 8 and 32 clients. Another run with 64 clients and eight server slots completed 64 timed and 36 graded requests. The longest prompt used 1,496 tokens. The random model solved 0/144 tasks. No competitor ran.
+* The W4 checks simulated calibration and launch failures across widths 1–32. A failed width could inherit the result of a larger width. The dispatch table now excludes explicitly rejected widths. On the host, the SM80, SM90 and SM100 builds each exposed 269 variants and passed all 2,048 round trips setting and reading complementary Q4_K and Q6_K dispatch masks. Native GPU accuracy and performance still need a device run.
+
+### 2026-12-11, A100 IronMule only
+
+One Runpod A100-SXM4-80GB (400 W), AMD EPYC 7742, driver 595.112.07, CUDA 12.8.93, Python 3.11.11,
+llama-cpp-python 0.3.16, SM80. Qwen/Qwen3-32B-GGUF revision `938a7432affaec9157f883a87164e2646ae17555`,
+Q4_K_M, 19,762,149,024 bytes, SHA-256 `efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689`.
+No vLLM process ran. The historical target is vLLM 0.11.0 AWQ-Marlin on other A100 pods, a different
+quantization and no paired timing. The [archive scoring workflow](COMPARE.md#comparing-one-ironmule-server-with-the-a100-archive)
+checks the legacy PK1 workload. Each server starts cold with a single warm-up request. The three timed waves
+at each width share the server's growing context-draft index. The repeated prompt styles benefit from that history.
+The external client alternates 33- and 444-token chats, eight requests at one or eight clients and 32 requests at 32
+clients. Every measured response has 32 generated tokens. Timing covers HTTP streaming. TTFT starts at the client
+and ends at the first nonempty content delta. The stress client separately requires non-whitespace content.
+
+* W4 tried 295 variants across the search space. Of 7,104 individual timings, 7,008 succeeded, 64 returned
+  code 2 and 32 returned code 3. The [40 selected entries](../lab/pk1/results/a100-w4-20261211.json) had maximum
+  relative error 0.000765 or less against a 0.004 limit. The 26 new candidates won 10 of 16 one- and eight-row
+  selections. Only this model's generated library and dispatch table were reused across the new server states.
+* On the original 256-row cuBLAS threshold, 12 pairs of eight-request engine waves gave median decode times
+  of 621.66 ms with ordinary speculation and 497.85 ms with a uniform draft window priced by the local GPU.
+  Eleven of the twelve token digests matched. Each guess still needs target verification. The scheduler
+  estimates progress from the traffic's acceptance rates, with extra weight on requests with the most output left.
+  Only consecutive split-KV streams without new admissions or draft-model guesses are eligible.
+* With three cached prefix tokens per stream, lowering the cuBLAS threshold from 256 to 128 cut median
+  prefill from 812.39 to 739.05 ms at eight clients. The [FP16 cache](../lab/pk1/experimental/README.md)
+  brought this to 712.98 ms but reserved 8,448 MiB. The [overlap experiment](../lab/pk1/overlap/README.md)
+  gave 729.69 ms. At 32 clients with threshold 256, prefill medians were 2454.63, 2433.71 and 2448.32 ms
+  respectively. The three seeds' first-token digests agreed. Neither memory experiment is enabled in the product.
+* In the CUDA conversion test, both Q6_K candidates matched the original FP16 bits and guard regions for
+  1, 7, 8, 9, 101, 20,480 and 512,000 blocks. For the largest case the old converter took 471.70 microseconds,
+  paired reads with four half2 stores took 239.59 and a single 16-byte store took 285.63. PK6 uses paired reads.
+  SV5 reuses the last compiled vocabulary regex on each thread. It retains no text or token IDs. On the pod,
+  32-request adaptive rendering took 19.83 ms before and 5.99 ms after (six pairs per build). In a local
+  differential check with five vocabularies, 250 inputs and two locales, all token IDs agreed across builds
+  in serial and with six threads.
+* The agent selected 32 streams over 8, 16 and 64. The first quality check took 476.7 s. Reusing the loaded
+  weights and measured W4 plan across layouts and fixing the cuBLAS threshold reduced this to 170.6 s in the
+  second run. Both completed four fresh qualification stages. The split-KV likelihood ratio was 0.994046
+  over 16 chunks and both reference and candidate scored 18/18. The hardware controller made the width and
+  dispatch choices. The experimenter set the draft option, cuBLAS threshold and gather interval.
+
+All four IronMule runs used `--agent on --no-thinking`, 2,048 tokens per stream, automatic sequence count, the Pilot
+and the generated W4 plan, with external admission learning disabled. The first run used the new W4 search and
+the existing calibration lifecycle. The second fixed cuBLAS at 128 rows, enabled group drafts, reused a model
+within each calibration search and shortened the burst quiet period from 25 to 12 ms. Two 32-client bursts split,
+so the third restored the default 25 ms. It also enabled early prefill and included the SV5 and PK6 builds.
+The fourth used the same build with early prefill disabled to check the first visible pause. It passed four new
+qualification stages in 170.1 seconds. With the patched CUDA build active and the model file available locally, reproduce the fourth run
+in a fresh state directory as follows. Keep the service on loopback with `IRONMULE_COMPARE_LOCAL_KEY` unset for this local client.
+
+```bash
+state=$(mktemp -d)
+python -m ironmule_cli setup --state-dir "$state" --mode server
+export IRONMULE_GGML_SEQ_CTX=2048 IRONMULE_ADMISSION_LEARN=0
+export IRONMULE_GROUP_DRAFT=1 IRONMULE_CUBLAS_MIN_ROWS=128 IRONMULE_EARLY_PREFILL=0
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m ironmule_cli serve --gguf /models/Qwen3-32B-Q4_K_M.gguf \
+    --state-dir "$state" --agent on --no-thinking --api-key-env IRONMULE_COMPARE_LOCAL_KEY --host 127.0.0.1 --port 8866
+```
+
+The numbers below are median output tokens/s and median per-wave p95 first-content latency in milliseconds.
+The ranges use the four historical medians. The same seeds permit comparisons by workload only.
+
+| Configuration | 1 client | 8 clients | 32 clients |
+| --- | ---: | ---: | ---: |
+| [Archived vLLM pod 21](../lab/pk1/results/a100-vllm-awq-pod21.jsonl) | 51.78 / 206.1 | 183.27 / 866.3 | 273.18 / 3022.8 |
+| vLLM pods 17, 19, 20, 21 | 51.78–54.08 / 177.6–215.6 | 183.27–197.53 / 767.8–866.3 | 272.26–293.37 / 2785.3–3039.3 |
+| [IronMule, initial](../lab/pk1/results/a100-ironmule-http-20261211-base.jsonl) | 100.33 / 236.8 | 166.30 / 886.0 | 272.83 / 2748.0 |
+| [IronMule, group drafts](../lab/pk1/results/a100-ironmule-http-20261211-fast.jsonl) | 99.39 / 236.7 | 193.89 / 799.8 | 269.25 / 2769.0 |
+| [IronMule, SV5 and PK6, early prefill](../lab/pk1/results/a100-ironmule-http-20261211-tuned.jsonl) | 100.17 / 228.8 | 192.71 / 775.3 | 278.12 / 2653.1 |
+| [IronMule, SV5 and PK6, ordinary streaming](../lab/pk1/results/a100-ironmule-http-20261211-steady.jsonl) | 100.33 / 229.4 | 196.01 / 783.4 | 283.33 / 2611.3 |
+
+The fourth configuration exceeded pod 21's median rates by 93.76%, 6.95% and 3.72%. Its first single-client wave
+ran at 56.20 tokens/s, then 100.33 and 100.35 after the draft index had seen more traffic. The one-client p95
+was 23.3 ms worse than pod 21. At 32 clients p95 improved, but median first-token time was 2603.9 ms against
+1706.8 ms. The eight- and 32-client rates remain inside the archive range and below the fastest pod by 0.77%
+and 3.42%. There is no same-device or general vLLM win here.
+
+Each configuration answered 18/18 on all nine factual passes. The last two configurations had equal text digests
+for all nine timed waves. Each server reported 307 completed HTTP requests and no failed or cancelled requests
+through its main comparison. See [recorded settings and qualification](../lab/pk1/results/a100-settings-20261211.json)
+and [follow-up timing and harder questions](../lab/pk1/results/a100-followup-20261211.json).
+
+* In one fresh streaming wave per load after the harder checks (seed 774012 plus width), early prefill produced
+  p95 first-to-second visible gaps of 610.0 ms at 8 and 2221.7 ms at 32. With ordinary streaming they were
+  25.8 and 60.6 ms, respectively. Keep early prefill off for this mix. First tokens arrive later on short
+  requests, and visible output then continues more smoothly. On the harder shared-document workload the
+  ordinary mode still paused for 841.2 and 1131.7 ms at p95. Investigate staggered admissions and split prefill.
+* The harder workload (seeds 7309 and 7333) scored 27/36 at eight and 28/36 at 32 clients in each configuration.
+  No vLLM reference exists for that test. In a [separate diagnostic](../lab/pk1/results/a100-inventory-20261211.json)
+  the six inventory questions from seed 7309 all reached the 32-token limit. At 128 tokens all six ended naturally.
+  Four ended with the expected number, but none returned a valid complete answer under the original grader.
+  No grade was changed. Keep strict formatting and arithmetic accuracy separate in future analysis.
+* Total pod lifetime was 2,641 seconds including preparation, compilation, serving and follow-up work.
+  The GPU and temporary disk cost approximately USD 1.61 at the quoted hourly rates. Termination was verified.
+
+### 2026-12-12, A100 signed rotation and group drafts
+
+Only IronMule ran. The comparison uses the [same four November vLLM 0.11.0
+AWQ-Marlin records](COMPARE.md#comparing-one-ironmule-server-with-the-a100-archive)
+and the Qwen3-32B Q4_K_M GGUF from the December 11 test
+(SHA-256 `efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689`).
+One A100 SXM4 80 GB at 400 W, AMD EPYC 7713, CUDA 12.8.93, driver 595.112.13,
+Python 3.11.11. The server used 28 CPU threads, 2,048 tokens per stream (1,280 for `short`, `chat` and `balanced`),
+`--agent on --no-thinking`, packed prompts, PK6 and SV5, a 128-row cuBLAS
+threshold (256 for `chat`) and a 25 ms burst quiet period. Admission learning was off.
+Control and rotate had early first-token callbacks disabled. The later
+profiles enabled them. Labels in the files identify separate fresh starts.
+
+- **Kernel search.** The controller timed W4 candidates for this device and model.
+  The search added 47 variants for 17–32 rows. New variants won all eight
+  24-row shapes and two of eight 32-row shapes. Across [40 selected kernels](../lab/pk1/results/a100-w4-20261212.json)
+  the largest relative error was 0.000765 or less against a 0.004 limit.
+- **Drafts.** Both starts enabled `IRONMULE_GROUP_DRAFT=1 IRONMULE_GROUP_TAIL=1`.
+  Spare rows in a step can check predictions from other answers, including near
+  the end of a burst. The target model verifies each token. A full 32-client
+  step has no spare rows. The controller measures the price of each width.
+  Repeated prompt patterns can accelerate later waves, especially at one client.
+- **Control.** The agent selected 32 streams after checking 8, 16, 32 and 64.
+  Qualification took 182.0 s. [HTTP control](../lab/pk1/results/a100-ironmule-http-20261212-base.jsonl)
+  medians were 101.43, 194.22 and 279.19 output tokens/s. At eight and 32 the
+  control did not reach 10% above pod 21. On a different A100 on December 11,
+  the previous build scored 100.33, 196.01 and 283.33. This comparison does
+  not isolate an improvement from the new drafts or W4 choices.
+- **Prefill experiment.** Unlike I81 and I82, this trial applies the same
+  signed orthogonal transform to the two operands of eligible feed-forward up
+  and gate projections before row-wise INT8 quantization. It keeps decode and
+  output projections out of the rotation. The cache reserves 15.64 GiB and
+  automatic width search stops at 32 streams. The [cuBLASLt search](../lab/pk1/results/a100-lt-20261212.log)
+  selected alternatives for 42 of 75 shapes after an initial 36 of 65 probe.
+  The second search includes 512 and 513 rows to exercise the scored text.
+  The operator enabled both trials together. Their individual serving effects
+  were not isolated. A separate GPU check compared 660,480 signed transform
+  coefficients with a CPU matrix and checked 3,302,400 INT32 outputs and guard regions.
+- **Rotate.** The controller chose 32 over 8 and 16 streams. The quality
+  gate took 183.1 s. The split-KV run recorded 2,048 rotation and 1,024
+  cuBLASLt calls during scoring. The reference had neither optimization.
+  The perplexity ratio over 16 chunks was 0.993437 (95% interval 0.985060–0.999701).
+  Reference, reference repeat and candidate scored 18/18. The maximum admitted
+  upper bound is 1.005. This server used FP16 KV. GPU memory reached 78,169 MiB.
+- **Larger experiment.** Switching to Q8_0 KV makes room to rotate the down
+  projection and optionally the query projection. Initial 128-point groups
+  with a rescaled 32-point remainder in the down projection failed the 16-chunk
+  diagnostic both without and with query rotation (upper bounds 1.00720 and
+  1.00932). These were discarded before serving. With 25 groups of 1,024
+  channels, a query projection and all 25,600 down-projection channels covered,
+  the diagnostic upper bound fell to 1.00148. The independent CUDA check also
+  passed on 97,280 more query inputs and 230,400 down inputs, 201,728 additional
+  accumulator outputs and all guards. The first server attempt dropped
+  `kv_q8` from the tuning result and the gate rejected the settings before
+  serving. The tuner now preserves the measured format. A regression test
+  checks that the ranked settings match the measured ones.
+
+[HTTP results for rotate](../lab/pk1/results/a100-ironmule-http-20261212-rotate.jsonl)
+are medians over three waves for each load. Each wave used 32 generated
+tokens per request and 1,908 input tokens per eight requests. All nine waves
+scored 18/18. There were 307 requests including warmup and the factual checks,
+zero errors and zero cancellations. The first single-client wave reached
+58.38 tokens/s, followed by 109.14 and 109.13.
+
+| Clients | Rotate tok/s | Gain over pod 21 | Gain over fastest archive | First text p50 / p95 (ms) | Pod 21 p50 / p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 109.13 | 110.76% | 101.79% | 110.4 / 180.9 | 135.1 / 206.1 |
+| 8 | 207.32 | 13.12% | 4.96% | 646.5 / 650.1 | 864.1 / 866.3 |
+| 32 | 302.14 | 10.60% | 2.99% | 2,336.3 / 2,345.2 | 1,706.8 / 3,022.8 |
+
+At 32 clients, the median wait for first text increased against pod 21.
+For a separate fresh mix, the first-to-second p95 gap was 631 ms at eight
+clients and 37 ms at 32. In the [harder workload](../lab/pk1/results/a100-followup-20261212.json)
+both control and rotate scored 27/36 at eight and 28/36 at 32. Both missed
+all six inventory problems at each load. There is no archived comparator
+for that workload. A separate [overload and recovery test](../lab/pk1/results/a100-recovery-20261212.json)
+changed load through 1, 8, 32, 64, 8 and 1 on the same rotate worker with
+64-token limits. All 128 generation requests reached their limits and all
+108 additional short answers were correct. First visible p95 rose to 6.80 s
+at 64 clients and returned to 646 ms at eight. No request failed or was cancelled.
+
+The larger experiment initially requested the cuBLASLt plan as well. On
+the scored chunks it recorded 4,096 rotated GEMMs, including 1,024 down and
+1,024 query projections, but zero cuBLASLt dispatches. The new launch check
+disqualified this configuration even with 18 correct answers. We started the
+`wide` profile in a new state directory with the extra plugin disabled. It uses
+ordinary cuBLAS for the remaining large matrices, early first-token callbacks
+and Q8_0 KV. The gate still requires the three rotation counters. The
+[reproduction guide](../lab/pk1/rotate/README.md) lists the available profiles.
+
+The [wide profile, labeled full](../lab/pk1/results/a100-ironmule-http-20261212-full.jsonl)
+passed the gate in 152.7 s (upper ratio 1.00148, 18/18) and selected 32 streams.
+It reached 102.91, 223.36 and 291.86 tokens/s. At eight clients this is 13.08%
+above the fastest archived vLLM median. At 32 the prefill median fell to 2.00 s,
+but the 31 decode steps took 1.34 s instead of roughly 1.00 s with FP16 KV.
+The p50 / p95 first-text wait at 32 fell to 1,173 / 2,108 ms. The p95
+first-to-second gap on the separate cadence test rose to 1,784 ms. Peak observed
+memory was 81,089 MiB. [Overload and recovery](../lab/pk1/results/a100-recovery-20261212-wide.json)
+completed 236 requests with no failure, cancellation or factual miss. The
+harder questions still scored 27/36 and 28/36. This profile missed the 32-client
+rate target even against pod 21.
+
+We tried retaining FP16 KV by computing the rotated down weights one matrix
+at a time while caching the query projections. It failed the numerical
+diagnostic (upper 1.01868). Removing query rotation brought the upper bound
+to 1.00376 in the FFN-only probe. The `bounded` profile reserves space for
+128 up and gate matrices and 20 down matrices. The other down matrices use
+temporary storage on calls of at least 512 rows. This experiment also disables
+prefix reuse to avoid tiny partial batches from unequal prefix matches.
+Early callbacks remain on. The isolated changes have no separate HTTP result.
+
+**Rejected after serving.** The [bounded profile, labeled mix](../lab/pk1/results/a100-ironmule-http-20261212-mix.jsonl)
+passed the 180.1 s startup gate with 18/18 and an upper ratio of 1.00376.
+It then missed `20263169:arithmetic-2` in the last 32-client wave, scoring
+17/18. The other eight waves scored 18/18. Its medians of 98.39, 219.30
+and 321.18 tokens/s do not qualify. At 32 clients the first-text p50 / p95
+was 1,289 / 2,153 ms and the separate p95 first gap reached 1,660 ms.
+Harder scores remained 27/36 and 28/36. A later [recovery run](../lab/pk1/results/a100-recovery-20261212-bounded.json)
+completed 236 requests with 108/108 checks. That does not undo the miss.
+
+**Shorter context.** Reducing the per-stream limit to 1,280 tokens frees
+6 GiB of FP16 KV capacity at 32 streams. The [short profile](../lab/pk1/results/a100-ironmule-http-20261212-short.jsonl)
+uses 23.46 GiB for all FFN projections. Prefix reuse is back on. The 151.0 s
+startup check passed (upper 1.00376). Rates of 113.93, 223.35 and 327.93
+tokens/s exceeded every archived median by 10%, with lower p95 first-text
+latency at each load. **Rejected** because the same arithmetic answer failed
+again in the last wave. The harder workload scored 27/36 and 28/36. The
+separate p95 first gap reached 1,777 ms at 32. The [recovery test](../lab/pk1/results/a100-recovery-20261212-short.json)
+completed 236 requests with 108/108 correct short answers.
+
+**Larger minimum matrix.** The `chat` trial raises the cuBLAS and rotation
+threshold from 128 to 256 rows. It retains the 1,280-token limit, prefix reuse,
+early callbacks and FP16 KV. This keeps more small matrices on the standard
+path. The rule uses matrix size only. We chose the threshold after seeing
+the arithmetic miss. The [hardware plan](../lab/pk1/results/a100-settings-20261212.json)
+was measured on this GPU. The W4 library and dispatch table from `short`
+were reused byte for byte. All four quality stages ran again in 152.6 s.
+There were 3,072 rotation calls including 1,024 down projections. Over 16 chunks
+the perplexity ratio was 0.998329 (95% interval 0.991986–1.003758).
+For an independent check we fixed 90 new arithmetic and 90 new extraction
+prompts before the HTTP test, excluding the previous prompt texts.
+
+The [chat profile](../lab/pk1/results/a100-ironmule-http-20261212-chat.jsonl)
+completed 307 requests including the warmup and 162 graded answers.
+It passed all nine factual batches. At one client, the three waves reached
+60.16, 113.61 and 112.35 tokens/s. At eight the first wave reached only
+178.91, below the last archived vLLM median. The following two reached
+213.84 and 204.81. Medians were as follows.
+
+| Clients | Chat tok/s | Gain over pod 21 | Gain over fastest archive | First text p50 / p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 112.35 | 116.98% | 107.75% | 103.2 / 164.5 |
+| 8 | 204.81 | 11.75% | 3.69% | 501.2 / 721.7 |
+| 32 | 321.06 | 17.53% | 9.44% | 1,203.7 / 2,130.4 |
+
+Median first text and p95 both improved against all four archived pods.
+The [cadence test](../lab/pk1/results/a100-followup-20261212.json) showed
+a 468 ms first gap at eight and 1,843 ms at 32 (p95).
+On the harder workload it scored 27/36 and 28/36. The separate
+[overload run](../lab/pk1/results/a100-recovery-20261212-chat.json)
+completed 236 requests without a cancellation, error or missed answer.
+At 64 clients p95 first text rose to 6.36 s and fell back to 742 ms at eight.
+All [180 additional questions](../lab/pk1/results/a100-holdout-20261212-chat.json)
+passed and all answers ended naturally. These follow-ups have no vLLM records.
+
+**Separate projection thresholds.** The `balanced` profile returns the general
+cuBLAS threshold to 128 rows and keeps the 256-row INT8 threshold on the down
+projection alone. This targets small prompt matrices where the higher global
+threshold slowed prefill at eight clients. All prompts, output limits, grades
+and seeds are unchanged. The follow-up uses the same 180 questions as `chat`.
+
+The [balanced profile](../lab/pk1/results/a100-ironmule-http-20261212-balanced.jsonl)
+passed four fresh stages in 149.1 s with the same upper ratio of 1.00376.
+The native counters recorded 3,072 rotation calls, including 1,024 down
+projections. Peak observed memory was 79,913 MiB. The controller chose
+32 streams. All 307 requests completed and all nine waves passed 18/18.
+The single-client rates were 59.65, 109.95 and 110.53 tokens/s.
+
+| Clients | Balanced tok/s | Gain over pod 21 | Gain over fastest archive | First text p50 / p95 (ms) | Fastest archive p50 / p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 109.95 | 112.34% | 103.31% | 101.7 / 163.6 | 109.9 / 177.6 |
+| 8 | 216.54 | 18.15% | 9.62% | 383.3 / 604.9 | 766.6 / 767.8 |
+| 32 | 320.09 | 17.17% | 9.11% | 1,195.6 / 2,139.3 | 1,514.6 / 2,785.3 |
+
+The three-load 10% criterion holds against pods 20 and 21. Every wave
+also beat pod 21's corresponding median rate by at least 10%. Against
+the fastest archive the remaining gaps are 4.04 ms per eight-client wave
+and 25.94 ms per 32-client wave, within the observed timing variation.
+The separate p95 first gap reached 469 ms at eight clients and 1,780 ms
+at 32. The harder workload still scored 27/36 and 28/36.
+
+The [overload run](../lab/pk1/results/a100-recovery-20261212-balanced.json)
+completed all 236 requests without errors or cancellations. All 128 timed
+answers reached 64 tokens and all 108 checks passed. The first-text p95
+rose to 6.44 s at 64 clients and returned to 617 ms at eight clients.
+All [180 additional answers](../lab/pk1/results/a100-holdout-20261212-balanced.json)
+passed and ended naturally. This set was fixed before measuring `chat`
+and reused unchanged for `balanced`. The two profiles share the same W4
+table. Their prefill thresholds are operator decisions. The controller
+did not learn these thresholds autonomously.
+
+The trials used manually staged builds. The convenience script now reproduces
+the flags and build steps. Its dry run was checked locally. A complete run
+of that script from a clean checkout on a GPU remains untested.
+The A100 and temporary storage ran for 3,978 seconds at USD 2.198 per hour
+(approximately USD 2.43). Termination and zero running costs were verified.
+
+### 2026-12-12, A100 shared FFN inputs
+
+The experimental [swift profile](../lab/pk1/rotate/README.md#run-locally)
+reuses a rotated INT8 input for the gate and up projections within the same
+CUDA graph execution. The thresholds match `balanced`. This trial also
+disabled prefix reuse and reduced the burst quiet period from 25 to 20 ms.
+The operator selected these changes together. Their individual effects
+cannot be separated from each other or the change of host.
+
+One A100 SXM4 80 GB at 400 W, AMD EPYC 7763, driver 595.112.07, CUDA 12.8.93,
+Python 3.11.11, 28 CPU threads. The [W4 search](../lab/pk1/results/a100-w4-20261212-swift.json)
+took 41.5 s. The [settings and qualification](../lab/pk1/results/a100-settings-20261212.json)
+record 1,024 shared input hits over the 16 scored chunks, a perplexity ratio
+of 0.99833 (interval 0.99199–1.00376) and 18/18 facts. The server selected
+32 streams with separate FP16 KV caches, flash attention and a 1,280-token
+limit including the answer. Admission learning was off.
+
+[Three HTTP waves](../lab/pk1/results/a100-ironmule-http-20261212-swift.jsonl)
+per load used the same Qwen3-32B Q4_K_M GGUF and 32-token protocol as above.
+The comparison uses the fastest archived vLLM 0.11.0 AWQ-Marlin medians
+([pod 19](../lab/pk1/results/a100-vllm-awq-pod19.jsonl), separate A100).
+Only IronMule ran in this trial. TTFT columns report the median of each
+wave statistic in milliseconds.
+
+| Clients | Output tokens/s by wave | Median | vs fastest | TTFT p50 / p95 | vLLM p50 / p95 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 53.51, 100.03, 106.75 | 100.03 | +84.97% | 118.5 / 161.3 | 109.9 / 177.6 |
+| 8 | 217.42, 241.03, 257.26 | 241.03 | +22.02% | 363.3 / 579.4 | 766.6 / 767.8 |
+| 32 | 329.63, 331.00, 318.42 | 329.63 | +12.36% | 1,207.3 / 2,043.1 | 1,514.6 / 2,785.3 |
+
+The medians cleared the 10% throughput target with no p95 TTFT regression
+and 162/162 short checks. The first single-client and last 32-client waves
+fell below that margin. Repeated patterns help draft reuse. Three waves
+do not establish a lower bound for fresh traffic.
+
+The [separate streaming and stress tests](../lab/pk1/results/a100-followup-20261212.json)
+showed p95 first gaps of 460 ms at eight clients and 1,686 ms at 32 on the
+timing workload. The harder tasks scored 27/36 and 28/36, with errors on
+inventory, routing and revisions. The [overload test](../lab/pk1/results/a100-recovery-20261212-swift.json)
+stepped through 1, 8, 32, 64, 8 and 1 clients. All 236 requests completed
+including 108 correct checks. All [180 additional arithmetic and extraction answers](../lab/pk1/results/a100-holdout-20261212-swift.json)
+passed. These tests do not establish equal quality on open-ended tasks.

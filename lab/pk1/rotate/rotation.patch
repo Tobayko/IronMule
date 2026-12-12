@@ -1,0 +1,182 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -528,7 +528,10 @@
+
+ // cuda buffer
+
++#include "rotation.cuh"
++
+ struct ggml_backend_cuda_buffer_context {
++    rotation_cache rotated;
+     int device;
+     void * dev_ptr = nullptr;
+     std::string name;
+@@ -539,6 +542,7 @@
+     }
+
+     ~ggml_backend_cuda_buffer_context() {
++        rotated.release(device);
+         CUDA_CHECK(cudaFree(dev_ptr));
+     }
+ };
+@@ -581,6 +585,7 @@
+ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, uint8_t value, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->rotated.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemsetAsync((char *)tensor->data + offset, value, size, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -589,6 +594,7 @@
+ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->rotated.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemcpyAsync((char *)tensor->data + offset, data, size, cudaMemcpyHostToDevice, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -606,6 +612,7 @@
+     if (ggml_backend_buffer_is_cuda(src->buffer)) {
+         ggml_backend_cuda_buffer_context * src_ctx = (ggml_backend_cuda_buffer_context *)src->buffer->context;
+         ggml_backend_cuda_buffer_context * dst_ctx = (ggml_backend_cuda_buffer_context *)dst->buffer->context;
++        dst_ctx->rotated.invalidate();
+         if (src_ctx->device == dst_ctx->device) {
+             CUDA_CHECK(cudaMemcpyAsync(dst->data, src->data, ggml_nbytes(src), cudaMemcpyDeviceToDevice, cudaStreamPerThread));
+         } else {
+@@ -626,6 +633,7 @@
+ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+
++    ctx->rotated.invalidate();
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemsetAsync(ctx->dev_ptr, value, buffer->size, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -1375,7 +1383,58 @@
+     } else if (fast_fp16_hardware_available(cc) && use_fp16) {
+         // convert src0 and src1 to fp16, multiply as fp16, convert dst to fp32
+         ggml_cuda_pool_alloc<half> src0_as_f16(ctx.pool(id));
+-        if (src0->type != GGML_TYPE_F16) {
++        ggml_cuda_pool_alloc<int8_t> down_scratch(ctx.pool(id));
++        const int8_t * rotated = nullptr;
++        const int mode = rotation_mode();
++        // Twenty fixed down slots fit alongside the original FP16 KV capacity.
++        int layer = -1;
++        const bool temporary = mode == 6 && ne00 == rotation_n &&
++            (sscanf(src0->name, "blk.%d.", &layer) != 1 || layer < 0 || layer >= 20);
++        // Mode 7 keeps small contractions in the original precision, independently of expansion.
++        const bool down = mode >= 4 && (!temporary || src1_ncols >= 512) &&
++            (mode < 7 || src1_ncols >= 256) && ne00 == rotation_n && row_diff == rotation_k &&
++            (src0->type == GGML_TYPE_Q4_K || src0->type == GGML_TYPE_Q6_K) && strstr(src0->name, ".ffn_down.weight");
++        const bool query = mode == 5 && ne00 == rotation_k && row_diff == 8192 &&
++            src0->type == GGML_TYPE_Q4_K && strstr(src0->name, ".attn_q.weight");
++        const bool expand = mode && ne00 == rotation_k && row_diff == rotation_n && src0->type == GGML_TYPE_Q4_K &&
++            ((mode != 3 && strstr(src0->name, ".ffn_up.weight")) ||
++             (mode != 2 && strstr(src0->name, ".ffn_gate.weight")));
++        if ((expand || down || query) && ironmule_pk2_min_rows() > 0 && src1_ncols >= ironmule_pk2_min_rows() &&
++            src1_ncols <= 8192 && cc == 800 && ggml_backend_cuda_get_device_count() == 1 &&
++            row_low == 0 && row_diff == ldc && ne10 == ne00 &&
++            src0->ne[2] == 1 && src0->ne[3] == 1 &&
++            src1->ne[2] == 1 && src1->ne[3] == 1 && src0->view_src == nullptr && src0->data == src0_dd_i &&
++            src0->buffer && ggml_backend_buffer_is_cuda(src0->buffer) &&
++            ggml_backend_buffer_get_usage(src0->buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS) {
++            auto * owner = (ggml_backend_cuda_buffer_context *) src0->buffer->context;
++            cudaStreamCaptureStatus capture;
++            CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
++            GGML_ASSERT(capture == cudaStreamCaptureStatusNone && owner->device == id);
++            const auto prepare = [&](int8_t * slot) {
++                const int ne = row_diff * ne00;
++                if (!temporary) src0_as_f16.alloc(ne);
++                if (src0->type == GGML_TYPE_Q6_K)
++                    ironmule_pk6_q6_K_f16<<<ne/(8*QK_K), 256, 0, stream>>>(
++                        (const block_q6_K *) src0_dd_i, src0_as_f16.get(), ne/QK_K);
++                else
++                    ironmule_dequant_q4_K_f16<<<ne/(8*QK_K), 256, 0, stream>>>(
++                        (const block_q4_K *) src0_dd_i, src0_as_f16.get(), ne/QK_K);
++                if (down) rotate_down<<<row_diff, 800, 0, stream>>>(src0_as_f16.get(), slot, (float *)(slot + ne));
++                else rotate_rows<<<row_diff, 256, 0, stream>>>(src0_as_f16.get(), slot, (float *)(slot + ne));
++            };
++            const size_t bytes = row_diff * (ne00 + sizeof(float));
++            if (temporary) {
++                // Rebuild only this layer's down projection. Keep the 2,048-token FP16 KV cache.
++                // Allocate after the temporary half buffer so the pool frees in reverse order.
++                src0_as_f16.alloc(row_diff * ne00);
++                down_scratch.alloc(bytes);
++                prepare(down_scratch.get());
++                rotated = down_scratch.get();
++            } else {
++                rotated = owner->rotated.get(src0_dd_i, stream, bytes, prepare);
++            }
++        }
++        if (!rotated && src0->type != GGML_TYPE_F16) {
+             const to_fp16_cuda_t to_fp16_cuda = ggml_get_to_fp16_cuda(src0->type);
+             GGML_ASSERT(to_fp16_cuda != nullptr);
+             size_t ne = row_diff*ne00;
+@@ -1430,6 +1489,52 @@
+                               : src1_kept != nullptr ? src1_kept : src1_as_f16.get();
+
+         CUBLAS_CHECK(cublasSetStream(ctx.cublas_handle(id), stream));
++
++        if (rotated) {
++            // The up and gate projections can consume the same transformed activation.
++            // Use one stream-owned scratch region per weight buffer. Its contents are
++            // valid only for this exact input in this graph invocation.
++            auto & cache = ((ggml_backend_cuda_buffer_context *) src0->buffer->context)->rotated;
++            ggml_cuda_pool_alloc<int8_t> temp(ctx.pool(id));
++            ggml_cuda_pool_alloc<float> scales(ctx.pool(id));
++            int8_t * x;
++            float * xs;
++            bool reuse = false;
++            const size_t count = size_t(src1_ncols) * ne10;
++            if (mode == 8 && expand && src1_kept && stream && stream == cache.owner_stream) {
++                x = cache.activation;
++                xs = (float *)(x + size_t(8192)*rotation_k);
++                const auto epoch = ironmule_graph_epoch.load(std::memory_order_relaxed);
++                reuse = cache.node == src1 && cache.input == src1_ddf_i && cache.count == count &&
++                        cache.epoch == epoch && cache.half_input == src1_kept;
++                cache.node = src1;
++                cache.input = src1_ddf_i;
++                cache.half_input = src1_kept;
++                cache.count = count;
++                cache.epoch = epoch;
++            } else {
++                temp.alloc(count);
++                scales.alloc(src1_ncols);
++                x = temp.get();
++                xs = scales.get();
++            }
++            if (reuse) reuse_calls.fetch_add(1, std::memory_order_relaxed);
++            else if (down) rotate_down<<<src1_ncols, 800, 0, stream>>>(src1_ptr, x, xs);
++            else rotate_rows<<<src1_ncols, 256, 0, stream>>>(src1_ptr, x, xs);
++            const int one = 1, zero = 0;
++            CUBLAS_CHECK(cublasGemmEx(ctx.cublas_handle(id), CUBLAS_OP_T, CUBLAS_OP_N,
++                row_diff, src1_ncols, ne10, &one, rotated, CUDA_R_8I, ne00, x, CUDA_R_8I, ne10,
++                &zero, dst_dd_i, CUDA_R_32I, ldc, CUBLAS_COMPUTE_32I, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
++            const float * ws = (const float *)(rotated + row_diff * ne00);
++            rotation_out<<<dim3(row_diff/256, src1_ncols), 256, 0, stream>>>(dst_dd_i, ws, xs, row_diff);
++            if (down) down_calls.fetch_add(1, std::memory_order_relaxed);
++            if (query) q_calls.fetch_add(1, std::memory_order_relaxed);
++            CUDA_CHECK(cudaGetLastError());
++            if (!rotation_calls.fetch_add(1, std::memory_order_relaxed)) {
++                GGML_LOG_INFO("IronMule: signed Hadamard INT8 FFN prefill mode %d\n", mode);
++            }
++            return;
++        }
+
+         if (GGML_CUDA_CC_IS_CDNA(cc) || GGML_CUDA_CC_IS_RDNA4(cc) || ironmule_pk2_min_rows() > 0) {
+             const float alpha = 1.0f;
+@@ -2739,6 +2844,7 @@
+
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+
++    ((ggml_backend_cuda_buffer_context *) buf->context)->rotated.invalidate();
+     CUDA_CHECK(cudaMemcpyAsync((char *)tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
+ }
+
+@@ -2777,6 +2883,7 @@
+         return false;
+     }
+
++    buf_ctx_dst->rotated.invalidate();
+     if (backend_src != backend_dst) {
+         // copy on src stream
+         if (cuda_ctx_src->device == cuda_ctx_dst->device) {

@@ -1,0 +1,422 @@
+{
+  "base": {
+    "pack": true,
+    "ubatch": 8192,
+    "kernel_mask": {
+      "tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ],
+      "q6k_tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ]
+    },
+    "cublas_min_rows": 256,
+    "argmax_only": true,
+    "early_prefill": false,
+    "column_batch": true,
+    "seqs": 32,
+    "seq_ctx": 2048,
+    "settings": {
+      "flash_attn": true,
+      "kv_unified": false,
+      "kv_f32": false
+    },
+    "threads": 14,
+    "prefix_reuse": true,
+    "max_rows": 16,
+    "collective": true,
+    "w4_table_sha256": "58103e6b68c09e59d7608938a0cbd0aa6e03f01d19e4621212f73a746e1818ec",
+    "gguf_sha256": "efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689",
+    "fresh_stages": 4,
+    "gate_s": 476.7,
+    "split_kv": {
+      "passes": true,
+      "ratio": 0.9940459236928927,
+      "interval": [
+        0.9851111812015977,
+        1.000845966611683
+      ],
+      "chunks": 16,
+      "factual": {
+        "version": "qg1-v3",
+        "seed": 0,
+        "shape": null,
+        "total": 18,
+        "reference_correct": 18,
+        "repeat_correct": 18,
+        "candidate_correct": 18,
+        "by_category": {
+          "arithmetic": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "extraction": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "facts": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          }
+        },
+        "passes": true
+      }
+    },
+    "http": {
+      "device": "gpu",
+      "completed_requests": 307,
+      "failed_requests": 0,
+      "cancelled_requests": 0
+    },
+    "group_draft": false,
+    "burst_quiet_ms": 25,
+    "pk6_sv5": false
+  },
+  "fast": {
+    "pack": true,
+    "ubatch": 8192,
+    "kernel_mask": {
+      "tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ],
+      "q6k_tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ]
+    },
+    "cublas_min_rows": "128",
+    "argmax_only": true,
+    "early_prefill": false,
+    "column_batch": true,
+    "seqs": 32,
+    "seq_ctx": 2048,
+    "settings": {
+      "flash_attn": true,
+      "kv_unified": false,
+      "kv_f32": false
+    },
+    "threads": 14,
+    "prefix_reuse": true,
+    "max_rows": 16,
+    "collective": true,
+    "w4_table_sha256": "58103e6b68c09e59d7608938a0cbd0aa6e03f01d19e4621212f73a746e1818ec",
+    "gguf_sha256": "efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689",
+    "fresh_stages": 4,
+    "gate_s": 170.6,
+    "split_kv": {
+      "passes": true,
+      "ratio": 0.9940459236928927,
+      "interval": [
+        0.9851111812015977,
+        1.000845966611683
+      ],
+      "chunks": 16,
+      "factual": {
+        "version": "qg1-v3",
+        "seed": 0,
+        "shape": null,
+        "total": 18,
+        "reference_correct": 18,
+        "repeat_correct": 18,
+        "candidate_correct": 18,
+        "by_category": {
+          "arithmetic": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "extraction": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "facts": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          }
+        },
+        "passes": true
+      }
+    },
+    "http": {
+      "device": "gpu",
+      "completed_requests": 307,
+      "failed_requests": 0,
+      "cancelled_requests": 0
+    },
+    "group_draft": true,
+    "burst_quiet_ms": 12,
+    "pk6_sv5": false
+  },
+  "tuned": {
+    "pack": true,
+    "ubatch": 8192,
+    "kernel_mask": {
+      "tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ],
+      "q6k_tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ]
+    },
+    "cublas_min_rows": "128",
+    "argmax_only": true,
+    "early_prefill": true,
+    "column_batch": true,
+    "seqs": 32,
+    "seq_ctx": 2048,
+    "settings": {
+      "flash_attn": true,
+      "kv_unified": false,
+      "kv_f32": false
+    },
+    "threads": 14,
+    "prefix_reuse": true,
+    "max_rows": 16,
+    "collective": true,
+    "w4_table_sha256": "58103e6b68c09e59d7608938a0cbd0aa6e03f01d19e4621212f73a746e1818ec",
+    "gguf_sha256": "efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689",
+    "fresh_stages": 4,
+    "gate_s": 168.6,
+    "split_kv": {
+      "passes": true,
+      "ratio": 0.9940459236928927,
+      "interval": [
+        0.9851111812015977,
+        1.000845966611683
+      ],
+      "chunks": 16,
+      "factual": {
+        "version": "qg1-v3",
+        "seed": 0,
+        "shape": null,
+        "total": 18,
+        "reference_correct": 18,
+        "repeat_correct": 18,
+        "candidate_correct": 18,
+        "by_category": {
+          "arithmetic": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "extraction": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "facts": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          }
+        },
+        "passes": true
+      }
+    },
+    "http": {
+      "device": "gpu",
+      "completed_requests": 307,
+      "failed_requests": 0,
+      "cancelled_requests": 0
+    },
+    "group_draft": true,
+    "burst_quiet_ms": 25,
+    "pk6_sv5": true
+  },
+  "steady": {
+    "pack": true,
+    "ubatch": 8192,
+    "kernel_mask": {
+      "tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ],
+      "q6k_tokens_served": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        16,
+        24,
+        32
+      ]
+    },
+    "cublas_min_rows": "128",
+    "argmax_only": true,
+    "early_prefill": false,
+    "column_batch": true,
+    "seqs": 32,
+    "seq_ctx": 2048,
+    "settings": {
+      "flash_attn": true,
+      "kv_unified": false,
+      "kv_f32": false
+    },
+    "threads": 14,
+    "prefix_reuse": true,
+    "max_rows": 16,
+    "collective": true,
+    "w4_table_sha256": "58103e6b68c09e59d7608938a0cbd0aa6e03f01d19e4621212f73a746e1818ec",
+    "gguf_sha256": "efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689",
+    "fresh_stages": 4,
+    "gate_s": 170.1,
+    "split_kv": {
+      "passes": true,
+      "ratio": 0.9940459236928927,
+      "interval": [
+        0.9851111812015977,
+        1.000845966611683
+      ],
+      "chunks": 16,
+      "factual": {
+        "version": "qg1-v3",
+        "seed": 0,
+        "shape": null,
+        "total": 18,
+        "reference_correct": 18,
+        "repeat_correct": 18,
+        "candidate_correct": 18,
+        "by_category": {
+          "arithmetic": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "extraction": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          },
+          "facts": {
+            "total": 6,
+            "reference_correct": 6,
+            "repeat_correct": 6,
+            "candidate_correct": 6,
+            "aa_difference": 0,
+            "passes": true
+          }
+        },
+        "passes": true
+      }
+    },
+    "http": {
+      "device": "gpu",
+      "completed_requests": 307,
+      "failed_requests": 0,
+      "cancelled_requests": 0
+    },
+    "group_draft": true,
+    "burst_quiet_ms": 25,
+    "pk6_sv5": true
+  }
+}

@@ -1,0 +1,272 @@
+{
+  "prompt_sha256": "f6f7980e98f759bd032bb924a75b838942f7a60568ff9f50166a5dd41a366699",
+  "limit": 32,
+  "concurrency_limit": 32,
+  "waves": [
+    {
+      "cases": [
+        "20270105:extraction-0",
+        "20270108:arithmetic-1",
+        "20270107:extraction-0",
+        "20270113:arithmetic-1",
+        "20270109:extraction-4",
+        "20270110:arithmetic-5",
+        "20270110:extraction-1",
+        "20270102:arithmetic-1",
+        "20270101:extraction-4",
+        "20270105:arithmetic-2",
+        "20270108:extraction-1",
+        "20270101:arithmetic-0",
+        "20270101:extraction-1",
+        "20270107:arithmetic-2",
+        "20270103:extraction-0",
+        "20270115:arithmetic-2",
+        "20270110:extraction-2",
+        "20270107:arithmetic-0"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270113:extraction-5",
+        "20270106:arithmetic-0",
+        "20270114:extraction-3",
+        "20270111:arithmetic-4",
+        "20270114:extraction-2",
+        "20270116:arithmetic-1",
+        "20270114:extraction-0",
+        "20270108:arithmetic-5",
+        "20270109:extraction-2",
+        "20270115:arithmetic-0",
+        "20270107:extraction-1",
+        "20270114:arithmetic-1",
+        "20270111:extraction-4",
+        "20270116:arithmetic-0",
+        "20270104:extraction-3",
+        "20270101:arithmetic-3",
+        "20270106:extraction-4",
+        "20270108:arithmetic-2"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270111:extraction-5",
+        "20270102:arithmetic-4",
+        "20270104:extraction-5",
+        "20270114:arithmetic-2",
+        "20270105:extraction-4",
+        "20270112:arithmetic-2",
+        "20270106:extraction-0",
+        "20270112:arithmetic-3",
+        "20270111:extraction-3",
+        "20270115:arithmetic-4",
+        "20270105:extraction-2",
+        "20270101:arithmetic-4",
+        "20270109:extraction-3",
+        "20270107:arithmetic-1",
+        "20270109:extraction-0",
+        "20270105:arithmetic-4",
+        "20270113:extraction-2",
+        "20270114:arithmetic-0"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270112:extraction-1",
+        "20270109:arithmetic-0",
+        "20270102:extraction-2",
+        "20270112:arithmetic-0",
+        "20270101:extraction-2",
+        "20270107:arithmetic-5",
+        "20270103:extraction-5",
+        "20270110:arithmetic-0",
+        "20270112:extraction-4",
+        "20270110:arithmetic-1",
+        "20270113:extraction-0",
+        "20270104:arithmetic-3",
+        "20270108:extraction-4",
+        "20270106:arithmetic-4",
+        "20270103:extraction-4",
+        "20270106:arithmetic-2",
+        "20270113:extraction-3",
+        "20270111:arithmetic-2"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270109:extraction-5",
+        "20270105:arithmetic-5",
+        "20270102:extraction-4",
+        "20270110:arithmetic-2",
+        "20270107:extraction-4",
+        "20270105:arithmetic-0",
+        "20270104:extraction-0",
+        "20270103:arithmetic-4",
+        "20270106:extraction-2",
+        "20270115:arithmetic-5",
+        "20270110:extraction-0",
+        "20270109:arithmetic-3",
+        "20270112:extraction-0",
+        "20270101:arithmetic-2",
+        "20270111:extraction-0",
+        "20270110:arithmetic-4",
+        "20270112:extraction-3",
+        "20270104:arithmetic-5"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270102:extraction-0",
+        "20270107:arithmetic-4",
+        "20270105:extraction-3",
+        "20270103:arithmetic-3",
+        "20270102:extraction-3",
+        "20270102:arithmetic-5",
+        "20270102:extraction-5",
+        "20270114:arithmetic-3",
+        "20270113:extraction-4",
+        "20270104:arithmetic-4",
+        "20270107:extraction-5",
+        "20270106:arithmetic-5",
+        "20270108:extraction-0",
+        "20270113:arithmetic-0",
+        "20270108:extraction-2",
+        "20270104:arithmetic-2",
+        "20270113:extraction-1",
+        "20270108:arithmetic-0"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270108:extraction-5",
+        "20270115:arithmetic-1",
+        "20270101:extraction-5",
+        "20270114:arithmetic-5",
+        "20270103:extraction-1",
+        "20270106:arithmetic-3",
+        "20270114:extraction-4",
+        "20270113:arithmetic-5",
+        "20270104:extraction-2",
+        "20270112:arithmetic-5",
+        "20270106:extraction-5",
+        "20270108:arithmetic-3",
+        "20270107:extraction-2",
+        "20270106:arithmetic-1",
+        "20270115:extraction-0",
+        "20270102:arithmetic-2",
+        "20270101:extraction-3",
+        "20270104:arithmetic-0"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270112:extraction-5",
+        "20270111:arithmetic-1",
+        "20270109:extraction-1",
+        "20270111:arithmetic-3",
+        "20270105:extraction-1",
+        "20270110:arithmetic-3",
+        "20270110:extraction-4",
+        "20270103:arithmetic-5",
+        "20270102:extraction-1",
+        "20270115:arithmetic-3",
+        "20270115:extraction-5",
+        "20270111:arithmetic-5",
+        "20270107:extraction-3",
+        "20270104:arithmetic-1",
+        "20270103:extraction-3",
+        "20270103:arithmetic-1",
+        "20270104:extraction-1",
+        "20270101:arithmetic-5"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270104:extraction-4",
+        "20270113:arithmetic-3",
+        "20270115:extraction-4",
+        "20270103:arithmetic-0",
+        "20270110:extraction-5",
+        "20270108:arithmetic-4",
+        "20270110:extraction-3",
+        "20270109:arithmetic-5",
+        "20270115:extraction-3",
+        "20270112:arithmetic-4",
+        "20270111:extraction-1",
+        "20270109:arithmetic-1",
+        "20270115:extraction-2",
+        "20270109:arithmetic-4",
+        "20270106:extraction-3",
+        "20270114:arithmetic-4",
+        "20270103:extraction-2",
+        "20270111:arithmetic-0"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    },
+    {
+      "cases": [
+        "20270114:extraction-1",
+        "20270101:arithmetic-1",
+        "20270108:extraction-3",
+        "20270107:arithmetic-3",
+        "20270105:extraction-5",
+        "20270113:arithmetic-2",
+        "20270101:extraction-0",
+        "20270105:arithmetic-1",
+        "20270115:extraction-1",
+        "20270103:arithmetic-2",
+        "20270111:extraction-2",
+        "20270113:arithmetic-4",
+        "20270114:extraction-5",
+        "20270112:arithmetic-1",
+        "20270106:extraction-1",
+        "20270102:arithmetic-3",
+        "20270112:extraction-2",
+        "20270109:arithmetic-2"
+      ],
+      "missed": [],
+      "finish": {
+        "stop": 18
+      }
+    }
+  ],
+  "delta": {
+    "completed_requests": 180,
+    "failed_requests": 0,
+    "cancelled_requests": 0
+  }
+}
