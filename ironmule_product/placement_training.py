@@ -21,6 +21,7 @@ LEGACY_SCHEMA = "ironmule.placement.v1"
 RESPONSE_SCHEMA = "ironmule.placement.v2"
 SCHEMA = "ironmule.placement.v3"
 MAX_BACKGROUND = 4
+MAX_COMPLETION_RATIO = 0.95
 
 
 def signature(binding):
@@ -132,22 +133,73 @@ def _latency_weights(native, rows):
     return fitted
 
 
-def _compare_routes(native, policy, rows, schema):
-    totals = [0.0] * 4
+def _shortest(rows):
+    return [min(range(len(row["arms"])), key=row["case"][2].__getitem__) for row in rows]
+
+
+def _route_totals(rows, choices, reference, schema):
+    completion = first = 0.0
     counts, responses, changes = True, True if schema != LEGACY_SCHEMA else None, 0
-    for row in rows:
-        size, limit, queues = row["case"]
-        chosen = choose_route(native, policy, size, limit, queues)
-        ref = min(range(len(queues)), key=queues.__getitem__)
+    for row, chosen, ref in zip(rows, choices, reference, strict=True):
         base, actual = row["arms"][ref], row["arms"][chosen]
+        completion += actual[0]
+        first += actual[1]
         counts &= base[2] == actual[2]
         if responses is not None:
             responses &= row["outputs"][ref] == row["outputs"][chosen]
         changes += chosen != ref
-        for i, value in enumerate((actual[0], base[0], actual[1], base[1])):
-            totals[i] += value
-    return {"completion_ratio": totals[0] / totals[1], "first_token_ratio": totals[2] / totals[3],
+    return {"completion_ms": completion, "first_token_ms": first,
             "equal_output_counts": counts, "matching_responses": responses, "changed_routes": changes}
+
+
+def _score(actual, reference):
+    return {"completion_ratio": actual["completion_ms"] / reference["completion_ms"],
+            "first_token_ratio": actual["first_token_ms"] / reference["first_token_ms"],
+            "equal_output_counts": actual["equal_output_counts"],
+            "matching_responses": actual["matching_responses"], "changed_routes": actual["changed_routes"]}
+
+
+def _fixed_workers(rows, devices, refs, schema):
+    return {"cases": len(rows), "shortest_queue": _route_totals(rows, refs, refs, schema),
+            "workers": [{"worker": device, **_route_totals(rows, [i] * len(rows), refs, schema)}
+                        for i, device in enumerate(devices)]}
+
+
+def _matches_reference(totals):
+    return totals["equal_output_counts"] and totals["matching_responses"] is True
+
+
+def _holdouts(native, policy, training, holdouts, devices, schema):
+    """Freeze a fixed comparator before replay. Its results never decide what serves."""
+    fit = _fixed_workers(training, devices, _shortest(training), schema)
+    eligible = [i for i, worker in enumerate(fit["workers"]) if _matches_reference(worker)
+                and worker["first_token_ms"] <= fit["shortest_queue"]["first_token_ms"]]
+    fixed = min(eligible, key=lambda i: fit["workers"][i]["completion_ms"], default=None)
+    rounds, replay = [], []
+    used = set()
+    for rows in holdouts:
+        refs = _shortest(rows)
+        part = _fixed_workers(rows, devices, refs, schema)
+        choices = [choose_route(native, policy, *row["case"]) for row in rows]
+        used.update(choices)
+        adaptive = _route_totals(rows, choices, refs, schema)
+        rounds.append(_score(adaptive, part["shortest_queue"]))
+        part["adaptive"] = adaptive
+        usage = Counter(choices)
+        for i, worker in enumerate(part["workers"]):
+            worker.update(adaptive_choices=usage[i],
+                          adaptive_completion_ratio=adaptive["completion_ms"] / worker["completion_ms"],
+                          adaptive_first_token_ratio=adaptive["first_token_ms"] / worker["first_token_ms"])
+        replay.append(part)
+    constant = devices[next(iter(used))] if len(used) == 1 else None
+    gain = None
+    if fixed is not None and all(_matches_reference(r["adaptive"]) and _matches_reference(r["workers"][fixed])
+                                 for r in replay):
+        gain = all(r["workers"][fixed]["adaptive_completion_ratio"] <= MAX_COMPLETION_RATIO
+                   and r["workers"][fixed]["adaptive_first_token_ratio"] <= 1 for r in replay)
+    return rounds, {"scope": "paired_replay", "training": fit,
+                    "selected_worker": devices[fixed] if fixed is not None else None,
+                    "holdout": replay, "constant_worker": constant, "adaptive_gain_vs_selected": gain}
 
 
 def qualify(native, trace):
@@ -171,7 +223,12 @@ def qualify(native, trace):
                   for w in (0.0, 0.25, 0.5)]
     if use_rewards and len(prices) > 1:
         candidates.append({**candidates[0], "method": "reward_policy", "reward_weights": native.fit_rewards(fitting)})
-    scores = [_compare_routes(native, c, selection, schema) for c in candidates]
+    refs = _shortest(selection)
+    base = _route_totals(selection, refs, refs, schema)
+    scores = []
+    for candidate in candidates:
+        choices = [choose_route(native, candidate, *row["case"]) for row in selection]
+        scores.append(_score(_route_totals(selection, choices, refs, schema), base))
     def rank(i):
         row = scores[i]
         admissible = row["equal_output_counts"] and row["matching_responses"] and row["first_token_ratio"] <= 1
@@ -183,11 +240,12 @@ def qualify(native, trace):
         policy["weights"] = _latency_weights(native, training)
         if policy["method"] == "reward_policy":
             policy["reward_weights"] = native.fit_rewards(training)
-    rounds = [_compare_routes(native, policy, rows[r * CASES:(r + 1) * CASES], schema)
-              for r in range(FIT_ROUNDS, ROUNDS)]
-    passed = all(r["completion_ratio"] <= 0.95 and r["first_token_ratio"] <= 1 and r["equal_output_counts"]
+    holdouts = [rows[r * CASES:(r + 1) * CASES] for r in range(FIT_ROUNDS, ROUNDS)]
+    rounds, fixed = _holdouts(native, policy, training, holdouts, binding["devices"], schema)
+    passed = all(r["completion_ratio"] <= MAX_COMPLETION_RATIO and r["first_token_ratio"] <= 1 and r["equal_output_counts"]
                  and r["matching_responses"] is not False for r in rounds)
-    return {**policy, "qualified": passed, "holdout": rounds, "identity": trace["identity"], "protocol": schema}
+    return {**policy, "qualified": passed, "holdout": rounds, "identity": trace["identity"], "protocol": schema,
+            "fixed_comparison": fixed}
 
 
 def remaining_idle_seconds(trace):

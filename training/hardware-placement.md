@@ -42,6 +42,23 @@ The initial campaign compares an empty queue and one request ahead. Subsequent c
 
 On one Linux CPU with independent one- and three-thread workers, an initial campaign rejected faster routes that changed some answers. After 32 short foreground requests arrived four at a time, IronMule independently learned the new queues, trained both candidates and selected the native latency model. The two fresh rounds used 48.68% and 55.47% of the shortest-queue completion time. Every chosen route matched the visible reference response and stop reason. A subsequent real request used the qualified route. The figures apply to these short SmolLM2-135M CPU fixtures. [Measurements and reproduction](../docs/LAB.md#2026-11-24-training-during-short-idle-windows-on-a-cpu-server)
 
+## How much did adapting to individual requests help?
+
+The [saved two-worker trace](../lab/placement/results/smollm2-cpu-reward-burst-v3.json) lets us compare routing strategies on the same recorded queues. Each cell gives the sum of completion times and the sum of first-token times in milliseconds for eight probes.
+
+| Held-out round | Shortest queue | Fixed one-thread worker | Fixed three-thread worker | Learned routing |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3,403 / 2,874 | 4,264 / 3,434 | 1,657 / 1,342 | 1,657 / 1,342 |
+| 2 | 3,445 / 2,907 | 4,086 / 3,362 | 1,911 / 1,493 | 1,911 / 1,493 |
+
+The controller found the faster worker and chose it in all 16 cases. A fixed three-thread choice gave the same times, visible answers, stop reasons and output counts. These measurements show a gain over the shortest queue. The recorded cases show no additional gain from adapting the choice per request. A live test would also have to measure how each policy changes subsequent queues.
+
+The `ironmule hardware train` command below recomputes `fixed_comparison` from the trace. The server saves the same report under `comparison.fixed_comparison`. The report has three parts.
+
+- `training` scores every fixed worker on the first 24 cases. `selected_worker` has the lowest summed completion time among workers that match the shortest queue's responses, stop reasons and output counts in every case and have no higher summed first-token time. Ties follow device order. The choice freezes before the two holdout rounds.
+- `holdout` reports each strategy's totals and checks against the shortest queue. Each worker's `adaptive_choices` counts how often the learned policy selected it. If the policy picked the same worker throughout both rounds, `constant_worker` names it. Otherwise that field is `null`. The two `adaptive_*_ratio` fields divide learned totals by that worker's fixed totals. Values below one favor the learned policy.
+- `adaptive_gain_vs_selected` requires at least 5% lower summed completion time and no higher summed first-token time than the selected fixed worker in **both** rounds. A missing eligible worker, a mismatch with the reference for either compared route, or missing response evidence in a legacy trace gives `null`. The original `qualified` verdict against the shortest queue remains the serving criterion.
+
 ## Training time
 
 On a four-core CPU quota with SmolLM2-135M, a cold run took **2 min 40 s** with an already-built backend, local weights and an empty controller state. This included **68 s** of measurement after starting the worker. With two CPU configurations and cached worker gates, the first campaign took **98 s** and retraining after a burst of short requests took **70 s**. Offline fitting and scoring of the final two-worker trace took **0.82 ms** with the native library already built. [Two-worker trace](../lab/placement/results/smollm2-cpu-reward-burst-v3.json) · [CPU measurements](../docs/LAB.md#2026-11-24-training-during-short-idle-windows-on-a-cpu-server)

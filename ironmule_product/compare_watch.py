@@ -22,10 +22,10 @@ def _fingerprint(args, workload):
     """Cheap change detection. The comparison itself hashes the actual artifacts."""
     from ironmule import compare_learning, ggml_engine
 
-    from . import compare_servers, compare_tokenizer
+    from . import compare_servers, compare_stress, compare_tokenizer
 
     executables = [args.ironmule or sys.executable, args.llama_server, args.vllm]
-    modules = (compare, compare_servers, compare_tokenizer, compare_learning, ggml_engine)
+    modules = (compare, compare_servers, compare_stress, compare_tokenizer, compare_learning, ggml_engine)
     sources = [args.gguf, *(Path(module.__file__) for module in modules)]
     native_path = os.environ.get("LLAMA_CPP_LIB_PATH")
     if native_path:
@@ -85,7 +85,7 @@ def _watch(config, workload, args, folder):
             # A separately launched compare can own the live output file.
             ours = report.get("run_id") != before and report.get("protocol", {}).get("seed") == seed
             if ours and report.get("status") in {"complete", "error", "timeout"}:
-                _atomic_write(folder / f"cycle-{cycle:06d}.json", report)
+                compare._write_report(folder / f"cycle-{cycle:06d}.json", report)
                 state["last_run"] = report["run_id"]
         _atomic_write(path, state)
         if code == 130:
