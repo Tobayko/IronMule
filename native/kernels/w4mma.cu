@@ -15,11 +15,14 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
+#include <new>
 #include <mutex>
 #include <string>
 #include <tuple>
@@ -194,6 +197,16 @@ __global__ void repack_q6k(const uint8_t *__restrict__ src, uint8_t *__restrict_
 // ------------------------------------------------------------------------------------------------------------ activations
 // x [B][K] float -> xh [rows][K] half (rows >= B zero, saturated to the half range) and xs [K / 16][rows]: the sum of
 // every 16 rounded values; one warp per (token row, 32 values)
+// For wide v9/v10 tiles we can interleave the rows as [K / 32][rows][32]. A warp then reads four contiguous
+// 128-byte lines for eight tokens instead of eight 64-byte runs spaced K halves apart. This changes neither
+// rounding nor the order of the MMA operands. The same scratch allocation holds either layout.
+template <bool GROUPED>
+__host__ __device__ inline size_t x_offset(size_t n, size_t grp, int lane, int rows, int K) {
+    if constexpr (GROUPED) return (grp * rows + n) * 32 + lane;
+    return n * K + grp * 32 + lane;
+}
+
+template <bool SUMS, bool GROUPED = false>
 __global__ void prep_x(const float *__restrict__ x, half *__restrict__ xh, float *__restrict__ xs, int B, int K,
                        int rows) {
     const int wid = blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32, lane = threadIdx.x % 32;
@@ -202,7 +215,8 @@ __global__ void prep_x(const float *__restrict__ x, half *__restrict__ xh, float
     const int n = wid / groups, grp = wid % groups;
     const float v = n < B ? x[(size_t)n * K + grp * 32 + lane] : 0.f;
     const half h = __float2half_rn(fminf(fmaxf(v, -65000.f), 65000.f));
-    xh[(size_t)n * K + grp * 32 + lane] = h;
+    xh[x_offset<GROUPED>(n, grp, lane, rows, K)] = h;
+    if constexpr (!SUMS) return;
     float t = __half2float(h);
 #pragma unroll
     for (int off = 8; off > 0; off >>= 1) t += __shfl_xor_sync(0xffffffffu, t, off);
@@ -219,12 +233,12 @@ __device__ __forceinline__ void cp_async16(void *smem, const void *gmem) {
 __device__ __forceinline__ void cp_commit() { asm volatile("cp.async.commit_group;\n" ::); }
 template <int N> __device__ __forceinline__ void cp_wait() { asm volatile("cp.async.wait_group %0;\n" ::"n"(N)); }
 
-template <int KS, int NT>
+template <int KS, int NT, int DQ>
 struct XCfg {
     static constexpr int ROWS = NT * 8;
     static constexpr int XROW = KS * 256 + 32;            // halves per token row (32 pad: conflict-free 16-byte reads)
     static constexpr int XB = ROWS * XROW * 2;            // bytes of one x buffer
-    static constexpr int SB = KS * 16 * ROWS * 4;         // bytes of one buffer of 16-value sums [KS*16][ROWS]
+    static constexpr int SB = DQ ? 0 : KS * 16 * ROWS * 4;         // bytes of one buffer of 16-value sums [KS*16][ROWS]
     static constexpr int BUF = XB + SB;
     static constexpr int SMEM = 2 * BUF;
 };
@@ -236,7 +250,7 @@ template <int TYPE, int WARPS, int KS, int NT, int DQ>
 __global__ void __launch_bounds__(WARPS * 32)
 w4r(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__restrict__ xs,
     float *__restrict__ out, int N, int K, int B, int sb_per_split) {
-    using X = XCfg<KS, NT>;
+    using X = XCfg<KS, NT, DQ>;
     constexpr int TB = TYPE == TYPE_Q4_K ? T4 : T6;
     constexpr int TILES = WARPS / KS;
     extern __shared__ __align__(16) uint8_t smem[];
@@ -257,9 +271,11 @@ w4r(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             const int n = i / xr, piece = i % xr;
             cp_async16(dst + (n * X::XROW + piece * 8) * 2, xh + (size_t)n * K + (size_t)sbs * 256 + piece * 8);
         }
-        const int sp = kn * 16 * X::ROWS / 4;  // 16-byte pieces of sums
-        for (int i = threadIdx.x; i < sp; i += WARPS * 32)
-            cp_async16(dst + X::XB + i * 16, xs + (size_t)sbs * 16 * X::ROWS + i * 4);
+        if constexpr (!DQ) {
+            const int sp = kn * 16 * X::ROWS / 4;  // 16-byte pieces of sums
+            for (int i = threadIdx.x; i < sp; i += WARPS * 32)
+                cp_async16(dst + X::XB + i * 16, xs + (size_t)sbs * 16 * X::ROWS + i * 4);
+        }
     };
 
     float acc[NT][4];
@@ -288,7 +304,7 @@ w4r(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
     };
     auto compute = [&](int buf, const uint4 (&Q)[NQ], const uint4 (&H)[NH]) {
         const half *xb = reinterpret_cast<const half *>(smem + buf * X::BUF) + part * 256;
-        const float *sm = reinterpret_cast<const float *>(smem + buf * X::BUF + X::XB) + part * 16 * X::ROWS;
+        const float *sm = DQ ? nullptr : reinterpret_cast<const float *>(smem + buf * X::BUF + X::XB) + part * 16 * X::ROWS;
         if constexpr (TYPE == TYPE_Q4_K) {
             float dd[2], dm[2];
             uint32_t sw[2][2], mw[2][2];
@@ -660,7 +676,7 @@ int launch(const uint8_t *wr, const half *xh, const float *xs, float *y, float *
     const int splits = (nb + per - 1) / per;
     const int tiles = (N + 15) / 16;
     dim3 grid((tiles + TILES - 1) / TILES, splits);
-    using X = XCfg<KS, NT>;
+    using X = XCfg<KS, NT, DQ>;
     auto kern = w4r<TYPE, WARPS, KS, NT, DQ>;
     static bool attr = false;
     if (!attr) {
@@ -693,11 +709,21 @@ int launch_p(const uint8_t *wr, const half *xh, const float *xs, float *y, float
     return cudaGetLastError() == cudaSuccess ? 0 : 3;
 }
 
-// v9 (Q4_K, 9-32 tokens): v7's barrier-free register prefetch of MT 16-row tiles per warp, with the dequantize-once
+template <bool GROUPED, int NT>
+__device__ __forceinline__ void load_q4_x(const half *xh, int K, int sb, int j, int g, int c, uint4 (&xv)[NT]) {
+#pragma unroll
+    for (int nt = 0; nt < NT; nt++) {
+        // Widen before adding j and nt so ptxas can fold both into LDG's immediate displacement.
+        const size_t off = x_offset<GROUPED>((size_t)nt * 8 + g, (size_t)sb * 8 + j, 8 * c, NT * 8, K);
+        xv[nt] = __ldg(reinterpret_cast<const uint4 *>(xh + off));
+    }
+}
+
+// v9 (Q4_K, 1-32 tokens): v7's barrier-free register prefetch of MT 16-row tiles per warp, with the dequantize-once
 // arithmetic of w4r's DQ path (fp16 weights q * S - m, so the tensor cores accumulate straight into the result and no
 // 32-value sums are read). Each x fragment, read through L1 one sub-block ahead, serves all MT tiles: at 32 tokens a
 // one-tile warp reads 7 bytes of x per weight byte, an MT-tile warp 7 / MT.
-template <int WARPS, int KS, int NT, int MT, int MINB = 1>  // MINB: blocks per SM the compiler must fit (registers)
+template <int WARPS, int KS, int NT, int MT, int MINB = 1, bool GROUPED = false>  // MINB: blocks per SM the compiler must fit (registers)
 __global__ void __launch_bounds__(WARPS * 32, MINB)
 w4d(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__restrict__ xs,
     float *__restrict__ out, int N, int K, int B, int sb_per_split) {
@@ -728,12 +754,6 @@ w4d(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             b.h[m][1] = __ldg(reinterpret_cast<const uint4 *>(p + 2048 + (g + 8) * 16));
         }
     };
-    // prep_x zero-fills token rows B..NT*8-1, so every row of the tile may be read
-    auto xload = [&](int sb, int j, uint4 (&xv)[NT]) {
-#pragma unroll
-        for (int nt = 0; nt < NT; nt++)
-            xv[nt] = __ldg(reinterpret_cast<const uint4 *>(xh + (size_t)(nt * 8 + g) * K + (size_t)sb * 256 + 32 * j + 8 * c));
-    };
     const half2 h1024 = __half2half2(__ushort_as_half(0x6400));
     // 0x64 in a register ptxas cannot fold (blockDim.y is 1 at run time, unknown when compiling): a PRMT takes one
     // immediate, and with 0x64 as that immediate ptxas rebuilt the selector 0x4140 / 0x4342 in a register before
@@ -758,10 +778,10 @@ w4d(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             }
         }
         uint4 xv[2][NT];
-        xload(sb, 0, xv[0]);
+        load_q4_x<GROUPED>(xh, K, sb, 0, g, c, xv[0]);
 #pragma unroll
         for (int j = 0; j < 8; j++) {
-            if (j < 7) xload(sb, j + 1, xv[(j + 1) & 1]);
+            if (j < 7) load_q4_x<GROUPED>(xh, K, sb, j + 1, g, c, xv[(j + 1) & 1]);
             uint32_t a[MT][2][4];
 #pragma unroll
             for (int m = 0; m < MT; m++) {
@@ -793,7 +813,17 @@ w4d(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             }
         }
     };
-    if (live) {
+    if constexpr (GROUPED && KS == 16) {
+        // The small KV projection typically visits only 1-2 super-blocks per warp. A second buffer would
+        // exceed the 128-register limit of a 16-warp CTA and spill into local memory.
+        if (live) {
+            Buf b;
+            for (int sb = sb0 + part; sb < sb1; sb += KS) {
+                fetch(sb, b);
+                compute(b, sb);
+            }
+        }
+    } else if (live) {
         Buf ba, bb;
         int sb = sb0 + part;
         if (sb < sb1) fetch(sb, ba);
@@ -837,10 +867,10 @@ w4d(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             }
 }
 
-// v10 (Q4_K, 9-32 tokens): v9's arithmetic with v8's weight path. ptxas -v (sm_80) put v9's two-tile warps at
+// v10 (Q4_K, 1-32 tokens): v9's arithmetic with v8's weight path. ptxas -v (sm_80) put v9's two-tile warps at
 // 238-245 registers, 8 warps per SM; here each warp streams its MT tiles' super-blocks with cp.async into its own
 // shared-memory ring of STAGES super-blocks and holds only the current one in registers.
-template <int WARPS, int STAGES, int NT, int MT>
+template <int WARPS, int STAGES, int NT, int MT, bool GROUPED = false>
 __global__ void __launch_bounds__(WARPS * 32)
 w4e(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__restrict__ xs,
     float *__restrict__ out, int N, int K, int B, int sb_per_split) {
@@ -865,11 +895,6 @@ w4e(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             }
         }
     };
-    auto xload = [&](int sb, int j, uint4 (&xv)[NT]) {
-#pragma unroll
-        for (int nt = 0; nt < NT; nt++)
-            xv[nt] = __ldg(reinterpret_cast<const uint4 *>(xh + (size_t)(nt * 8 + g) * K + (size_t)sb * 256 + 32 * j + 8 * c));
-    };
     const half2 h1024 = __half2half2(__ushort_as_half(0x6400));
     // 0x64 in a register ptxas cannot fold (blockDim.y is 1 at run time, unknown when compiling): a PRMT takes one
     // immediate, and with 0x64 as that immediate ptxas rebuilt the selector 0x4140 / 0x4342 in a register before
@@ -890,7 +915,7 @@ w4e(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
     for (int k = 0; k < ns; k++) {
         const int sb = sb0 + k;
         uint4 xv[2][NT];
-        xload(sb, 0, xv[0]);  // x first: its latency overlaps the wait for the weights
+        load_q4_x<GROUPED>(xh, K, sb, 0, g, c, xv[0]);  // x first: its latency overlaps the wait for the weights
         cp_wait<STAGES - 2>();
         __syncwarp();
         if (k + STAGES - 1 < ns) issue(k + STAGES - 1);
@@ -915,7 +940,7 @@ w4e(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
         }
 #pragma unroll
         for (int j = 0; j < 8; j++) {
-            if (j < 7) xload(sb, j + 1, xv[(j + 1) & 1]);
+            if (j < 7) load_q4_x<GROUPED>(xh, K, sb, j + 1, g, c, xv[(j + 1) & 1]);
             uint32_t a[MT][2][4];
 #pragma unroll
             for (int m = 0; m < MT; m++) {
@@ -964,14 +989,14 @@ w4e(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *__
             }
 }
 
-template <int WARPS, int STAGES, int NT, int MT>
+template <int WARPS, int STAGES, int NT, int MT, bool GROUPED = false>
 int launch_e(const uint8_t *wr, const half *xh, const float *xs, float *y, float *part, int N, int K, int B, int ksplit,
              cudaStream_t s) {
     const int nb = K / 256;
     const int per = (nb + ksplit - 1) / ksplit;
     const int splits = (nb + per - 1) / per;
     const int smem = WARPS * STAGES * MT * T4;
-    auto kern = w4e<WARPS, STAGES, NT, MT>;
+    auto kern = w4e<WARPS, STAGES, NT, MT, GROUPED>;
     static bool attr = false;
     if (!attr) {
         if (smem > 48 * 1024 && cudaFuncSetAttribute(kern, cudaFuncAttributeMaxDynamicSharedMemorySize, smem) != cudaSuccess)
@@ -987,7 +1012,7 @@ int launch_e(const uint8_t *wr, const half *xh, const float *xs, float *y, float
     return cudaGetLastError() == cudaSuccess ? 0 : 3;
 }
 
-// v11 (Q4_K, 9-32 tokens, long K): v9 with the x of each super-block staged once per block in shared memory
+// v11 (Q4_K, 1-32 tokens, long K): v9 with the x of each super-block staged once per block in shared memory
 // (cp.async, double buffered) and read by all WARPS x MT tiles of the block. A diagnostic with x folded onto two
 // super-blocks (L1-resident) took the 25600 x 5120 down matrix at 32 tokens from 99 to 87 us: v9 re-read the 1.6 MB of
 // x from L2 for every one or two tiles.
@@ -1398,7 +1423,7 @@ w4d6(const uint8_t *__restrict__ wr, const half *__restrict__ xh, const float *_
             }
 }
 
-template <int TYPE, int WARPS, int KS, int NT, int MT, int MINB = 1>
+template <int TYPE, int WARPS, int KS, int NT, int MT, int MINB = 1, bool GROUPED = false>
 int launch_d(const uint8_t *wr, const half *xh, const float *xs, float *y, float *part, int N, int K, int B, int ksplit,
              cudaStream_t s) {
     constexpr int TILES = WARPS / KS;
@@ -1407,7 +1432,7 @@ int launch_d(const uint8_t *wr, const half *xh, const float *xs, float *y, float
     const int splits = (nb + per - 1) / per;
     dim3 grid((((N + 15) / 16 + MT - 1) / MT + TILES - 1) / TILES, splits);
     if constexpr (TYPE == TYPE_Q4_K)
-        w4d<WARPS, KS, NT, MT, MINB><<<grid, WARPS * 32, 0, s>>>(wr, xh, xs, splits == 1 ? y : part, N, K, B, per);
+        w4d<WARPS, KS, NT, MT, MINB, GROUPED><<<grid, WARPS * 32, 0, s>>>(wr, xh, xs, splits == 1 ? y : part, N, K, B, per);
     else
         w4d6<WARPS, KS, NT, MT><<<grid, WARPS * 32, 0, s>>>(wr, xh, xs, splits == 1 ? y : part, N, K, B, per);
     if (splits > 1) {
@@ -1549,6 +1574,8 @@ struct Variant {
     launch_fn fn;
     int fp = 0;   // 1: the kernel converts llama.cpp's float activations itself (no prep kernel)
     int mq1 = 0;  // 1: MQ1 (Marlin) on its own copy of the weights, not the tile-order copy
+    bool half_only = false;  // dequantized weights multiply xh directly, without 16- or 32-value sums
+    bool grouped = false;    // xh [K / 32][rows][32], only for half-only kernels
 };
 
 int mq1_stub(const uint8_t *, const half *, const float *, float *, float *, int, int, int, int, cudaStream_t) {
@@ -1557,7 +1584,7 @@ int mq1_stub(const uint8_t *, const half *, const float *, float *, float *, int
 #define VMQ(N) Variant{TYPE_Q4_K, 8, 60000, N, mq1_stub, 0, 1}
 
 #define V(T, W, S, N) Variant{T, W, S, N, launch<T, W, S, N, 0>}
-#define VD(T, W, S, N) Variant{T, W, S + 10, N, launch<T, W, S, N, 1>}
+#define VD(T, W, S, N) Variant{T, W, S + 10, N, launch<T, W, S, N, 1>, 0, 0, true}
 #define VDN(T, W, S) VD(T, W, S, 1), VD(T, W, S, 2), VD(T, W, S, 3), VD(T, W, S, 4)
 #define VN(T, W, S) V(T, W, S, 1), V(T, W, S, 2), V(T, W, S, 3), V(T, W, S, 4)
 #define VT(T) VN(T, 4, 1), VN(T, 8, 1), VN(T, 4, 2), VN(T, 8, 2), VN(T, 16, 2), VN(T, 8, 4), VN(T, 16, 4), VN(T, 16, 1)
@@ -1567,19 +1594,24 @@ int mq1_stub(const uint8_t *, const half *, const float *, float *, float *, int
                   VP(W, S, 2, 0, 2)
 #define VQ(W, S) Variant{TYPE_Q4_K, W, 5000 + S, 1, launch_q<W, S, 0>}
 #define VQF(W, S) Variant{TYPE_Q4_K, W, 25000 + S, 1, launch_q<W, S, 1>, 1}
-#define VW(W, S, N, M) Variant{TYPE_Q4_K, W, 30000 + 100 * M + S, N, launch_d<TYPE_Q4_K, W, S, N, M>}
-#define VE(W, ST, N, M) Variant{TYPE_Q4_K, W, 40000 + 100 * M + ST, N, launch_e<W, ST, N, M>}
+#define VW(W, S, N, M) Variant{TYPE_Q4_K, W, 30000 + 100 * M + S, N, launch_d<TYPE_Q4_K, W, S, N, M>, 0, 0, true}
+#define VE(W, ST, N, M) Variant{TYPE_Q4_K, W, 40000 + 100 * M + ST, N, launch_e<W, ST, N, M>, 0, 0, true}
 #define VEN(N) VE(4, 4, N, 1), VE(4, 3, N, 1), VE(8, 3, N, 1), VE(8, 4, N, 1), VE(2, 4, N, 1), VE(4, 3, N, 2), \
                VE(2, 4, N, 2), VE(4, 2, N, 2)
-#define VF(W, N, M) Variant{TYPE_Q4_K, W, 50000 + 100 * M, N, launch_f<TYPE_Q4_K, W, N, M>}
-#define VF6(W, N, M) Variant{TYPE_Q6_K, W, 50000 + 100 * M, N, launch_f<TYPE_Q6_K, W, N, M>}
+#define VF(W, N, M) Variant{TYPE_Q4_K, W, 50000 + 100 * M, N, launch_f<TYPE_Q4_K, W, N, M>, 0, 0, true}
+#define VF6(W, N, M) Variant{TYPE_Q6_K, W, 50000 + 100 * M, N, launch_f<TYPE_Q6_K, W, N, M>, 0, 0, true}
 // v9 with a minimum of B blocks per SM: fewer registers, more warps to hide the dequantize -> mma chains (2026-11-22)
-#define VWB(W, S, N, M, B) Variant{TYPE_Q4_K, W, 70000 + 100 * M + 10 * B + S, N, launch_d<TYPE_Q4_K, W, S, N, M, B>}
-#define VW6(W, S, N, M) Variant{TYPE_Q6_K, W, 30000 + 100 * M + S, N, launch_d<TYPE_Q6_K, W, S, N, M>}
+#define VWB(W, S, N, M, B) Variant{TYPE_Q4_K, W, 70000 + 100 * M + 10 * B + S, N, launch_d<TYPE_Q4_K, W, S, N, M, B>, 0, 0, true}
+#define VW6(W, S, N, M) Variant{TYPE_Q6_K, W, 30000 + 100 * M + S, N, launch_d<TYPE_Q6_K, W, S, N, M>, 0, 0, true}
 #define VW6N(N) VW6(4, 1, N, 1), VW6(8, 1, N, 1), VW6(8, 2, N, 1), VW6(8, 4, N, 1), VW6(2, 1, N, 2), VW6(4, 1, N, 2), \
                 VW6(4, 2, N, 2), VW6(8, 4, N, 2)
 #define VWN(N) VW(2, 1, N, 2), VW(4, 1, N, 2), VW(8, 1, N, 2), VW(4, 2, N, 2), VW(8, 2, N, 2), VW(8, 4, N, 2), \
                VW(4, 1, N, 1), VW(8, 2, N, 1)
+// v9/v10 candidates with grouped xh. Keep both layouts in the race: the prep kernel and matmul are timed together.
+#define VWG(W, S, N, M) Variant{TYPE_Q4_K, W, 80000 + 100 * M + S, N, launch_d<TYPE_Q4_K, W, S, N, M, 1, true>, 0, 0, true, true}
+#define VEG(W, ST, N, M) Variant{TYPE_Q4_K, W, 90000 + 100 * M + ST, N, launch_e<W, ST, N, M, true>, 0, 0, true, true}
+#define VGN(N) VWG(2, 1, N, 2), VWG(4, 1, N, 2), VWG(4, 1, N, 1), VWG(8, 4, N, 1), VWG(16, 16, N, 1), \
+               VEG(4, 3, N, 1), VEG(4, 2, N, 2), VEG(4, 2, N, 3)
 const Variant VARIANTS[] = {VT(TYPE_Q4_K), VT(TYPE_Q6_K),
                             VDN(TYPE_Q4_K, 4, 1), VDN(TYPE_Q4_K, 8, 1), VDN(TYPE_Q4_K, 8, 2), VDN(TYPE_Q4_K, 4, 2),
                             VDN(TYPE_Q6_K, 4, 1), VDN(TYPE_Q6_K, 8, 1), VDN(TYPE_Q6_K, 8, 2), VDN(TYPE_Q6_K, 4, 2), VPN(2, 1), VPN(4, 1), VPN(4, 2), VPN(8, 2), VPN(8, 4),
@@ -1602,7 +1634,13 @@ const Variant VARIANTS[] = {VT(TYPE_Q4_K), VT(TYPE_Q6_K),
                             VF6(4, 4, 1), VF6(8, 4, 1), VF6(2, 4, 1), VF6(4, 4, 2), VF6(4, 2, 1), VF6(8, 2, 1),
                             VMQ(1), VMQ(2), VMQ(3), VMQ(4),
                             VWB(2, 1, 4, 2, 5), VWB(2, 1, 4, 2, 6), VWB(2, 1, 4, 2, 8), VWB(4, 1, 4, 2, 3), VWB(4, 1, 4, 2, 4),
-                            VWB(8, 4, 4, 2, 2), VWB(4, 1, 4, 1, 4), VWB(2, 1, 2, 2, 6), VWB(4, 1, 2, 1, 4)};
+                            VWB(8, 4, 4, 2, 2), VWB(4, 1, 4, 1, 4), VWB(2, 1, 2, 2, 6), VWB(4, 1, 2, 1, 4),
+                            // One token tile (1-8 rows) can also skip activation sums. Append to keep prior IDs stable.
+                            VWN(1), VW6N(1), VEN(1), VF(4, 1, 1), VF6(4, 1, 1),
+                            // Three token tiles (17-24 rows) previously fell back to the original shared-x variants.
+                            VWN(3), VW6N(3), VEN(3), VW(16, 16, 3, 1), VE(4, 2, 3, 3),
+                            VF(4, 3, 1), VF(8, 3, 1), VF(4, 3, 2), VF6(4, 3, 1), VF6(4, 3, 2),
+                            VGN(3), VGN(4)};
 constexpr int NV = sizeof(VARIANTS) / sizeof(VARIANTS[0]);
 
 struct Scratch {
@@ -1666,15 +1704,18 @@ struct Prepared {
     int rows = 0;
     cudaStream_t s = nullptr;
     const void *buf = nullptr;  // the scratch it lies in (a grown scratch is a new buffer)
-    bool operator==(const Prepared &o) const {
-        return node == o.node && epoch == o.epoch && x == o.x && B == o.B && K == o.K && rows == o.rows && s == o.s &&
-               buf == o.buf;
+    bool sums = false;
+    bool grouped = false;
+    bool covers(const Prepared &want) const {
+        // Full preparation also serves a half-only consumer. The reverse would read stale sums.
+        return node && node == want.node && epoch == want.epoch && x == want.x && B == want.B && K == want.K &&
+               rows == want.rows && s == want.s && buf == want.buf && grouped == want.grouped && (sums || !want.sums);
     }
 };
 Prepared prepared[16];
 
 int run_repacked(const Variant &v, const uint8_t *wr, const float *x, float *y, long N, long K, long B, int ksplit,
-                 int dev, cudaStream_t s) {
+                 int dev, cudaStream_t s, const void *node) {
     if (v.fp) {  // the kernel reads x itself
         if (ksplit > 1) {
             std::lock_guard<std::mutex> guard(lock_);
@@ -1695,10 +1736,19 @@ int run_repacked(const Variant &v, const uint8_t *wr, const float *x, float *y, 
     // PK3: q, k and v (gate and up) read the same src1 node; within one graph its prepared copy is still in the scratch
     // when nothing else was prepared since. The key is llama.cpp's src1 node and graph epoch (ironmule_kg_src_node), x,
     // B, K and the row count, so another tensor at a reused address never matches.
-    const Prepared want{cur_node, cur_epoch, x, B, K, rows, s, scratch[dev].x};
-    if (cur_node == nullptr || !(want == prepared[dev])) {
+    const Prepared want{node, cur_epoch, x, B, K, rows, s, scratch[dev].x, !v.half_only, v.grouped};
+    if (!prepared[dev].covers(want)) {
         const int warps = rows * (int)(K / 32);
-        prep_x<<<(warps + 7) / 8, 256, 0, s>>>(x, xh, xs, (int)B, (int)K, rows);
+        if (v.grouped)
+            prep_x<false, true><<<(warps + 7) / 8, 256, 0, s>>>(x, xh, nullptr, (int)B, (int)K, rows);
+        else if (v.half_only)
+            prep_x<false><<<(warps + 7) / 8, 256, 0, s>>>(x, xh, nullptr, (int)B, (int)K, rows);
+        else
+            prep_x<true><<<(warps + 7) / 8, 256, 0, s>>>(x, xh, xs, (int)B, (int)K, rows);
+        if (cudaGetLastError() != cudaSuccess) {
+            prepared[dev] = {};
+            return 3;
+        }
         prepared[dev] = want;
     }
     return v.fn(wr, xh, xs, y, scratch[dev].part, (int)N, (int)K, (int)B, ksplit, s);
@@ -1716,10 +1766,10 @@ void ironmule_kg_src_node(const void *node, unsigned long long epoch) {
 
 int im_w4_variant_count() { return NV; }
 
-// type, warps, ks, nt, 0, 0 of variant i (the tuner's view)
+// type, warps, ks, nt, mq1, half_only of variant i (the tuner's view)
 void im_w4_variant(int i, int *out) {
     const Variant &v = VARIANTS[i];
-    out[0] = v.type; out[1] = v.warps; out[2] = v.ks; out[3] = v.nt; out[4] = 0; out[5] = 0;
+    out[0] = v.type; out[1] = v.warps; out[2] = v.ks; out[3] = v.nt; out[4] = v.mq1; out[5] = v.half_only;
 }
 
 // y[B][N] = w[N][K] (GGUF blocks at w; repacked once) x[B][K]^T with variant i: 0 on success
@@ -1763,7 +1813,7 @@ int im_w4_run(int i, const void *w, const float *x, float *y, long N, long K, lo
     if (v.mq1) return mq1_serve(dev, w, x, y, N, K, B, ksplit, s);
     uint8_t *wr = repack(dev, v.type, w, N, K, s);
     if (wr == nullptr) return 4;
-    return run_repacked(v, wr, x, y, N, K, B, ksplit, dev, s);
+    return run_repacked(v, wr, x, y, N, K, B, ksplit, dev, s, cur_node);
 }
 
 // bytes the tile-order copies hold
@@ -1842,93 +1892,112 @@ int ironmule_kg_mul_mat(int type, const void *w, const float *x, float *y, int64
     return im_w4_run(pick.first, w, x, y, N, K, B, pick.second, s);
 }
 
-// MQ1's measurement: the same protocol as the W4R variants below, over `copies` Marlin copies of w
-static int mq1_bench(const void *w_host, size_t wbytes, long N, long K, const float *x_host, long B, int ksplit, int copies,
-              int reps, double *us, float *y_host) {
-    if (ksplit != 1 || N % 64 != 0 || !mq1_enabled()) return 1;
-    int dev = 0;
-    cudaGetDevice(&dev);
-    cudaGetLastError();
-    uint8_t *w = nullptr;
+int im_w4_l2_bytes() {
+    int dev = -1, bytes = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess ||
+        cudaDeviceGetAttribute(&bytes, cudaDevAttrL2CacheSize, dev) != cudaSuccess) return 0;
+    return bytes;
+}
+
+// One temporary fixture per matrix and layout. Never register these buffers in the serving weight cache.
+// Keep the original rotating copies to avoid benchmarking just one L2-resident matrix.
+struct W4Trial {
+    int dev = -1, type = 0, copies = 0, marlin = 0;
+    long N = 0, K = 0, max_b = 0;
+    size_t stride = 0;
+    uint8_t *wr = nullptr;
     float *x = nullptr, *y = nullptr;
-    if (cudaMalloc(&w, wbytes) != cudaSuccess) return 10;
-    if (cudaMalloc(&x, sizeof(float) * B * K) != cudaSuccess || cudaMalloc(&y, sizeof(float) * B * N) != cudaSuccess) {
-        cudaFree(w); cudaFree(x); return 11;
-    }
-    cudaMemcpy(w, w_host, wbytes, cudaMemcpyHostToDevice);
-    cudaMemcpy(x, x_host, sizeof(float) * B * K, cudaMemcpyHostToDevice);
-    std::vector<mq1::Prepared> ps(copies);
-    int rc = 0;
-    for (int c = 0; c < copies && rc == 0; c++) rc = mq1::prepare(w, N, K, dev, 0, ps[c]) ? 14 : 0;
+    cudaEvent_t start = nullptr, stop = nullptr;
+    mq1::Prepared packed[32];
     mq1::Scratch sc;
-    if (rc == 0) rc = mq1::run(ps[0], x, y, (int)B, dev, 0, sc, false);
-    if (rc == 0 && cudaDeviceSynchronize() != cudaSuccess) rc = 12;
-    if (rc == 0) cudaMemcpy(y_host, y, sizeof(float) * B * N, cudaMemcpyDeviceToHost);
-    cudaEvent_t e0, e1;
-    cudaEventCreate(&e0);
-    cudaEventCreate(&e1);
-    float total = 0.f;
-    if (rc == 0) {
-        for (int r = 0; r < 3; r++) rc |= mq1::run(ps[r % copies], x, y, (int)B, dev, 0, sc, false);
-        cudaEventRecord(e0, 0);
-        for (int r = 0; rc == 0 && r < reps; r++) rc |= mq1::run(ps[r % copies], x, y, (int)B, dev, 0, sc, false);
-        cudaEventRecord(e1, 0);
-        cudaEventSynchronize(e1);
-        cudaEventElapsedTime(&total, e0, e1);
+
+    ~W4Trial() {
+        if (start) cudaEventDestroy(start);
+        if (stop) cudaEventDestroy(stop);
+        if (marlin) {
+            for (auto &p : packed) if (p.qm) mq1::release(p);
+            cudaFree(sc.a); cudaFree(sc.c); cudaFree(sc.c_tmp); cudaFree(sc.locks);
+        }
+        cudaFree(wr); cudaFree(x); cudaFree(y);
     }
-    if (rc == 0 && cudaGetLastError() != cudaSuccess) rc = 13;
-    if (rc == 0) *us = 1000.0 * total / reps;
-    cudaEventDestroy(e0);
-    cudaEventDestroy(e1);
-    for (auto &p : ps) mq1::release(p);
-    cudaFree(sc.a); cudaFree(sc.c); cudaFree(sc.c_tmp); cudaFree(sc.locks);
-    cudaFree(w); cudaFree(x); cudaFree(y);
+};
+
+int im_w4_prepare(W4Trial **out, int type, int marlin, const void *w_host, size_t wbytes, long N, long K,
+                  const float *x_host, long max_b, int copies) {
+    if (!out || !w_host || !x_host || (type != TYPE_Q4_K && type != TYPE_Q6_K) || N < 1 || K < 1 || K % 256 ||
+        N > INT_MAX - 15 || K > INT_MAX || max_b < 1 || max_b > 32 || copies < 1 || copies > 32 ||
+        wbytes != (size_t)N * (K / 256) * (type == TYPE_Q4_K ? BS4 : BS6) ||
+        (marlin && (type != TYPE_Q4_K || N % 64 || !mq1_enabled()))) return 1;
+    *out = nullptr;
+    std::unique_ptr<W4Trial> t(new (std::nothrow) W4Trial);
+    if (!t) return 10;
+    t->type = type; t->marlin = marlin; t->N = N; t->K = K; t->max_b = max_b; t->copies = copies;
+    t->stride = repacked_bytes(type, N, K);
+    cudaGetLastError();
+    if (cudaGetDevice(&t->dev) != cudaSuccess || t->dev < 0 || t->dev >= 16) return 1;
+    if (cudaMalloc(&t->x, sizeof(float) * max_b * K) != cudaSuccess ||
+        cudaMalloc(&t->y, sizeof(float) * max_b * N) != cudaSuccess ||
+        (!marlin && cudaMalloc(&t->wr, t->stride * copies) != cudaSuccess)) return 10;
+    if (cudaEventCreate(&t->start) != cudaSuccess || cudaEventCreate(&t->stop) != cudaSuccess ||
+        cudaMemcpy(t->x, x_host, sizeof(float) * max_b * K, cudaMemcpyHostToDevice) != cudaSuccess) return 11;
+    uint8_t *w = nullptr;
+    if (cudaMalloc(&w, wbytes) != cudaSuccess) return 10;
+    int rc = cudaMemcpy(w, w_host, wbytes, cudaMemcpyHostToDevice) == cudaSuccess ? 0 : 11;
+    for (int c = 0; c < copies && rc == 0; c++) {
+        if (marlin) {
+            if (mq1::prepare(w, N, K, t->dev, 0, t->packed[c])) rc = 14;
+        } else {
+            launch_repack(type, w, t->wr + c * t->stride, N, K, 0);
+            if (cudaGetLastError() != cudaSuccess) rc = 12;
+        }
+    }
+    if (cudaStreamSynchronize(0) != cudaSuccess) rc = 12;
+    cudaFree(w);
+    if (rc == 0) *out = t.release();
     return rc;
 }
 
-// Tuning: time variant i over `copies` repacked copies of w (beyond the L2 cache), `reps` back-to-back calls between
-// two events as a served step issues them; returns y of the first call. 0 on success; *us = microseconds per call.
+void im_w4_release(W4Trial *t) { delete t; }
+
+// Validate one output outside the timed interval. A partial write must not inherit another variant's answer.
+int im_w4_measure(W4Trial *t, int i, long B, int ksplit, int reps, double *us, float *y_host) {
+    if (!t || !us || !y_host || i < 0 || i >= NV || B < 1 || B > t->max_b || ksplit < 1 || reps < 1) return 1;
+    const Variant &v = VARIANTS[i];
+    if (v.type != t->type || v.mq1 != t->marlin || (B + 7) / 8 != v.nt || (t->marlin && ksplit != 1)) return 1;
+    cudaGetLastError();  // clear the previous variant's launch error
+    int dev = -1;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev != t->dev) return 1;
+    auto run = [&](int r) {
+        const int c = r % t->copies;
+        if (t->marlin) return mq1::run(t->packed[c], t->x, t->y, (int)B, dev, 0, t->sc, false);
+        // Tuning pays the real prep cost on every call, even if a serving node was previously registered.
+        return run_repacked(v, t->wr + c * t->stride, t->x, t->y, t->N, t->K, B, ksplit, dev, 0, nullptr);
+    };
+    const size_t bytes = sizeof(float) * B * t->N;
+    if (cudaMemset(t->y, 0xff, bytes) != cudaSuccess) return 12;
+    int rc = run(0);
+    if (rc != 0) return rc;
+    if (cudaMemcpy(y_host, t->y, bytes, cudaMemcpyDeviceToHost) != cudaSuccess) return 12;
+    // Continue the rotation into the timing window, rather than warming exactly its first three matrices.
+    for (int r = 0; r < 3; r++) if ((rc = run(3 * t->copies - 3 + r)) != 0) return rc;
+    if (cudaEventRecord(t->start, 0) != cudaSuccess) return 13;
+    for (int r = 0; r < reps; r++) if ((rc = run(r)) != 0) return rc;
+    float total = 0.f;
+    if (cudaEventRecord(t->stop, 0) != cudaSuccess || cudaEventSynchronize(t->stop) != cudaSuccess ||
+        cudaEventElapsedTime(&total, t->start, t->stop) != cudaSuccess || cudaGetLastError() != cudaSuccess) return 13;
+    *us = 1000.0 * total / reps;
+    return 0;
+}
+
+// Keep the single-call benchmark for external probes.
 int im_w4_bench(int i, const void *w_host, size_t wbytes, long N, long K, const float *x_host, long B, int ksplit,
                 int copies, int reps, double *us, float *y_host) {
     if (i < 0 || i >= NV) return 1;
     const Variant &v = VARIANTS[i];
-    if ((B + 7) / 8 != v.nt) return 1;
-    if (v.mq1) return mq1_bench(w_host, wbytes, N, K, x_host, B, ksplit, copies, reps, us, y_host);
-    uint8_t *w = nullptr, *wr = nullptr;
-    float *x = nullptr, *y = nullptr;
-    const size_t rb = repacked_bytes(v.type, N, K);
-    int rc = 0;
-    cudaGetLastError();  // a previous variant's failed launch must not fail this one
-    if (cudaMalloc(&w, wbytes) != cudaSuccess) return 10;
-    if (cudaMalloc(&wr, rb * copies) != cudaSuccess) { cudaFree(w); return 10; }
-    if (cudaMalloc(&x, sizeof(float) * B * K) != cudaSuccess || cudaMalloc(&y, sizeof(float) * B * N) != cudaSuccess) {
-        cudaFree(w); cudaFree(wr); cudaFree(x); return 11;
-    }
-    cudaMemcpy(w, w_host, wbytes, cudaMemcpyHostToDevice);
-    cudaMemcpy(x, x_host, sizeof(float) * B * K, cudaMemcpyHostToDevice);
-    for (int c = 0; c < copies; c++) launch_repack(v.type, w, wr + c * rb, N, K, 0);
-    int dev = 0;
-    cudaGetDevice(&dev);
-    rc = run_repacked(v, wr, x, y, N, K, B, ksplit, dev, 0);
-    if (rc == 0 && cudaDeviceSynchronize() != cudaSuccess) rc = 12;
-    if (rc == 0) cudaMemcpy(y_host, y, sizeof(float) * B * N, cudaMemcpyDeviceToHost);
-    cudaEvent_t e0, e1;
-    cudaEventCreate(&e0);
-    cudaEventCreate(&e1);
-    float total = 0.f;
-    if (rc == 0) {
-        for (int r = 0; r < 3; r++) rc |= run_repacked(v, wr + (r % copies) * rb, x, y, N, K, B, ksplit, dev, 0);
-        cudaEventRecord(e0, 0);
-        for (int r = 0; rc == 0 && r < reps; r++) rc |= run_repacked(v, wr + (r % copies) * rb, x, y, N, K, B, ksplit, dev, 0);
-        cudaEventRecord(e1, 0);
-        cudaEventSynchronize(e1);
-        cudaEventElapsedTime(&total, e0, e1);
-    }
-    if (rc == 0 && cudaGetLastError() != cudaSuccess) rc = 13;
-    if (rc == 0) *us = 1000.0 * total / reps;
-    cudaEventDestroy(e0);
-    cudaEventDestroy(e1);
-    cudaFree(w); cudaFree(wr); cudaFree(x); cudaFree(y);
+    W4Trial *trial = nullptr;
+    int rc = im_w4_prepare(&trial, v.type, v.mq1, w_host, wbytes, N, K, x_host, B, copies);
+    if (rc == 0) rc = im_w4_measure(trial, i, B, ksplit, reps, us, y_host);
+    im_w4_release(trial);
     return rc;
 }
 

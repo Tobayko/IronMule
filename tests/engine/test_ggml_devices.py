@@ -69,7 +69,7 @@ def test_hip_build_uses_local_upstream_backend_and_excludes_cuda_patches(monkeyp
     monkeypatch.setattr(build_ggml, "patch", lambda tree, names: calls.append(names) or names)
     monkeypatch.setattr(build_ggml, "run", lambda cmd, **kw: calls.append(cmd))
     build_ggml.main(["--dest", str(tmp_path), "--rocm", "gfx1100,gfx942"])
-    assert calls[0] == ["fa1", "row1", "am1"]
+    assert calls[0] == ["fa1", "row1", "am1", "sv5"]
     assert "-DGGML_HIP=ON" in calls[1] and "-DAMDGPU_TARGETS=gfx1100;gfx942" in calls[1]
     assert "-DGGML_CUDA=ON" not in calls[1]
     with pytest.raises(SystemExit):
@@ -168,6 +168,56 @@ def test_cold_tune_respects_a_worker_configured_with_two_sequences(monkeypatch):
     report = engine.autotune("model", steps=1, repeats=1)
     assert {1, 2} == set(widths)
     assert "2" in report["measured"][0]["tokens_per_s"]
+
+
+@pytest.mark.parametrize("fail_at, quantized", [(None, False), (3, False), (None, True)])
+def test_w4_layout_search_reuses_weights_and_closes_once(monkeypatch, fail_at, quantized):
+    from types import SimpleNamespace
+
+    opened, closed, layouts = [], [], []
+
+    class Model:
+        seqs = 8
+        memory = None
+        L = SimpleNamespace(llama_memory_clear=lambda *args: None)
+
+        def __init__(self, path, *, speculate, **setting):
+            assert not speculate
+            opened.append(self)
+            layouts.append(setting)
+
+        def reconfigure(self, seqs, setting):
+            assert not closed and seqs == 8
+            if len(layouts) == fail_at:
+                raise RuntimeError("context failed")
+            layouts.append(setting)
+
+        def tokenize(self, _):
+            return [1, 2, 3]
+
+        def _decode(self, rows):
+            assert 0 < len(rows) <= 8 * 64
+
+        def close(self):
+            closed.append(self)
+
+    monkeypatch.setattr(engine, "GgmlEngine", Model)
+    monkeypatch.setattr(engine, "KG_LIB", "/test/kernel.so")
+    monkeypatch.setenv("IRONMULE_W4_TABLE", "/test/dispatch.table")
+    if quantized:
+        monkeypatch.setattr(engine, "SETTINGS", tuple(
+            dict(flash_attn=True, kv_unified=unified, kv_f32=False, kv_q8=True) for unified in (True, False)))
+    if fail_at:
+        with pytest.raises(RuntimeError, match="context failed"):
+            engine.autotune("model", steps=2, repeats=1)
+    else:
+        report = engine.autotune("model", steps=2, repeats=1)
+        assert len(report["measured"]) == len(engine.SETTINGS)
+        # Omitting kv_q8 from the ranked options would re-open a different KV format at qualification.
+        assert all(row in engine.SETTINGS for row in report["order"])
+        assert all(set(r["tokens_per_s"]) == {"1", "8"} for r in report["measured"])
+    assert len(opened) == 1 and opened == closed
+    assert tuple(layouts) == engine.SETTINGS[:fail_at]
 
 
 def test_pinning_refuses_zero_gpu_layers_and_all_layers_normalizes(monkeypatch):

@@ -1,0 +1,5 @@
+57a58
+>     int32_t ironmule_argmax_token(int32_t i) const;
+238a240,241
+>     // Ordered like the public outputs. A negative entry means this row has full logits.
+>     std::vector<int32_t> ironmule_tokens;

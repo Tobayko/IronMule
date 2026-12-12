@@ -1,0 +1,40 @@
+1278a1279,1312
+> // Q6_K stores 256 weights in 210 bytes. Even blocks and odd blocks both
+> // guarantee 2-byte alignment. Wider input loads would need a different layout.
+> static __device__ __forceinline__ uint16_t ironmule_pk6_read(const uint8_t * p) {
+>     uint16_t bits;
+>     memcpy(&bits, (const uint16_t *)p, sizeof(bits));
+>     return bits;
+> }
+> static __device__ __forceinline__ half2 ironmule_pk6_pair(unsigned lo, unsigned hi, float d) {
+>     const unsigned q = (lo & 0x0f0f) | ((hi & 0x0303) << 4);
+>     return __floats2half2_rn(d * (int(q & 63) - 32), d * (int(q >> 8) - 32));
+> }
+> static __global__ void ironmule_pk6_q6_K_f16(const block_q6_K * __restrict__ x, half * __restrict__ y, int64_t nb) {
+>     const int64_t i = (int64_t)blockIdx.x * 8 + threadIdx.x / 32;
+>     if (i >= nb) return;
+>     const int t = threadIdx.x % 32, ip = t / 16;
+>     const float d = x[i].d;
+>     const int offset = 2 * (t % 16);
+>     const uint8_t * ql = x[i].ql + 64 * ip + offset;
+>     const unsigned a = ironmule_pk6_read(ql), b = ironmule_pk6_read(ql + 32);
+>     const unsigned hi = ironmule_pk6_read(x[i].qh + 32 * ip + offset);
+>     const int8_t * sc = x[i].scales + 8 * ip + offset / 16;
+>     half2 * dst = (half2 *)(y + i * QK_K + 128 * ip + offset);
+>     dst[ 0] = ironmule_pk6_pair(a,      hi,      d * sc[0]);
+>     dst[16] = ironmule_pk6_pair(b,      hi >> 2, d * sc[2]);
+>     dst[32] = ironmule_pk6_pair(a >> 4, hi >> 4, d * sc[4]);
+>     dst[48] = ironmule_pk6_pair(b >> 4, hi >> 6, d * sc[6]);
+> }
+> static bool ironmule_pk6_on() {
+>     static const bool enabled = [] {
+>         const char * v = std::getenv("IRONMULE_PK6");
+>         return !v || std::atoi(v) != 0;
+>     }();
+>     return enabled;
+> }
+1347a1382,1385
+>             } else if (src0->type == GGML_TYPE_Q6_K && ironmule_pk2_min_rows() > 0 && ironmule_pk6_on() &&
+>                        ne && ne % QK_K == 0 && ((uintptr_t)src0_dd_i & 1) == 0 && ((uintptr_t)src0_as_f16.get() & 3) == 0) {
+>                 const int64_t nb = ne / QK_K;
+>                 ironmule_pk6_q6_K_f16<<<(nb + 7)/8, 256, 0, stream>>>((const block_q6_K *)src0_dd_i, src0_as_f16.get(), nb);

@@ -17,8 +17,8 @@ variables the engine reads. Nothing is installed system-wide.
 
   kg5   Linux CUDA builds: experimental grouped-query decode attention on Turing, opt-in for a measured shape.
         Other shapes, types and devices use the library's own attention.
-  am1   a decode can return only each output row's argmax (ironmule_set_argmax_only), computed where the logits are,
-        instead of copying every row of logits to the host.
+  am1   per-row argmax on the logits backend. Version 2 exposes compact tokens by original batch index,
+        marks rows requiring full host logits and optionally reports completed micro-batches.
   gr2   CUDA builds only: CUDA graphs for decode steps of up to IRONMULE_CUDA_GRAPHS_ROWS rows (default 1, llama.cpp's).
   pk3   CUDA builds only: a graph epoch; within one graph the cuBLAS matmuls that read the same src1 node (q, k, v;
         gate, up) share one fp16 copy, and the KG library learns each src1 node (IRONMULE_PK3=0 turns sharing off).
@@ -30,6 +30,8 @@ variables the engine reads. Nothing is installed system-wide.
         slot, so no conversion kernel runs (IRONMULE_PK4=0 off).
   pk5   CUDA builds only: Q4_K -> fp16 for PK2's prompt matmuls with 16-byte stores, bit-identical to llama.cpp's
         dequantization (IRONMULE_PK5=0 off).
+  pk6   CUDA builds only. Q6_K to fp16 reads two quantized values together for PK2 (IRONMULE_PK6=0 off).
+  sv5   Reuse one compiled vocabulary regex per thread, keyed by pattern and locale.
   pk2   CUDA builds only: from IRONMULE_CUBLAS_MIN_ROWS prompt rows on, quantized matmuls go through dequantization
         and cuBLAS with fp32 accumulation instead of llama.cpp's MMQ kernels; unset keeps llama.cpp's choice.
 
@@ -47,8 +49,8 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import shutil
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -59,6 +61,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PATCHES = ROOT / "native" / "ggml_patches"
 # patch set -> (file in the llama.cpp tree, diff), and headers copied beside them
 PATCH_SETS = {
+    "sv5": ([("src/unicode.cpp", "unicode.cpp.diff")], []),
     "fa1": ([("ggml/src/ggml-cpu/ops.cpp", "ops.cpp.diff")], [("fa1_kern.h", "ggml/src/ggml-cpu/fa1_kern.h")]),
     "row1": ([("ggml/src/ggml-cpu/amx/mmq.cpp", "mmq.cpp.diff"), ("ggml/src/ggml-cpu/amx/amx.cpp", "amx.cpp.diff")],
              [("row1_kern.h", "ggml/src/ggml-cpu/amx/row1_kern.h")]),
@@ -67,13 +70,16 @@ PATCH_SETS = {
     "gr1": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),
     "kg1": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after gr1, on the file gr1 left
     "pk2": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after kg1, on the file kg1 left
-    "am1": ([("src/llama-context.cpp", "llama-context.cpp.diff")], []),
+    "am1": ([("src/llama-context.cpp", "llama-context.cpp.diff"),
+             ("src/llama-context.cpp", "llama-context-v2.cpp.diff"),
+             ("src/llama-context.h", "llama-context.h.diff")], []),
     "gr2": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk2
     "pk3": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after gr2
     "gr3": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk3
     "fu1": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after gr3
     "pk4": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after fu1
     "pk5": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk4
+    "pk6": ([("ggml/src/ggml-cuda/ggml-cuda.cu", "ggml-cuda.cu.diff")], []),  # after pk5
 }
 
 
@@ -83,7 +89,7 @@ def run(command: list[str], cwd: Path | None = None, log: Path | None = None) ->
         subprocess.run(command, cwd=cwd, check=True)
         return
     with log.open("a") as handle:
-        done = subprocess.run(command, cwd=cwd, stdout=handle, stderr=subprocess.STDOUT)
+        done = subprocess.run(command, cwd=cwd, stdout=handle, stderr=subprocess.STDOUT, check=False)
     if done.returncode:
         sys.exit(f"failed ({done.returncode}); see {log}")
 
@@ -105,14 +111,17 @@ def patch(tree: Path, names: list[str]) -> list[str]:
     for name in names:
         diffs, headers = PATCH_SETS[name]
         marker = tree / f".ironmule-{name}"
-        if marker.exists():
+        if name == "am1" and marker.exists() and marker.read_text().strip() == "applied":
+            # Existing cached trees already have the first patch. Upgrade them in place.
+            diffs = diffs[1:]
+        elif marker.exists():
             applied.append(name)
             continue
         for target, diff in diffs:
             run(["patch", str(tree / target), str(PATCHES / name / diff)])
         for header, target in headers:
             shutil.copy(PATCHES / name / header, tree / target)
-        marker.write_text("applied\n")
+        marker.write_text("v2\n" if name == "am1" else "applied\n")
         applied.append(name)
     return applied
 
@@ -208,9 +217,9 @@ def main(argv: list[str] | None = None) -> int:
             dest = dest / rocm
         source = fetch(dest)
         tree = source / "vendor" / "llama.cpp"
-        names = ["fa1", "row1", "am1"]
+        names = ["fa1", "row1", "am1", "sv5"]
         if cuda:
-            names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5"]
+            names += ["gr1", "kg1", "kg5", "pk2", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5", "pk6"]
         try:
             applied = [] if args.no_patches else patch(tree, names)
             lib = build(tree, cuda, args.jobs, rocm)

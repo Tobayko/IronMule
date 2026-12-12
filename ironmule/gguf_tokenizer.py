@@ -12,9 +12,11 @@ tokenizer interface the worker's ggml path uses: `apply_chat_template`, `encode`
 from __future__ import annotations
 
 import ctypes
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Any, Sequence
 
 GGUF_MODEL_PREFIX = "gguf/"
@@ -80,6 +82,7 @@ class GgufTokenizer:
         self.eos_token_ids = tuple(t for t in range(self.n_vocab) if L.llama_vocab_is_eog(self.vocab, t))
         self.bos_token = self.special_text(self.bos_token_id)
         self.eos_token = self.special_text(self.eos_token_id)
+        self._batch_threads: dict[tuple[bool, bool], int] = {}
 
     def close(self) -> None:
         if getattr(self, "_model", None):
@@ -113,6 +116,43 @@ class GgufTokenizer:
         if n < 0:
             raise ValueError("llama.cpp could not tokenize the text")
         return list(buf[:n])
+
+    def _encode_gguf_batch(self, texts: list[str]) -> list[list[int]]:
+        """Calibrate only native encoding. llama.h specifies that llama_tokenize is thread-safe.
+
+        For each burst size and prompt length class keep only a thread count, never text or ids.
+        Include thread startup and shutdown in the price. Fast vocabularies often win serially.
+        """
+        from .pilot import usable_cores
+
+        key = (len(texts) >= 16, sum(map(len, texts)) >= 512 * len(texts))
+        threads = self._batch_threads.get(key)
+        reference = None
+        if threads is None:
+            self._batch_threads[key] = 1
+            start = perf_counter_ns()
+            reference = list(map(self.encode, texts))
+            serial_ns = perf_counter_ns() - start
+            if serial_ns < 3_000_000:
+                return reference
+            threads = min(4, usable_cores())
+            if threads < 2:
+                return reference
+        if threads == 1:
+            return list(map(self.encode, texts))
+        try:
+            start = perf_counter_ns()
+            with ThreadPoolExecutor(max_workers=threads, thread_name_prefix="gguf-encode") as pool:
+                ids = list(pool.map(self.encode, texts))
+            parallel_ns = perf_counter_ns() - start
+        except Exception:  # no part of a failed batch survives, including failures to start threads
+            self._batch_threads[key] = 1
+            return reference if reference is not None else list(map(self.encode, texts))
+        if reference is not None:
+            if ids == reference and parallel_ns <= 0.8 * serial_ns:
+                self._batch_threads[key] = threads
+            return reference
+        return ids
 
     def decode(self, ids: Sequence[int]) -> str:
         return b"".join(self.piece(int(t)) for t in ids).decode("utf-8", "replace")

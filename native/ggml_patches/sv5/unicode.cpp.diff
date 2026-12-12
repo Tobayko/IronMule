@@ -1,0 +1,11 @@
+532c532,539
+<     std::regex expr(regex_expr);
+---
+>     // Keep only the last compiled vocabulary pattern per tokenizer thread.
+>     // Input text, iterators and matches stay local to this call.
+>     static thread_local std::pair<std::string, std::regex> compiled(regex_expr, std::regex(regex_expr));
+>     if (compiled.first != regex_expr || compiled.second.getloc() != std::locale()) {
+>         auto replacement = std::make_pair(regex_expr, std::regex(regex_expr));
+>         compiled.swap(replacement);
+>     }
+>     const auto & expr = compiled.second;

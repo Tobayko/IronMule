@@ -247,6 +247,7 @@ class StepPolicy:
         self.tried: dict[int, float] = {}
         self.taken: dict[int, float] = {}
         self.steps = self.plain_steps = self.drafted = self.accepted = 0
+        self.continuations: Continuations | None = None  # optional, reset with the rest of the serving learner
         self._lock = threading.Lock()
 
     def price(self, rows: int) -> float:
@@ -302,6 +303,37 @@ class StepPolicy:
             else:
                 self.plain_steps += 1
 
+    def rectangle(self, offers: Sequence[tuple[Sequence[int], int]], remaining: Sequence[int], span: int,
+                  max_depth: int, prices: dict[int, float]) -> int:
+        """Uniform split-KV depth, priced including empty streams between the active ones.
+
+        Time to drain a burst depends most on its longest outstanding requests. Give these half of the vote
+        and spread the rest over all requests. Missing and short offers add no benefit past their last guess.
+        Compare measured *ratios* so a changing GPU clock between calibration and serving does not bias the choice.
+        """
+        depth = min(max_depth, self.rows // span - 1, MAX_DRAFT, max(len(t) for t, _ in offers))
+        if depth <= 0 or not prices.get(span):
+            return 0
+        with self._lock:
+            live = {n: sorted(t)[len(t) // 2] for n, t in self.times.items() if len(t) >= self.PROBES}
+        longest = max(remaining)
+        tails = remaining.count(longest)
+        rates = [(self.acceptance(bucket), 0.5 / len(offers) + (0.5 / tails if left == longest else 0.0),
+                  min(len(tokens), left - 1))
+                 for (tokens, bucket), left in zip(offers, remaining, strict=True) if tokens]
+        best, threshold, progress = 0, MARGIN, 1.0
+        for k in range(1, depth + 1):
+            progress += sum(weight * p ** k for p, weight, cap in rates if cap >= k)
+            rows = span * (1 + k)
+            if not prices.get(rows):
+                continue
+            cost = prices[rows] / prices[span]
+            if span in live and rows in live:
+                cost = 0.25 * cost + 0.75 * live[rows] / live[span]
+            if progress / cost > threshold:
+                best, threshold = k, progress / cost
+        return best
+
     def observe_drafts(self, bucket: int, drafted: int, accepted: int) -> None:
         if drafted < 1:
             return
@@ -327,6 +359,78 @@ __all__ = ["MARGIN", "MAX_DRAFT", "MIN_NGRAM", "POLICY_VERSION", "StepPolicy", "
 
 COLLECTIVE_BUCKET = 100  # drafts from other requests' answers are learned apart: bucket 100 + match length
 COLLECTIVE_NGRAM = 4
+
+
+class Continuations:
+    """Vote on ambiguous suffixes using a bounded history of completed answers.
+
+    An answer gets at most one vote, from its longest match. Break ties using overlap of prompt trigrams.
+    No prompt tokens or history are written to disk. The serving thread owns the index. Buckets 301..308
+    and 311..318 distinguish single observations from agreement across answers.
+    """
+
+    def __init__(self) -> None:
+        from collections import deque
+
+        self.answers: deque[tuple[frozenset[int], tuple[int, ...], dict[int, list[int]]]] = deque(maxlen=64)
+
+    @staticmethod
+    def signature(prompt: Sequence[int]) -> frozenset[int]:
+        # Bound work for long documents. Keep the two edges separate, without inventing a trigram at the join.
+        edges = (prompt,) if len(prompt) <= 128 else (prompt[:64], prompt[-64:])
+        return frozenset(hash(tuple(edge[i:i + 3])) for edge in edges for i in range(len(edge) - 2))
+
+    def add(self, signature: frozenset[int], answer: Sequence[int]) -> None:
+        tokens = tuple(answer[:128])
+        positions: dict[int, list[int]] = {}
+        for i, t in enumerate(tokens[:-1], 1):
+            positions.setdefault(t, []).append(i)
+        if positions:
+            self.answers.append((signature, tokens, positions))
+
+    def draft(self, signature: frozenset[int], answer: Sequence[int], k: int) -> tuple[list[int], int]:
+        if not answer or k <= 0:
+            return [], 0
+        best = 0
+        ranked = []
+        for source, tokens, positions in reversed(self.answers):
+            matches = positions.get(answer[-1])
+            if not matches:
+                continue
+            length, at = 0, 0
+            for i in reversed(matches):
+                n = 1
+                while n < min(i, len(answer), 8) and answer[-n - 1] == tokens[i - n - 1]:
+                    n += 1
+                if n > length or (n == length and i == len(answer)):
+                    length, at = n, i
+            if length < best:
+                continue
+            if length > best:
+                best = length
+                ranked.clear()
+            overlap = len(signature & source) / max(1, len(signature), len(source))
+            ranked.append((overlap, tokens[at:at + k]))
+        if not ranked:
+            return [], 0
+        # Near-identical inputs can have a different continuation from the most recent request.
+        similarity = max(score for score, _ in ranked)
+        candidates = [span for score, span in ranked if score >= similarity - 0.02]
+        result = []
+        bucket = 300 + best
+        for j in range(k):
+            votes: dict[int, int] = {}
+            for span in candidates:
+                if len(span) > j:
+                    votes[span[j]] = votes.get(span[j], 0) + 1
+            if not votes:
+                break
+            token = max(votes, key=votes.__getitem__)
+            result.append(token)
+            candidates = [span for span in candidates if len(span) > j and span[j] == token]
+            if j == 0 and len(candidates) > 1:
+                bucket += 10
+        return result, bucket
 
 
 class CollectiveIndex:

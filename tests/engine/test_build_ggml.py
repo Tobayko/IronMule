@@ -16,11 +16,13 @@ def load():
 
 def test_patch_sets_are_complete_and_well_formed():
     tool = load()
-    assert set(tool.PATCH_SETS) == {"fa1", "row1", "gr1", "kg1", "kg5", "pk2", "am1", "gr2", "pk3", "gr3", "fu1", "pk4", "pk5"}
+    assert set(tool.PATCH_SETS) == {"fa1", "row1", "gr1", "kg1", "kg5", "pk2", "am1", "gr2", "pk3", "gr3", "fu1", "pk4",
+                                    "pk5", "pk6", "sv5"}
     for name, (diffs, headers) in tool.PATCH_SETS.items():
         for target, diff in diffs:
             text = (tool.PATCHES / name / diff).read_text()
-            assert target.startswith(("ggml/src/ggml-cpu/", "ggml/src/ggml-cuda/", "src/llama-context.cpp"))
+            assert target.startswith(("ggml/src/ggml-cpu/", "ggml/src/ggml-cuda/")) or target in {
+                "src/llama-context.cpp", "src/llama-context.h", "src/unicode.cpp"}
             assert re.match(r"^\d+(,\d+)?[acd]\d+(,\d+)?$", text.splitlines()[0])  # a normal diff hunk header
         for header, target in headers:
             assert (tool.PATCHES / name / header).is_file() and target.endswith(header)
@@ -34,6 +36,7 @@ def test_fa1_is_taken_only_where_it_is_exact_in_kind():
 
 def test_auto_builds_the_visible_cuda_architectures_and_exports_paths(tmp_path, monkeypatch):
     import shlex
+
     from ironmule import kernel_gen
 
     tool = load()

@@ -103,6 +103,7 @@ def test_health_says_ggml_answers_may_differ_and_shows_its_gate(tmp_path):
     class Backend:
         device, ready, engine_configuration, execution_variant = "cpu", True, "ggml", "current_engine"
         ggml_gate = {"ratio": 1.003, "interval": [1.001, 1.0048], "passes": True, "seconds": 70,
+                     "prefill_trial": {"rotation": 1, "lt_plan": "private", "lt_library": "private"},
                      "streams": {"passes": False, "prefill_batch": {"matches": False, "calls": 2, "private": "text"},
                                  "diagnostic": {**diag.make("acceptance", "quality_rejected"), "log": "private"}},
                      "diagnostic": {**diag.make("acceptance", "quality_rejected"), "private_log": "private"},
@@ -121,6 +122,7 @@ def test_health_says_ggml_answers_may_differ_and_shows_its_gate(tmp_path):
     finally:
         service.close()
     assert health["execution"] == "numeric@ggml" and health["ggml"]["gate"]["passes"] is True
+    assert health["ggml"]["prefill_trial"] == {"int8": "up_gate", "cublas_lt": True}
     assert health["ggml"]["stream_qualification"] == {
         "passes": False, "grouped_greedy_match": False, "grouped_calls": 2,
         "diagnostic": diag.make("acceptance", "quality_rejected")}
@@ -478,6 +480,56 @@ def test_seq1_the_choice_is_measured_once_and_remembered(monkeypatch, tmp_path):
     monkeypatch.setenv("IRONMULE_KG_LIB", str(tmp_path / "kg.so"))
     custom = ggml_engine.choose_sequences(str(tmp_path / "m.gguf"), {"flash_attn": True}, cache=tmp_path / "c")
     assert len(custom["measured"]) == 1, "the default setting is not prequalified with generated kernels"
+
+
+def test_seq1_gpu_ceiling_applies_to_both_trials_and_experience_and_separates_cache(monkeypatch, tmp_path):
+    import json
+    import subprocess
+    from types import SimpleNamespace
+
+    from ironmule import ggml_engine as ge
+    from ironmule import gpu_experience
+
+    gguf = tmp_path / "m.gguf"
+    gguf.touch()
+    trials = []
+
+    def run(argv, *, input, **kwargs):
+        data = {"cell_bytes": 1000}
+        if argv[2] == ge.WIDTH_CHILD:
+            widths = json.loads(input)["widths"]
+            trials.append(widths)
+            data.update(rates={str(w): w for w in widths}, step_s={})
+        return SimpleNamespace(returncode=0, stdout=json.dumps(data))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(ge, "gpu_layers", lambda: 999)
+    monkeypatch.setattr(ge, "gpu_memory_bytes", lambda device: (80 << 30, 80 << 30))
+    monkeypatch.setattr(ge, "memory_bytes", lambda: (16 << 30, 16 << 30))
+    monkeypatch.setattr(ge, "machine_key", lambda: "fixed")
+    monkeypatch.setattr(ge, "ggml_devices", lambda: ())
+    monkeypatch.setattr(gpu_experience, "suggest", lambda *args: {"widths": [32, 48]})
+    monkeypatch.delenv("IRONMULE_KG_LIB", raising=False)
+    monkeypatch.setenv("IRONMULE_GGML_AGENT", "1")
+
+    def choose():
+        return ge.choose_sequences(str(gguf), {"flash_attn": True}, cache=tmp_path, experience_root=tmp_path)
+
+    monkeypatch.setenv("IRONMULE_GGML_MAX_SEQS", "32")
+    result = choose()
+    assert result["sequences"] == result["max_seqs"] == 32
+    assert choose() == result and trials == [[8, 16, 32]] * 2
+    monkeypatch.delenv("IRONMULE_GGML_MAX_SEQS")
+    assert choose()["sequences"] == 64 and trials[2] == [8, 16, 32, 48, 64]
+    monkeypatch.setenv("IRONMULE_GGML_MAX_SEQS", "32")
+    assert choose() == result and len(trials) == 4
+    monkeypatch.setenv("IRONMULE_GGML_MAX_SEQS", "4")
+    assert choose()["sequences"] == 4 and len(trials) == 4
+    monkeypatch.setenv("IRONMULE_GGML_MAX_SEQS", "0")
+    with pytest.raises(ValueError, match="MAX_SEQS"):
+        choose()
+    monkeypatch.setattr(ge, "gpu_layers", lambda: 0)
+    assert choose()["sequences"] == 64
 
 
 def test_seq1_a_failed_measurement_keeps_eight_sequences(monkeypatch, tmp_path):
@@ -1117,7 +1169,7 @@ def test_pilot_weights_only_apply_to_actual_plain_decode_rows(speculation):
         engine.pad_to, engine.padded = {3: 6}, 0
     else:
         # The engine's own n-gram source produces real drafts once the answer repeats 7s.
-        engine.policy = types.SimpleNamespace(choose=lambda offers: [min(1, len(tokens)) for tokens, _ in offers],
+        engine.policy = types.SimpleNamespace(rows=16, choose=lambda offers: [min(1, len(tokens)) for tokens, _ in offers],
                                               observe_step=lambda *args: None, observe_drafts=lambda *args: None)
 
     jobs = [Job([2] * 64, 6), Job([3] * 64, 3), Job([4] * 64, 15)]
@@ -1281,7 +1333,8 @@ def test_admission_observer_has_only_numeric_completed_group_metadata():
     samples = []
     engine.admission_observer = lambda *fields: samples.append(fields)
     engine.run([Job([12131, 27131, 1231], 2), Job([24131], 2)])
-    started, lengths, limit, rate, ttft = samples.pop()
+    started, lengths, limit, rate, ttft, applied = samples.pop()
+    assert applied == 0
     assert type(started) is int and lengths == (3, 1) and limit == 2 and min(rate, ttft) > 0
     engine.run([Job([123], 1), Job([123], 2)])  # a mixed output limit has no single matched rule
     engine.run([Job([123], 2), Job([123], 2, cancelled=lambda: True)])
@@ -1302,3 +1355,77 @@ def test_receipted_long_group_cannot_jump_a_preceding_short_prompt():
     stock, grouped = schedule(False), schedule(True)
     assert [2, 3] in grouped
     assert [seq for call in stock for seq in call] == [seq for call in grouped for seq in call]
+
+
+@pytest.mark.parametrize("calls, expected", [
+    ({"rotation": 2016, "lt": 3}, True), ({"rotation": 0, "lt": 1}, False),
+    ({"rotation": 1, "lt": True}, False), ({"rotation": 1}, False), (None, False),
+])
+def test_prefill_trial_requires_both_launches_and_an_unmodified_reference(monkeypatch, tmp_path, calls, expected):
+    import json
+    import subprocess
+
+    from ironmule import ggml_engine as ge
+
+    _fake_gate_children(monkeypatch, [2.0] * 16)
+    run = subprocess.run
+    monkeypatch.setattr(ge, "machine_key", lambda: "fixture")
+    monkeypatch.setattr(ge, "gpu_layers", lambda: 999)
+    monkeypatch.setattr(ge, "fa1_version", lambda: 0)
+    monkeypatch.delenv("IRONMULE_KG_LIB", raising=False)
+    monkeypatch.setenv("IRONMULE_ROTATE", "1")
+    for key in ("IRONMULE_LT_LIB", "IRONMULE_LT_PLAN"):
+        path = tmp_path / key
+        path.write_text("test")
+        monkeypatch.setenv(key, str(path))
+
+    def capture(command, **kwargs):
+        done = run(command, **kwargs)
+        if command[2] == ge.GATE_CANDIDATE:
+            env = kwargs["env"]
+            if json.loads(kwargs["input"])["reference"]:
+                assert env["IRONMULE_ROTATE"] == env["IRONMULE_CUBLAS_MIN_ROWS"] == "0"
+                assert not env["IRONMULE_LT_LIB"] and not env["IRONMULE_LT_PLAN"]
+            else:
+                assert env["IRONMULE_ROTATE"] == "1"
+                done.stdout = json.dumps({**json.loads(done.stdout), "prefill_calls": calls})
+        return done
+
+    monkeypatch.setattr(subprocess, "run", capture)
+    model = str(tmp_path / "model.gguf")
+    result = ge.gate(model, model, cache=tmp_path / "state")
+    assert result["passes"] is expected
+    assert result["tried"][0]["prefill_calls"] == calls
+    if expected:
+        # A foreign result or a layout with missing launch evidence must never authorize the trial.
+        from ironmule.prefill_trial import matches_cache
+
+        stored = tmp_path / "state" / (result["key"] + ".json")
+        raw = stored.read_text()
+        trial = result["prefill_trial"]
+        assert matches_cache(trial, json.loads(raw), result["key"], ge.OPTION_BOUND)
+        assert not matches_cache({}, result, result["key"], ge.OPTION_BOUND)
+        for field in ("key", "prefill_trial", "tried", "streams", "shared", "interval", "factual", "layout", "absent"):
+            bad = json.loads(raw)
+            if field == "key":
+                bad[field] = "foreign"
+            elif field == "prefill_trial":
+                bad[field]["rotation"] = 2
+            elif field == "tried":
+                bad[field][-1].pop("prefill_calls")
+            elif field == "interval":
+                bad["streams"][field][1] = ge.OPTION_BOUND + .001
+            elif field == "factual":
+                bad["streams"][field]["passes"] = False
+            elif field == "layout":
+                bad["streams"]["settings"]["kv_unified"] = True
+            elif field == "absent":
+                bad["streams"] = None
+            else:
+                bad[field]["prefill_calls"]["lt"] = 0
+            stored.write_text(json.dumps(bad))
+            refreshed = ge.gate(model, model, cache=tmp_path / "state")
+            assert refreshed["prefill_trial"] == trial and refreshed["key"] == result["key"]
+            assert refreshed["streams"]["passes"] and refreshed["shared"]["passes"]
+            assert refreshed["streams"]["prefill_calls"] == refreshed["shared"]["prefill_calls"] == calls
+            assert refreshed["tried"] == result["tried"] and refreshed["streams"] == result["streams"]

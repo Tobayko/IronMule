@@ -1,0 +1,74 @@
+13d12
+< #include <atomic>
+24,27c23,27
+< // AM1 (IronMule): with ironmule_set_argmax_only(1) a decode copies, for every output row, only the index of its
+< // largest logit (computed on the backend that holds the logits, by ggml_argmax) instead of the whole row; the index
+< // is written as a float into the row's first element. Callers that need probabilities leave it off (the default).
+< static std::atomic<int> ironmule_argmax_flag{0};
+---
+> // AM1 v2. The caller enables compact results on the thread issuing llama_decode.
+> // A successful backend argmax stores an explicit token for each output row in the
+> // context. Full logits can start with any float, including a valid token number.
+> static thread_local bool ironmule_argmax_flag = false;
+> static thread_local void (*ironmule_argmax_callback)(int32_t, int32_t) = nullptr;
+29c29,31
+< extern "C" LLAMA_API void ironmule_set_argmax_only(int on) { ironmule_argmax_flag.store(on ? 1 : 0); }
+---
+> extern "C" LLAMA_API void ironmule_set_argmax_only(int on) { ironmule_argmax_flag = on != 0; }
+> extern "C" LLAMA_API void ironmule_set_argmax_callback(void (*cb)(int32_t, int32_t));
+> extern "C" LLAMA_API void ironmule_set_argmax_callback(void (*cb)(int32_t, int32_t)) { ironmule_argmax_callback = cb; }
+31c33,46
+< extern "C" LLAMA_API int ironmule_argmax_only_version(void) { return 1; }
+---
+> extern "C" LLAMA_API int ironmule_argmax_only_version(void) { return 2; }
+> // The same index convention as llama_get_logits_ith, including sparse output requests.
+> int32_t llama_context::ironmule_argmax_token(int32_t i) const {
+>     if (ironmule_tokens.empty()) return -1;
+>     if (i >= 0 && (size_t) i >= output_ids.size()) return -1;
+>     const int64_t row = i < 0 ? (int64_t) n_outputs + i : output_ids[i];
+>     return row >= 0 && row < n_outputs && (size_t) row < ironmule_tokens.size() ? ironmule_tokens[row] : -1;
+> }
+> extern "C" LLAMA_API int32_t ironmule_get_argmax_token(llama_context * ctx, int32_t i);
+> extern "C" LLAMA_API int32_t ironmule_get_argmax_token(llama_context * ctx, int32_t i) {
+>     if (!ctx) return -1;
+>     ctx->synchronize();
+>     return ctx->ironmule_argmax_token(i);
+> }
+34c49
+<                                  float * dst) {
+---
+>                                  float * dst, int32_t * tokens) {
+65a81,85
+>         for (const int32_t token : idx) {
+>             if (token < 0 || token >= n_vocab) { ggml_free(ctx); return false; }
+>         }
+>         std::copy(idx.begin(), idx.end(), tokens);
+>         // Keep the first field for callers of the legacy compact interface.
+1185,1186c1205,1221
+<                 if (!(ironmule_argmax_flag.load() && ggml_is_contiguous(t_logits) &&
+<                       ironmule_argmax_rows(backend_res, t_logits, n_outputs, n_vocab, logits_out))) {
+---
+>                 bool compact = false;
+>                 if (ironmule_argmax_flag && t_logits->type == GGML_TYPE_F32 && ggml_is_contiguous(t_logits)) {
+>                     if (ironmule_tokens.empty()) ironmule_tokens.assign(n_outputs_all, -1);
+>                     compact = ironmule_argmax_rows(backend_res, t_logits, n_outputs, n_vocab,
+>                                                    logits_out, ironmule_tokens.data() + n_outputs_prev);
+>                 }
+>                 if (compact && ironmule_argmax_callback) {
+>                     // The backend buffer lock has been released. out_ids still holds the original
+>                     // input positions in physical ubatch order, before the final output permutation.
+>                     const auto & ids = balloc->get_out_ids();
+>                     for (size_t r = n_outputs_prev; r < (size_t) (n_outputs_prev + n_outputs) && r < ids.size(); ++r) {
+>                         if (ids[r] >= 0 && (uint32_t) ids[r] < n_tokens_all && ironmule_argmax_callback) {
+>                             ironmule_argmax_callback(ids[r], ironmule_tokens[r]);
+>                         }
+>                     }
+>                 }
+>                 if (!compact) {
+1286a1322,1324
+>                 // Commit compact results with the index map. A full-logit caller may
+>                 // trigger the separate lazy swaps of logits at any later time.
+>                 if (!ironmule_tokens.empty()) std::swap(ironmule_tokens[i], ironmule_tokens[j_min]);
+1377a1416,1417
+>     // Invalidate compact markers on decode, encode and state restoration.
+>     ironmule_tokens.clear();
