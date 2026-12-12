@@ -24,7 +24,9 @@ def test_worker_uses_only_completed_local_observations_and_reloads_qualified_rul
     observed(ctl)
     monkeypatch.setattr(ctl, "_room_for_child", lambda: True)
     held = []
-    def trial(observations, *, binding, gguf, state, deadline, interrupted):
+    ctl.engine.pilot = SimpleNamespace(costs={"step_one": .02})
+    def trial(observations, *, binding, gguf, state, deadline, interrupted, pilot_costs):
+        assert pilot_costs == ctl.engine.pilot.costs and pilot_costs is not ctl.engine.pilot.costs
         assert all(type(r) is core.Observation for r in observations)
         assert len(observations) == 2
         assert time.monotonic() < deadline <= time.monotonic() + 60

@@ -252,7 +252,8 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    requests. If the mix keeps changing, the hold expires after 512 new completions; the next dream then uses the
    post-rollback traffic. An interrupted rollback resumes at the incumbent.
 `/health` shows it under `ggml.agent` (what serves, the world models, the last decisions and why);
-`IRONMULE_GGML_AGENT=0` turns it off (SEQ1's choice then serves alone). With `--agent on --gguf FILE` it is the agent;
+`IRONMULE_GGML_AGENT=0` turns it off (SEQ1's choice then serves alone). Width switching requires `--agent on`, which `--placement auto` selects unless you specify `--agent off`.
+With `--agent on --gguf FILE` it is the agent;
 the group agent of AG1 does not attach to this engine, whose continuous batching it does not model.
 
 **FA1: a faster attention kernel under the engine.** `native/ggml_patches/fa1` replaces llama.cpp's CPU flash
@@ -308,6 +309,28 @@ qualified rules from the serving worker. `IRONMULE_ADMISSION_LEARN=0` disables t
 new observations and idle trials. Existing verified local rules can still serve.
 The comparison tools are external lab commands. Benchmark reports and legacy
 competitor-triggered rules are outside the production controller's training inputs.
+
+### Learning a prompt budget
+
+For each queue the controller tests one change at a time. It keeps whole prompts in shortest-first order. A budget selects how much work can enter the first wave. Zero restores the engine default. When several queues recur, it tries the highest aggregate first-token delay first and moves past queues whose trials are exhausted. The controller stores only numerical observations and digests for these trials.
+
+* The first packed GPU experiment cuts at the whole-prompt boundary nearest the physical micro-batch size. If all available slots fit in one micro-batch, it targets half their total prompt tokens. The controller skips cuts that would admit the same number of cold prompts under the slot and logical batch limits, including already tested splits within a workload bin. During serving, a budget hit requires actually deferring a prompt that the original budget could admit. Other engines start with the shortest prompt. Small CPU queues of up to four requests keep the original short and half-queue probes.
+* For larger CPU queues and accelerator queues, the worker fits a [linear contextual bandit](https://arxiv.org/abs/1003.0146) from the workload's saved trials. Features describe the change in first-wave prompt count, token share and estimated micro-batch utilization before cache reuse. Each trial contributes the median log throughput gain penalized by the larger positive log increase in median or p95 first-token time, clipped to ±1. Quality failures receive −1 and unchanged execution scores zero. The search ranks untested budgets by the predicted change plus 0.1 times its uncertainty. A high score only schedules a trial.
+* The isolated process loads one model for the four alternating pairs. The live worker passes its measured Pilot costs, padding, generated kernel widths and cuBLAS threshold into the trial. The trial reads back the native kernel masks and calibrated cuBLAS threshold where applicable. This avoids repeating a noisy kernel race to decide an unrelated prompt budget. The process clears KV, prefix reuse, draft histories and Pilot decisions between arms. Fresh copy tasks use the same inputs within a pair. Their filler starts with distinct record labels so a common synthetic prefix does not force the shared KV pool to serialize the whole group. A changed native binding defers the trial. A new admission implementation invalidates old rule files.
+* Up to 12 completed trials are retained per workload and binding. A workload groups sorted prompt lengths in 16-token bins with the same output limit. The serving path looks up a verified budget without fitting the model in the request loop.
+* At idle, three consecutive batches using the same rule with throughput below 75% of the pre-trial foreground median, or p95 first-token time above 125% of it, withdraw the rule. The worker persists the reason and returns to the engine default for that workload. These conservative checks cannot distinguish contention from a poor schedule. They can only withdraw, never approve. Turning off admission learning also stops this monitoring.
+
+The [vLLM scheduler guide](https://docs.vllm.ai/en/stable/configuration/optimization/) describes the tradeoff between prompt volume and decode latency. IronMule's experiment controls admission of complete prompts. It does not split a single prompt at the proposed budget. The [CUDA Graphs design](https://docs.vllm.ai/en/stable/design/cuda_graphs/) describes vLLM's separate capture strategies. IronMule binds its generated-kernel evidence to the W4 table and configured graph settings.
+
+### Packed first-token delivery
+
+On supported split-KV GPUs, the GGML engine prepares packed prompt rows in reusable arrays. It checks the native batch layout and falls back to the row writer if the layout or capacity is unsupported. In the separate, unpacked path, independent multi-token prompts can return their first token in shortest-first order. Single-row prompts can still share a call.
+
+AM1 v2 reports whether each requested output has a compact token ID or requires full logits. This removes the ambiguity between a valid zero logit and token zero. Older libraries still serve using full logits, which can increase device-to-host traffic. Rebuild with `python tools/build_ggml.py --auto` and export the paths printed by the builder to use v2. Changing native libraries or output modes invalidates affected measurements.
+
+For an experiment, set `IRONMULE_EARLY_PREFILL=1` before `ironmule start --gguf MODEL.gguf --placement auto`. The engine first checks sparse, reordered output IDs against full logits. Where the packed path and callback pass, a nonterminal first token can reach the stream while other micro-batches are still running. Completion and KV updates wait for native success. A later error can leave a partial stream. The engine aborts that request without replaying the token. The engine summary includes `early_prefill`, `early_tokens` and compact versus fallback row counts.
+
+The option defaults to off. Our [CPU experiment](LAB.md#2026-12-11-packed-prompt-preparation-and-token-delivery) shortened the wait for the first token of short prompts but extended their wait for the second by about as much. Measure both intervals and end-to-end throughput on the serving machine.
 
 ### GPU width experiments
 

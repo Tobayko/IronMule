@@ -745,6 +745,14 @@ def _render_many(tokenizer: Any, requests: list[Any]) -> list[list[int]] | None:
         conversations = [request["messages"] for request in requests]
         extra = {} if THINKING else {"enable_thinking": False}
         with redirect_stdout(sys.stderr):
+            # A standalone GGUF has no Hugging Face batch interface. Render each template
+            # exactly once in arrival order, then let its tokenizer qualify parallel encoding.
+            native = getattr(tokenizer, "_encode_gguf_batch", None)
+            if native is not None:
+                if len(requests) < 8:
+                    return None
+                return native([tokenizer.apply_chat_template(c, add_generation_prompt=True, tokenize=False, **extra)
+                               for c in conversations])
             texts = tokenizer.apply_chat_template(conversations, add_generation_prompt=True, tokenize=False, **extra)
             ids = tokenizer(list(texts), add_special_tokens=False)["input_ids"]
         ids = [list(row) for row in ids]
@@ -864,6 +872,8 @@ class _BatchStream:
         self.pool, self.detokenizer = pool, pool.acquire()
         self.cancellations, self.lock = cancellations, lock
         self.eos = set(getattr(tokenizer, "eos_token_ids", ()) or ()) if eos is None else set(eos)
+        vocab = getattr(tokenizer, "n_vocab", None)
+        self.n_vocab = vocab if type(vocab) is int else None
         self.terminal = terminal  # (finish reason, completion tokens, computed tokens) -> the member's done
         self.finished: str | None = None  # the finish reason its done carried, once sent
         self.tail = ""
@@ -877,6 +887,10 @@ class _BatchStream:
         if self.stopped or self.error is not None:
             return
         try:
+            if self.finished is not None:
+                raise RuntimeError("grouped token after terminal")
+            if type(token) is not int or token < 0 or (self.n_vocab is not None and token >= self.n_vocab):
+                raise RuntimeError("invalid grouped token")
             with self.lock:
                 self.stopped = self.cancellations[self.request_id].is_set()
             if self.stopped:
@@ -929,6 +943,12 @@ class _BatchStream:
         with self.lock:
             self.stopped = self.stopped or self.cancellations[self.request_id].is_set()
         produced = list(result.tokens)
+        # A non-cancelled stream can only finish on EOS or on its last allowed token.
+        if self.terminal is not None and not self.stopped and self.finished is None:
+            raise RuntimeError("grouped stream ended before its terminal token")
+        # Python considers True, 1 and 1.0 equal. Only integer IDs are valid on the wire.
+        if any(type(token) is not int for token in produced):
+            raise RuntimeError("invalid grouped token")
         # A request cancelled during a fallback re-run ends shorter than what it already streamed
         # (RSI3-LIVE-P2); its output is never delivered, so a matching prefix is enough for it.
         if self.tokens != produced and not (self.stopped and result.finish_reason == "cancelled"
@@ -955,6 +975,7 @@ def _run_engine_batch(command: dict[str, Any], model_id: str, tokenizer: Any,
         _safe_batch_error("invalid_request", batch_id if isinstance(batch_id, str) else None)
         return
     registered: list[str] = []
+    all_ids: list[str] = []
     _trace_note("batch command")
     try:
         limit = getattr(engine_bridge, "request_limit", lambda: None)()  # KB1: the dense plan's slot
@@ -1106,17 +1127,18 @@ def _run_engine_batch(command: dict[str, Any], model_id: str, tokenizer: Any,
 
             with redirect_stdout(sys.stderr):
                 turns = [cuts_for(row) for row in active]
-                results = (engine_bridge.generate_many([row[1] for row in active], [row[2] for row in active],
-                                                       on_tokens=[streams[row[0]].on_token for row in active]
-                                                       if live else None,
-                                                       **({"admit": admit,  # RSI3-LIVE-P2: stop on cancel
-                                                           "cancelled": [cancelled_for(row[0]) for row in active]}
-                                                          if live else {}),
-                                                       **({"hardware_probes": [row[0] in probe_ids for row in active]}
-                                                          if probe_ids else {}),
-                                                       **({"boundaries": turns}
-                                                          if any(cut is not None for cut in turns) else {}))
-                           if active else [])
+                results = []
+                if active:
+                    generate = engine_bridge.generate_many
+                    if live:
+                        generate = getattr(engine_bridge, "generate_streamed_batch", generate)
+                    results = generate(
+                        [row[1] for row in active], [row[2] for row in active],
+                        on_tokens=[streams[row[0]].on_token for row in active] if live else None,
+                        **({"admit": admit,  # RSI3-LIVE-P2: stop on cancel
+                            "cancelled": [cancelled_for(row[0]) for row in active]} if live else {}),
+                        **({"hardware_probes": [row[0] in probe_ids for row in active]} if probe_ids else {}),
+                        **({"boundaries": turns} if any(cut is not None for cut in turns) else {}))
             leftovers.extend(waiting)  # the run ended before a slot freed for them; they run right after
             if not isinstance(results, list) or len(results) != len(active) + len(joined):
                 raise RuntimeError("invalid grouped result count")
@@ -1195,6 +1217,9 @@ def _run_engine_batch(command: dict[str, Any], model_id: str, tokenizer: Any,
         with lock:
             for request_id in registered:
                 cancellations.pop(request_id, None)
+            # Rejected rows never registered an event. Do not leave their early
+            # cancellations in the bounded pending set after this batch ends.
+            pending_cancellations.difference_update(all_ids)
 
 
 def _run_automatic_batch(command: dict[str, Any], model_id: str, model: Any, tokenizer: Any,

@@ -237,9 +237,13 @@ class GgmlBridge:
         return self.generate_many([prompt_ids], max_tokens, on_tokens=[on_token], hardware_probes=[hardware_probe],
                                   boundaries=None if boundaries is None else [boundaries])[0]
 
+    def generate_streamed_batch(self, *args, **kwargs) -> list[EngineBridgeResult]:
+        """The grouped worker already emitted the text. Return IDs and stop reasons for its final checks."""
+        return self.generate_many(*args, **kwargs, _stream_only=True)
+
     def generate_many(self, prompt_ids: Sequence[Sequence[int]], max_tokens: int | Sequence[int], on_tokens=None,
                       boundaries=None, admit: Callable[[int], list[Any]] | None = None,
-                      cancelled=None, hardware_probes=None) -> list[EngineBridgeResult]:
+                      cancelled=None, hardware_probes=None, *, _stream_only=False) -> list[EngineBridgeResult]:
         from ironmule.ggml_engine import Job
 
         if boundaries is not None and any(cuts is not None for cuts in boundaries):
@@ -288,12 +292,16 @@ class GgmlBridge:
                                                 first=job.first_ns / 1e9, finished=job.finished_ns / 1e9)
         reasons = {"eos": "stop", "length": "length", "cancelled": "cancelled"}
         results = []
+        # A streamed group needs only one final snapshot for any terminal still outstanding.
+        # Direct callers, even those supplying token callbacks, still receive full text.
+        snapshot = {**self.metadata(), **self.counters()} if _stream_only and served else None
         for job in served:
-            text = self._tokenizer.decode([t for t in job.tokens if t not in self._eos])
+            text = ("" if _stream_only and job.emit is not None else
+                    self._tokenizer.decode([t for t in job.tokens if t not in self._eos]))
+            metadata = dict(snapshot) if snapshot is not None else {**self.metadata(), **self.counters()}
             results.append(EngineBridgeResult(tokens=list(job.tokens), text=text,
                                               finish_reason=reasons[job.reason or "cancelled"],
-                                              token_count=len(job.tokens), metrics={},
-                                              metadata={**self.metadata(), **self.counters()}))
+                                              token_count=len(job.tokens), metrics={}, metadata=metadata))
         return results
 
     def close(self) -> None:

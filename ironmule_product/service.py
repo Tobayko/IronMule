@@ -221,6 +221,16 @@ class ProductService:
             if getattr(self.backend, "ggml_gate", None) is not None:  # GG1: the gate the engine passed at its start
                 result["ggml"] = {"gate": {k: self.backend.ggml_gate.get(k) for k in ("ratio", "interval", "passes")},
                                   "answers": "may differ from the MLX plans, within the gate"}
+                trial = self.backend.ggml_gate.get("prefill_trial")
+                if isinstance(trial, dict):
+                    # Only report the qualified method. Paths and device-specific plan identifiers stay local.
+                    mode = trial.get("rotation")
+                    projections = {1: "up_gate", 2: "up", 3: "gate", 4: "ffn", 5: "ffn_and_query", 6: "ffn_bounded",
+                                   7: "ffn_down_from_256", 8: "ffn_shared_input"}
+                    result["ggml"]["prefill_trial"] = {
+                        "int8": projections.get(mode) if type(mode) is int else None,
+                        "cublas_lt": bool(trial.get("lt_plan")),
+                    }
                 if self.backend.ggml_gate.get("diagnostic"):
                     from ironmule.ggml_gate_diagnostics import sanitize
 
