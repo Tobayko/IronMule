@@ -1,6 +1,13 @@
 <div align="center">
 
-  <img src="docs/assets/ironmule-badge.jpg" alt="IronMule logo" width="190">
+  <a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/ironmule-flow.jpg">
+      <img src="docs/assets/ironmule-flow.webp" width="640" alt="Watch IronMule batch 32 requests on one GPU">
+    </picture>
+  </a>
+
+  <p><a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">Watch the 15-second video</a> · German audio · English and German subtitles</p>
 
   <a id="ironmule"></a>
   <h1>IronMule · Fast local LLM inference</h1>
