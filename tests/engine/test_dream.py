@@ -168,3 +168,39 @@ def test_a_python_error_in_the_screening_child_stays_loud(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="exited with status 1"):
         tune._screen_in_child("m", "p", 8, 1, None, {"class": "cls", "skip": []})
     assert not dream.tree_dir().exists() or not list(dream.tree_dir().iterdir())
+
+
+def test_planner_recovers_previous_checkpoint_in_new_process(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+
+    monkeypatch.setattr(dream, "STORE", tmp_path)
+    planner, envelope = dream.load_planner("cpu", dream.DEFAULT_CONFIG)
+    for n in (1, 2):
+        planner.observe("readback_every=16", -0.08, 12.0)
+        envelope["observations"] = n
+        dream.save_planner(planner, envelope)
+    path = dream.state_path("cpu")
+    code = """
+import sys
+from pathlib import Path
+from ironmule import dream
+dream.STORE = Path(sys.argv[1])
+p, e = dream.load_planner(sys.argv[2], dream.DEFAULT_CONFIG)
+assert e["observations"] == p.status("readback_every=16")["observations"] == int(sys.argv[3])
+"""
+
+    def check(count, device="cpu"):
+        subprocess.run([sys.executable, "-c", code, str(tmp_path), device, str(count)], check=True, timeout=60)
+
+    check(2)
+    path.write_text('{"state_hex":')
+    check(1)
+    dream.save_planner(planner, envelope)
+    path.unlink()
+    check(1)
+    backup = path.with_suffix(".previous.json")
+    dream.state_path("gpu").with_suffix(".previous.json").write_bytes(backup.read_bytes())
+    check(0, "gpu")
+    backup.write_text("null")
+    check(0)
