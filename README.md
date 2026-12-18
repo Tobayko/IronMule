@@ -7,7 +7,7 @@
     </picture>
   </a>
 
-  <p><a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">Watch the 15-second video</a> · German audio · English and German subtitles</p>
+  <p><a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">Download the 15-second video (MP4, 8.4 MiB)</a> · German audio · English and German subtitles</p>
 
   <a id="ironmule"></a>
   <h1>IronMule · Fast local LLM inference</h1>
