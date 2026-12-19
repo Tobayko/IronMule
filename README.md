@@ -1,5 +1,15 @@
 <div align="center">
 
+  <a id="ironmule"></a>
+  <h1>IronMule · Local LLM inference</h1>
+
+  <p><strong>Run a language model on your own hardware. Chat in a browser or connect an app through an OpenAI-compatible API.</strong></p>
+
+  <p>IronMule can learn how to group and schedule requests on your CPU or GPU.<br>
+  It tunes how the model runs and leaves the model weights unchanged.</p>
+
+  <p><a href="#quick-start">Start a local chat</a> · <a href="#what-changes-when-the-server-learns">Turn on learning</a> · <a href="#how-much-faster">See the benchmarks</a></p>
+
   <a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/ironmule-flow.jpg">
@@ -9,16 +19,6 @@
 
   <p><a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">Download the 15-second video (MP4, 8.4 MiB)</a> · German audio · English and German subtitles</p>
 
-  <a id="ironmule"></a>
-  <h1>IronMule · Fast local LLM inference</h1>
-
-  <p><strong>Serve Qwen3-32B at 330 tokens/s across 32 clients on one A100 with the experimental swift profile.</strong></p>
-
-  <p>Run GGUF or MLX models in your browser or through an OpenAI-compatible API.<br>
-  Let IronMule learn how to schedule requests on your hardware while your model weights stay unchanged.</p>
-
-  <p><a href="#how-much-faster">See the A100 results</a> · <a href="lab/pk1/rotate/README.md#run-locally">Build the experimental swift profile</a></p>
-
   <p>
     <a href="https://github.com/Tobayko/IronMule/actions/workflows/ci.yml"><img src="https://github.com/Tobayko/IronMule/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <img src="https://img.shields.io/badge/Python-3.10+-38bdf8" alt="Python 3.10+">
@@ -27,7 +27,7 @@
 
 </div>
 
-[Quick start](#quick-start) · [Connect an app](#connect-an-app) · [Hardware support](#hardware-support) · [How the Pilot learns](#the-pilot) · [HTTP API](docs/HTTP.md)
+[Connect an app](#connect-an-app) · [Hardware support](#hardware-support) · [How the Pilot learns](#the-pilot) · [Benchmarks](#how-much-faster) · [HTTP API](docs/HTTP.md)
 
 ## Quick start
 
@@ -47,6 +47,16 @@ The chat opens at [http://127.0.0.1:8080](http://127.0.0.1:8080) after the hardw
 ```bash
 ironmule start --gguf /path/to/chat.gguf
 ```
+
+## Choose what IronMule does
+
+| Goal | Start here | What happens |
+| --- | --- | --- |
+| Chat or serve an app | [Quick start](#quick-start) | A local server exposes the chat UI and API. A single GGUF worker starts with its scheduling agent off. |
+| Adapt scheduling | [`--agent on`](#what-changes-when-the-server-learns) | The CPU controller tests settings for the current model and machine. |
+| Learn from live traffic | [`--learning active`](docs/LIVE_LEARNING.md) | A separate, opt-in scheduler learns from recent requests. A candidate has to pass replay checks before serving. |
+
+For example, a single chat may benefit from an immediate reply. When several clients arrive together, the scheduler can group their requests to use the hardware more efficiently. The [live dashboard](http://127.0.0.1:8080/live) shows the queue, first-token times and the controller's decisions.
 
 ## How much faster?
 
