@@ -206,6 +206,21 @@ The shipped weights were trained with reinforcement learning on simulated server
 - **Prompt budget.** The agent tests how much new work to accept while replies are streaming. [How admission learning works](docs/AGENT.md#learning-a-prompt-budget)
 - **Batch size and routing.** The controller tests settings on fresh requests and can [restore a proven configuration](training/README.md#serving-the-proposed-width-and-testing-its-rollback).
 
+### Keep your own experiment history
+
+From a source checkout, use the [local journal](ironmule/experience.py) to record observations from your own experiments. Give each observation a scope, such as a model and device. You choose which data to store.
+
+```python
+from pathlib import Path
+from ironmule.experience import Memory
+
+journal = Memory(Path.home() / ".ironmule" / "experience")
+trial = journal.append("example", {"model": "demo", "device": "cpu"}, {"threads": 4})
+print(trial, journal.verify()["entries"])
+```
+
+`python -m ironmule.experience --help` lists the verification, import and backup commands. Imported records stay marked as imported and cannot change the active server. Treat exports as private because they include the original records and attached files. Keep the local key for restoring authenticated backups.
+
 ## Where the speed comes from
 
 Continuous batching lets new requests join a running batch. A shared prefix cache can skip repeated work. Speculative decoding proposes several tokens for the main model to check together. Hardware paths include AVX-512 and AMX on CPU, and tuned 4-bit matrix multiplication, cuBLAS and CUDA graphs on NVIDIA. [Engine and Pilot](docs/AGENT.md)
