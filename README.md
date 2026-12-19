@@ -91,6 +91,19 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 [Archive scoring guide](docs/COMPARE.md#comparing-one-ironmule-server-with-the-a100-archive)
 
+### RTX A6000 lab test with Qwen3.5-35B-A3B Q4_K_M
+
+On 19 December 2026, a separate lab build compared its first qualifying variant (B) with the original (A) and a repeat (AA). Each percentage uses the stronger control for that metric.
+
+| Run order | Output tokens/s (A / AA → B) | Change | Median time to first token in ms (A / AA → B) | Change |
+| --- | ---: | ---: | ---: | ---: |
+| A, B, AA | 373.08 / 369.14 → 403.15 | +8.06% | 223.37 / 226.71 → 204.21 | −8.58% |
+| B, A, AA | 371.79 / 360.62 → 404.03 | +8.67% | 226.70 / 240.44 → 198.36 | −12.50% |
+
+All 636 answers passed the checks, including 108 on mixed tasks. The public server’s `--agent on` option does not run this experiment.
+
+**The second candidate did not qualify against the first generation.** All 636 additional answers passed. In the two orders above, throughput rose by 4.36% and 5.19% and overall median time to first token fell by 13.67% and 17.45%. Median waits increased by 3.05% and 1.60% at eight concurrent requests and by 13.14% and 7.64% on mixed tasks.
+
 <details>
 <summary>More performance highlights on CPU and NVIDIA GPUs</summary>
 
