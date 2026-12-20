@@ -70,6 +70,14 @@ IronMule served **241 tokens/s with 8 clients** and **330 tokens/s with 32 clien
 | 8 | 241.03 | 183.27 | +31.52% | 197.53 | +22.02% |
 | 32 | 329.63 | 273.18 | +20.66% | 293.37 | +12.36% |
 
+**Median time to first text** in milliseconds, measured against the fastest archived vLLM run by throughput. Lower is better. With a single client, vLLM started replying 8.6 ms sooner.
+
+| Clients | IronMule | vLLM |
+| ---: | ---: | ---: |
+| 1 | 118.5 | 109.9 |
+| 8 | 363.3 | 766.6 |
+| 32 | 1207.3 | 1514.6 |
+
 **What that means for a chat app**
 
 - **Faster first replies.** With eight clients, the median wait for the first text was **363 ms** versus **767 ms** for the fastest archived vLLM run.
@@ -92,6 +100,8 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 [Archive scoring guide](docs/COMPARE.md#comparing-one-ironmule-server-with-the-a100-archive)
 
 ### RTX A6000 lab test with Qwen3.5-35B-A3B Q4_K_M
+
+**vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
 On 20 December 2026, IronMule’s first qualified configuration (G1) delivered **407.92 and 408.38 output tokens/s** across the regular workload on one RTX A6000 with an AMD EPYC 7543. That’s **18.39% and 18.45% more throughput** than the faster original run in each test order.
 
