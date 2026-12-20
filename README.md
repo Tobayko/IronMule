@@ -93,6 +93,26 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 ### RTX A6000 lab test with Qwen3.5-35B-A3B Q4_K_M
 
+On 20 December 2026, IronMule’s first qualified configuration (G1) delivered **407.92 and 408.38 output tokens/s** across the regular workload on one RTX A6000 with an AMD EPYC 7543. That’s **18.39% and 18.45% more throughput** than the faster original run in each test order.
+
+Each cell shows **original → G1** in total output tokens/s across concurrent requests. A and AA are independent runs of the original IronMule configuration. B is G1. We calculated the gains before rounding.
+
+| HTTP workload | Order 1 (A, B, AA) | Order 2 (B, A, AA) |
+| --- | ---: | ---: |
+| **Regular, all loads combined** | **344.55 → 407.92 (+18.39%)** | **344.78 → 408.38 (+18.45%)** |
+| 2 concurrent requests | 201.98 → 226.55 (+12.16%) | 202.11 → 226.65 (+12.14%) |
+| 4 concurrent requests | 273.82 → 319.29 (+16.60%) | 271.29 → 318.77 (+17.50%) |
+| 8 concurrent requests | 343.33 → 415.93 (+21.15%) | 345.57 → 416.54 (+20.54%) |
+| 16 concurrent requests | 502.67 → 599.63 (+19.29%) | 503.64 → 601.82 (+19.49%) |
+| **Mixed tasks** | **92.33 → 108.22 (+17.21%)** | **92.00 → 105.88 (+15.09%)** |
+
+At 16 concurrent requests, the median per-request rate was **37.74 and 37.89 tokens/s**. Across the regular workload, median time to first token fell from 220.67 to 186.95 ms and from 222.27 to 186.53 ms, using the lower control time in each order.
+
+Each run included 88 number-copy requests and 18 short arithmetic, extraction and factual questions. All 636 answers in the G1 comparison passed. **G1 remains the qualified configuration.** Each of the three proposed successors lost mixed-task throughput in at least one order. This experiment uses a separate lab build. The public server’s `--agent on` option does not run it.
+
+<details>
+<summary>Earlier RTX A6000 comparison from 19 December 2026</summary>
+
 On 19 December 2026, a separate lab build compared its first qualifying variant (B) with the original (A) and a repeat (AA). Each percentage uses the stronger control for that metric.
 
 | Run order | Output tokens/s (A / AA → B) | Change | Median time to first token in ms (A / AA → B) | Change |
@@ -103,6 +123,8 @@ On 19 December 2026, a separate lab build compared its first qualifying variant 
 All 636 answers passed the checks, including 108 on mixed tasks. The public server’s `--agent on` option does not run this experiment.
 
 **The second candidate did not qualify against the first generation.** All 636 additional answers passed. In the two orders above, throughput rose by 4.36% and 5.19% and overall median time to first token fell by 13.67% and 17.45%. Median waits increased by 3.05% and 1.60% at eight concurrent requests and by 13.14% and 7.64% on mixed tasks.
+
+</details>
 
 <details>
 <summary>More performance highlights on CPU and NVIDIA GPUs</summary>
