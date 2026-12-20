@@ -103,6 +103,21 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 20 December 2026 · Partial streaming on A6000 with AMD EPYC 7543
+
+**G1 remains qualified.** IronMule retested the original and G1 on this host. Each cell shows the better original control → G1. Rates are total output tokens per second. These gains are relative to IronMule’s original configuration. A 35B comparison with vLLM is still open.
+
+| HTTP workload | Order 1 (A, B, AA) | Order 2 (B, A, AA) |
+| --- | ---: | ---: |
+| Regular, all loads combined | 379.64 → 413.52 (+8.93%) | 380.65 → 410.81 (+7.92%) |
+| 16 concurrent requests | 541.38 → 610.16 | 542.21 → 609.53 |
+| Mixed tasks | 94.96 → 111.21 (+17.11%) | 93.92 → 111.43 (+18.64%) |
+| Mixed median time to first token | 216.95 → 168.44 ms | 220.15 → 178.62 ms |
+
+IronMule tried starting a small group while letting other short requests join in arrival order. The rule ran in three of six mixed HTTP trials. In separate direct tests with seven requests followed by nine more, all 82 candidate probes matched the reference output. None of the six HTTP trials reproduced an exact 7+9 split.
+
+All 2,544 HTTP answers passed the task checks. The third successor improved mixed throughput by 1.05% and 2.28% over G1, but the 95th percentile of time to first token rose by 3.48% and 0.56%. It also slowed first replies at four concurrent requests in the first order. None of the three successors qualified as G2.
+
 #### 20 December 2026 · A6000 with Intel Xeon Gold 6342
 
 IronMule requalified its first configuration (G1) on this host. Each cell shows the better original control → G1. The throughput is total output tokens per second. Lower time to first token (TTFT) is better.
