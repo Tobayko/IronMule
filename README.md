@@ -103,6 +103,23 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 20 December 2026 · A6000 with Intel Xeon Gold 6342
+
+IronMule requalified its first configuration (G1) on this host. Each cell shows the better original control → G1. The throughput is total output tokens per second. Lower time to first token (TTFT) is better.
+
+| HTTP workload | Order 1 (A, B, AA) | Order 2 (B, A, AA) |
+| --- | ---: | ---: |
+| Regular, all loads combined | 345.35 → 372.07 (+7.74%) | 340.34 → 373.15 (+9.64%) |
+| 16 concurrent requests | 488.58 → 545.04 | 483.87 → 548.11 |
+| Mixed tasks | 84.76 → 103.66 (+22.31%) | 84.07 → 95.88 (+14.05%) |
+| Mixed median TTFT | 243.50 → 188.67 ms | 243.95 → 199.87 ms |
+
+**G1 remains qualified.** The closest of three successors raised mixed throughput by 5.23% and 3.31% over G1. It lost throughput at two concurrent requests in one order and increased mixed median TTFT by 1.42% in the other. All 2,544 HTTP answers passed the task checks.
+
+In a separate test, nine requests joined after the first token of an initial seven. All 12 probes that synchronized the next decode step changed the expected output. IronMule excluded that option before HTTP selection. This is a lab experiment.
+
+#### 20 December 2026 · A6000 with AMD EPYC 7543
+
 On 20 December 2026, IronMule’s first qualified configuration (G1) delivered **407.92 and 408.38 output tokens/s** across the regular workload on one RTX A6000 with an AMD EPYC 7543. That’s **18.39% and 18.45% more throughput** than the faster original run in each test order.
 
 Each cell shows **original → G1** in total output tokens/s across concurrent requests. A and AA are independent runs of the original IronMule configuration. B is G1. We calculated the gains before rounding.
