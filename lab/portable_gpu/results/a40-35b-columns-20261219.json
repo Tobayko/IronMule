@@ -1,0 +1,137 @@
+{
+  "answers_checked": 636,
+  "answers_correct": 636,
+  "candidate": "B",
+  "controls": [
+    "A",
+    "AA"
+  ],
+  "gguf_sha256": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
+  "hardware": {
+    "arch": "x86_64",
+    "cc": "8.6",
+    "cpu": "Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz",
+    "driver": "595.112.07",
+    "gpu": "NVIDIA A40",
+    "vram_mib": 46068
+  },
+  "import_authorized": false,
+  "measurement_source_tree": "84381eb8715854c0c285c8473be2b939a3a2b9ad",
+  "mixed_answers_correct": 108,
+  "model": "Qwen3.5-35B-A3B-Q4_K_M",
+  "next_screen": {
+    "direct_trials": 17,
+    "map_trials": 2,
+    "reason": "no_mixed_column_winner"
+  },
+  "orders": [
+    {
+      "aggregate": {
+        "A": {
+          "latency_p50_ms": 2962.6366035081446,
+          "latency_p95_ms": 4198.8864480517805,
+          "output_tps": 324.1423514878894,
+          "per_user_tps": 40.504462332285186,
+          "requests_per_s": 2.7011862623990783,
+          "ttft_p50_ms": 250.18580094911158,
+          "ttft_p95_ms": 874.5941212400794
+        },
+        "AA": {
+          "latency_p50_ms": 2934.935088036582,
+          "latency_p95_ms": 4144.043437205255,
+          "output_tps": 325.72421940010963,
+          "per_user_tps": 40.88676879598887,
+          "requests_per_s": 2.7143684950009135,
+          "ttft_p50_ms": 249.20238950289786,
+          "ttft_p95_ms": 855.4045222699642
+        },
+        "B": {
+          "latency_p50_ms": 2731.8180706351995,
+          "latency_p95_ms": 3685.9363266266882,
+          "output_tps": 353.19765426330275,
+          "per_user_tps": 43.92679122179156,
+          "requests_per_s": 2.943313785527523,
+          "ttft_p50_ms": 229.66487426310778,
+          "ttft_p95_ms": 646.7645457014441
+        }
+      },
+      "order": [
+        "A",
+        "B",
+        "AA"
+      ],
+      "seed": 44021
+    },
+    {
+      "aggregate": {
+        "A": {
+          "latency_p50_ms": 2901.1360215954483,
+          "latency_p95_ms": 4162.955324165523,
+          "output_tps": 326.4924145786532,
+          "per_user_tps": 41.363149550571165,
+          "requests_per_s": 2.7207701214887767,
+          "ttft_p50_ms": 251.56510365195572,
+          "ttft_p95_ms": 889.8823540657759
+        },
+        "AA": {
+          "latency_p50_ms": 2930.5187007412314,
+          "latency_p95_ms": 4170.321573037654,
+          "output_tps": 325.5841945359246,
+          "per_user_tps": 40.94838643920481,
+          "requests_per_s": 2.713201621132705,
+          "ttft_p50_ms": 250.53970841690898,
+          "ttft_p95_ms": 869.6447717957199
+        },
+        "B": {
+          "latency_p50_ms": 2726.2521584052593,
+          "latency_p95_ms": 3666.0727597773075,
+          "output_tps": 352.1595162363605,
+          "per_user_tps": 44.0164754991592,
+          "requests_per_s": 2.934662635303004,
+          "ttft_p50_ms": 230.78339989297092,
+          "ttft_p95_ms": 649.7055599465966
+        }
+      },
+      "order": [
+        "B",
+        "A",
+        "AA"
+      ],
+      "seed": 44117
+    }
+  ],
+  "promotions": 1,
+  "qualified": true,
+  "runtime": {
+    "bindings_sha256": "c7b8198ab2967476058c8b87f56fcf9be7ac20aab04fa58cd4917f72d64353d1",
+    "code_sha256": "c8da1cc011e06e87bb40296c2ce4ed7efd8824e1f4fcafc2d2546be9d8b3d1a6",
+    "generation_code": "44058f08c96426325e869a6d1feac152e9438a5d8c9ba594df3b7cc9cfaff83d",
+    "group_equal_prompts": true,
+    "prefill_pair_limit": 2,
+    "python": "3.11.11",
+    "settings": {
+      "IRONMULE_GGML_GPU_LAYERS": "-1",
+      "IRONMULE_GGML_PACK": "0",
+      "IRONMULE_GGML_REDUCTION_TRIAL": "1",
+      "IRONMULE_GGML_SEQS": "16",
+      "IRONMULE_GGML_SEQ_CTX": "1024",
+      "IRONMULE_GGML_SHARED": "0",
+      "IRONMULE_KG": "0",
+      "IRONMULE_PILOT": "0",
+      "IRONMULE_W4": "0",
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1"
+    }
+  },
+  "schema": "ironmule.cuda-dream.aggregate.v1",
+  "second_http_trial": false,
+  "shape": [
+    256,
+    64
+  ],
+  "source_summary_sha256": "236559d4ffffb0fbee2bac80ab468ef0181091a4ecb6b24552abb8c2d1f8f8db",
+  "workloads": [
+    "a899ea29998505ced0ca8a77d938b1cde4dfadb531b35651cad5983a4d294437",
+    "fbe54e5c562fb0919e5c2c5a11eef9a64456b24a69cdad6702f05becbb83ee10"
+  ]
+}

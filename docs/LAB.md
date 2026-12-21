@@ -3782,3 +3782,1486 @@ inventory, routing and revisions. The [overload test](../lab/pk1/results/a100-re
 stepped through 1, 8, 32, 64, 8 and 1 clients. All 236 requests completed
 including 108 correct checks. All [180 additional arithmetic and extraction answers](../lab/pk1/results/a100-holdout-20261212-swift.json)
 passed. These tests do not establish equal quality on open-ended tasks.
+
+## 2026-12-18 · CUDA Dream on Qwen3.5-35B-A3B
+
+The published A40 generation, evolution and TTFT summaries omit the
+per-device identifier hash. The timing, grading and decision fields
+remain unchanged. Use the private journal for device-bound replay.
+
+### Compact output alone
+
+**Decision for the first candidate.** Keep the reference. The generated
+reduction raised throughput in both orders and at every tested concurrency. It regressed time to first text
+(TTFT) for some loads and failed the independent [HTTP comparison](CUDA_DREAM.md).
+No candidate was promoted by this study.
+
+**Setup.** One NVIDIA A40, compute capability 8.6, driver 595.112.07, CUDA 12.8,
+Xeon Gold 6342, six GGML threads, Python 3.11.11, NumPy 2.1.2, llama-cpp-python
+0.3.38 source, Qwen3.5-35B-A3B Q4_K_M (22,016,023,168 bytes). The
+[summary](../lab/portable_gpu/results/a40-35b-compact-20261218.json)
+contains file, binary, code and workload hashes, per-load results, quality,
+dispatch counts and all 17 reasons for veto. A and AA used full logits in
+fresh product workers. B used the CPU-selected 256-thread, 64-part CUDA
+reduction. All used the same GGUF, instrumented library, flash attention,
+16 independent 1,024-token streams and greedy decoding without speculation.
+This tests the product change against its own full-logit control. External
+engines, other GPUs and historical lookup workloads are separate comparisons.
+
+**HTTP results.** Each row covers 88 timed number-copy prompts in waves of
+2, 4, 8, 16, 8, 4, 2 twice per load step. TTFT and end-to-end times are in
+milliseconds. The final column includes another 18 separately timed questions.
+Both seeds repeated the same six general facts. Counts refer to answers,
+including repetitions across workers.
+
+| Seed | Worker | Output tok/s | Median tok/s per user | Req/s | TTFT p50 | TTFT p95 | End p50 | End p95 | Correct |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 44021 | A | 320.40 | 40.66 | 2.67 | 254.97 | 873.37 | 2951.08 | 4250.97 | 106/106 |
+| 44021 | B | 335.39 | 42.19 | 2.79 | 257.32 | 887.42 | 2843.97 | 3993.08 | 106/106 |
+| 44021 | AA | 322.59 | 40.59 | 2.69 | 249.53 | 876.69 | 2956.40 | 4243.98 | 106/106 |
+| 44117 | B | 335.34 | 42.46 | 2.79 | 254.01 | 877.24 | 2826.45 | 3981.96 | 106/106 |
+| 44117 | A | 323.43 | 40.89 | 2.70 | 255.44 | 887.73 | 2935.01 | 4234.99 | 106/106 |
+| 44117 | AA | 326.24 | 40.91 | 2.72 | 254.21 | 867.32 | 2932.96 | 4181.00 | 106/106 |
+
+Compared with the faster control in each order, aggregate output improved
+3.97% and 2.79%. At 2, 4, 8 and 16 concurrent users the weaker gains across
+orders were 1.25%, 0.52%, 3.61% and 4.70%. The highest single 16-user B
+rate was 481.57 tok/s. Neither that peak nor the best TTFT on another run
+qualified a combined record. Aggregate p95 TTFT regressed by 14.05 and
+9.92 ms against the lower control. All 212 candidate responses matched the
+paired controls in answer digest, token counts and stop reason. B returned
+21,262 compact rows with zero full-logit fallbacks. The separate 16-chunk
+perplexity ratio was 0.99933 with a 95% bootstrap interval of 0.99653 to
+1.00232. The reference, repeat and fixed option each scored 18/18 at startup.
+
+**Calibration and recovery.** The 18 variants matched 720/720 finite rows
+and returned the expected fallback on 54/54 nonfinite batches. The selected
+specialization matched 40/40 and rejected 3/3 bad batches on retest. Its
+geometric mean across the five calibration widths was 26.10 microseconds
+versus 28.83 for the default and 25.68 for the best measured shape. It ranked
+fifth on that microbenchmark. The regression and Dream score chose what
+to measure, with qualification reserved for the serving comparison.
+
+A fresh process on the A40 verified the runtime, reproduced the veto, counted
+one failure and proposed 256 threads and 128 parts for a subsequent trial.
+A changed device digest prevented local calibration reuse. Corrupting the
+copied artifacts blocked verification and selection. Restoring the authenticated
+backup recovered the journal. An exchange between the A40 host and an AMD
+EPYC 9V74 CPU host kept foreign profiles advisory. The CPU host regraded all
+responses from the portable export and inherited no serving permission. On that
+host the offline fit, failure replay and choice over 90 rows took 0.526 ms
+median and 0.997 ms p95 over 201 repetitions after 10 warmups with one
+OpenBLAS thread. These are controller timings outside the token path.
+
+**Separate CPU compatibility check.** On the EPYC host, Qwen3.5-0.8B
+Q4_K_M with the same upstream bindings returned six sparse greedy IDs
+identical to two separate sequence runs. Its three-stream flash attention
+option scored 5/6 general facts against 6/6 in both reference passes. The
+quality gate refused to start that worker despite its 1.00189 upper
+perplexity ratio. This failure is independent of the 35B GPU experiment.
+
+### Grouped prefill was rejected before the HTTP comparison
+
+On the same A40 and 35B GGUF the first trial's wait for the first text rose
+with the number of separate prefills. A follow-up tested compact output
+with the existing equal-length grouped prefill. The CPU chose 256 threads
+and 128 partitions from a fresh calibration. The server passed its 18
+factual checks and the perplexity test. It failed the additional greedy
+comparison between individual and grouped prefill. No candidate HTTP rate,
+comparison or record exists for that attempt. Its first control remains
+in the private archive.
+
+[Isolated diagnosis](../lab/portable_gpu/results/a40-35b-grouped-rejection-20261218.json)
+used the same eight 33-token gate prompts, eight decode positions each,
+and a separate full-logit, individual-prefill reference. At each group
+cap, compact output, full logits and repeated compact output agreed with
+each other. At caps 8 and 4, request index 2 differed from the individual
+reference after the first token. At caps 2 and 1, all eight outputs
+matched. There were no compact fallbacks. This locates the discrepancy
+in the change of prefill shape. Its numerical cause remains unresolved.
+The next experiment limits the opt-in recurrent prefill path to adjacent
+pairs, reruns the original qualification and repeats both HTTP orders.
+
+### Paired prefill and compact output passed both HTTP orders
+
+Same A40, GGUF, workload, fixed plan and controls. The maintainer introduced
+a two-prompt cap after the failed diagnostic. The CPU model and Rust Dream
+planner selected the 256-thread, 64-part reduction from a new 90-row GPU
+calibration. The [measured comparison](../lab/portable_gpu/results/a40-35b-pairs-20261218.json)
+covers the combination. It does not isolate a speedup due to learning or
+attribute the full gain to the CUDA reduction. The unbounded grouping attempt
+and the earlier compact-only veto remain separate observations.
+
+| Seed | Worker | Output tok/s | Median tok/s per user | Req/s | TTFT p50 | TTFT p95 | End p50 | End p95 | Correct |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 44021 | A | 326.24 | 41.00 | 2.72 | 255.50 | 861.99 | 2927.16 | 4151.53 | 106/106 |
+| 44021 | B | 355.34 | 44.89 | 2.96 | 195.24 | 578.22 | 2673.27 | 3635.30 | 106/106 |
+| 44021 | AA | 326.65 | 41.06 | 2.72 | 256.82 | 919.81 | 2922.57 | 4202.16 | 106/106 |
+| 44117 | B | 355.58 | 44.97 | 2.96 | 194.61 | 652.53 | 2668.16 | 3675.18 | 106/106 |
+| 44117 | A | 326.07 | 40.92 | 2.72 | 258.91 | 895.62 | 2932.35 | 4194.98 | 106/106 |
+| 44117 | AA | 325.95 | 41.36 | 2.72 | 255.84 | 871.32 | 2901.28 | 4168.23 | 106/106 |
+
+Every comparison below uses the stronger same-order control for its own
+metric. Percentages use unrounded values. Positive values indicate more
+tokens or less waiting.
+
+| Concurrent requests | Output gain 44021 | Output gain 44117 | Median TTFT reduction 44021 | Median TTFT reduction 44117 |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 5.00% | 5.15% | 9.15% | 8.99% |
+| 4 | 6.25% | 6.08% | 6.55% | 7.53% |
+| 8 | 7.78% | 9.27% | 20.34% | 18.30% |
+| 16 | 14.14% | 13.40% | 27.90% | 24.74% |
+| Aggregate | 8.78% | 9.05% | 23.58% | 23.93% |
+
+B reached 527.41 and 521.55 tok/s at 16 users. Aggregate p95 TTFT fell
+32.92% and 25.11%. Both candidate workers reported 45 paired calls for 90
+prompts each, 10,631 compact rows each, and zero fallback rows. Both controls
+reported zero grouped calls and zero compact rows in each order. Four pairs
+passed the native 8-prompt greedy preflight. There were 212/212 correct B
+answers and 424/424 correct control answers. No output digest, token count
+or finish reason differed within an order. The observer found no regression
+at any measured load or in the separate quality-panel latency checks.
+The measured workload is primarily number copying and short answers. The
+results do not establish performance on long documents or other devices.
+
+**Local qualification.** The observer accepted both orders. A managed
+candidate worker then passed the on-machine canary. A fresh process repeated
+the decision from the signed local state, observed one successful trial in
+Dream and verified that a different device digest could reuse neither
+selection nor calibration. It rejected altered artifact bytes, recovered a
+verified backup, and confirmed withdrawal after restoring a pre-withdrawal
+snapshot. The CPU-side recheck of all six HTTP arms reproduced the verdict.
+Offline refitting, replaying this pass and selecting the next trial took
+0.523 ms median and 0.775 ms p95 on the EPYC host under the same timing
+procedure as above. Exports retain evidence without the A40 authorization
+pointer. A different host must run its own qualification.
+
+**Real worker restart and rollback.** A separate process on the A40
+reopened the qualified 35B worker on a private journal copy. Both canary
+requests completed in one paired prefill call (298 rows). The worker
+reported 246 compact rows including startup and no fallbacks. An injected
+managed-session exception withdrew the candidate. Restoring the older
+journal did not reinstate it. A fresh full-logit reference worker then
+answered correctly with device argmax disabled, zero grouped calls and
+zero compact or fallback rows. These three requests are outside the timed
+comparison. This tests a controlled session failure on the same machine.
+
+### 2026-12-18 · CUDA Dream kept its winner through three new comparisons
+
+The [generation protocol](GENERATIONS.md) was run on another NVIDIA A40
+with a different device digest, the same driver (595.112.07), GPU capacity,
+Xeon Gold 6342 CPU type, Q4_K_M model digest and workload. The earlier
+winner's portable HTTP archive suggested 256 threads and 64 partitions.
+It carried no activation permission. The initial local calibration
+contained 90 timing points. The regenerated specialization and paired
+prefill had to qualify against the new machine's frozen full-logit control.
+
+Each trial used six fresh workers and the same two independent orders.
+Each comparison uses the stronger same-order control for its own metric.
+G0 is the original, G1 the first promoted worker. Percentages use
+unrounded times. [Machine-readable results](../lab/portable_gpu/results/a40-35b-generations-20261218.json)
+retain the per-load comparisons, veto reasons, dispatch identities and
+recovery checks.
+
+| Trial | Controls | Candidate | Seed | Control tok/s | Candidate tok/s | Gain | Control TTFT p50 ms | Candidate TTFT p50 ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | G0 | 256 × 64 | 44021 | 327.03 | 355.72 | +8.77% | 249.22 | 198.37 |
+| 1 | G0 | 256 × 64 | 44117 | 327.27 | 356.20 | +8.84% | 249.84 | 231.74 |
+| 2 | G1 | 512 × 32 | 44021 | 354.34 | 353.92 | −0.12% | 210.55 | 205.07 |
+| 2 | G1 | 512 × 32 | 44117 | 355.10 | 356.08 | +0.28% | 194.34 | 195.14 |
+| 3 | G1 | 128 × 64 | 44021 | 354.68 | 353.68 | −0.28% | 196.80 | 200.27 |
+| 3 | G1 | 128 × 64 | 44117 | 354.76 | 356.06 | +0.37% | 183.47 | 199.84 |
+| 4 | G1 | 512 × 64 | 44021 | 353.54 | 355.16 | +0.46% | 197.07 | 196.77 |
+| 4 | G1 | 512 × 64 | 44117 | 355.48 | 352.51 | −0.83% | 199.54 | 217.70 |
+
+Trial 1 passed both orders and the separate startup canary. A fresh process
+resumed the same authenticated G1 decision. The three following proposals
+used 180, 270 and 360 timing points and replayed the prior outcomes.
+All 12 subsequent control workers loaded the same CUDA library digest as
+G1 and used its compact selection and paired prefill. The original build
+remained separate. All 24 timed workers completed 88 copying and 18
+quality requests each, with 2,544 of 2,544 correct answers including
+repetitions. There were no compact fallback rows. The copied numbers and
+short quality questions do not establish general model accuracy.
+
+The independent watcher vetoed each challenger. The required aggregate
+gains before the four trials were 1%, 1%, 1.33% and 1.57%. After trial 4
+the floor was 1.75%. All three challengers would also have failed the fixed
+rules. These observations demonstrate that the model updated its estimates,
+without establishing that its learned margin prevented an otherwise unsafe
+pass. Trial 2 peaked at 526.70 tok/s at 16 users in the second order. This
+vetoed peak remains distinct from the admitted G1 peak of 524.43 tok/s in
+this study.
+
+Four additional attempts were allowed after the controller restart. It
+ran three and paused automatically for an hour after the third distinct
+veto against G1. The paid run ended without waiting for a re-probe.
+Only one generation was promoted on hardware. The separate controlled
+[loop test](../tests/engine/test_generations_loop.py) verifies two successive
+promotions followed by three vetoes, and rejects a failed startup canary.
+The pause describes the recent search within the finite reduction family.
+It cannot establish absolute hardware saturation.
+
+**Recovery audit.** A separate process replayed the same winner and
+cooldown after all four trials. On a private copy it rejected damage to
+eight artifacts, recovered a verified backup and isolated a substituted
+device digest. Importing the 12 trial entries into an empty journal granted
+no activation. A real G1 restart completed two canary answers in one paired
+call and reported 246 compact rows including startup. An injected managed
+session failure withdrew G1 on that copy. Restoring the older journal
+failed closed. Loading the post-withdrawal backup then started the frozen
+G0 worker, which answered correctly with zero grouped calls and zero
+compact or fallback rows. The live journal was unchanged. These three
+answers are outside the timed comparisons.
+
+## 2026-12-18 · Composing CUDA and scheduling changes after G1
+
+A fresh NVIDIA A40 ran the same Qwen3.5-35B-A3B Q4_K_M workload, with
+a new code and device binding. The archived pass nominated the 256 × 64
+reduction. The local worker had to qualify again from G0. The
+[search protocol](GENERATIONS.md#composing-strategies-on-sm86) records
+the strategy space, admission rules and CPU fit. See the
+[measured results](../lab/portable_gpu/results/a40-35b-evolution-20261218.json)
+for both controls, thresholds, native manifests, held-out observations,
+verification hashes and the rollback audit.
+
+Every comparison used six fresh loopback workers in A/B/AA and B/A/AA
+order. A and AA were the frozen immediate incumbent. Each rate below is
+aggregate output tokens/s. The TTFT columns are median milliseconds to
+first token. Control rates use the higher rate and control TTFT uses
+the lower median independently. Percentages use unrounded inputs.
+
+| Candidate | Parent | Seed | Control | B | Gain | Control TTFT | B TTFT | Decision |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| G1 | G0 | 44021 | 327.37 | 353.86 | +8.09% | 250.33 | 226.33 | Pass |
+| G1 | G0 | 44117 | 328.51 | 355.76 | +8.30% | 250.32 | 211.94 | Pass |
+| Strategy 1 | G1 | 44021 | 356.57 | 368.12 | +3.24% | 183.44 | 204.20 | Veto |
+| Strategy 1 | G1 | 44117 | 356.49 | 366.52 | +2.81% | 188.08 | 216.03 | Veto |
+| Strategy 2 | G1 | 44021 | 355.20 | 364.28 | +2.56% | 204.70 | 199.46 | Veto |
+| Strategy 2 | G1 | 44117 | 355.47 | 365.68 | +2.87% | 199.13 | 204.79 | Veto |
+| Strategy 3 | G1 | 44021 | 358.49 | 365.70 | +2.01% | 183.86 | 217.59 | Veto |
+| Strategy 3 | G1 | 44117 | 356.39 | 364.16 | +2.18% | 204.39 | 231.56 | Veto |
+
+**What Dream generated.** Each strategy inherited the qualified reduction,
+paired prefill and compact selection. All used two rows per block, stock
+graph settings and admission-order dispatch. The first combined an MMQ
+column floor of 24, stripes of 8 and the column writer. The second used a
+floor of 16, stripes of 32 and the original writer. The third kept the
+original column estimate and used stripes of 8 with the column writer.
+The selected strategies were proposals 14, 17 and 18 in zero-based screen
+order. All three came from the combinations generated after the single
+changes. Each search used newly measured costs. The three screens covered
+29 distinct plans including the baseline across 60 measurements. All
+matched their reference token and stop digest. Each specialized library
+also matched on a separate confirmation probe.
+
+**Decision.** All 12 subsequent A and AA workers reported the G1 CUDA
+digest. All 24 timed workers returned correct answers on all 2,544 graded
+requests, including repetitions, with zero compact fallbacks. Each worker
+answered 88 copy and 18 quality requests. This workload does not establish
+general accuracy. Every strategy cleared its aggregate throughput margin
+in both orders. All three incurred latency or per-load regressions. For
+example, strategy 2 improved aggregate median TTFT in the first order
+while its p95 rose from 649.86 to 651.78 ms. The rule vetoes even a small
+observed regression. It cannot establish that such a small difference is
+statistically significant.
+
+The best candidate aggregate rate was 368.12 tokens/s in a vetoed trial.
+The two rates at G1 qualification were 353.86 and 355.76 tokens/s. At
+16 requests the best B rate was 526.42 tokens/s during G1 qualification.
+These records concern different loads and decisions. No G2 was admitted.
+
+The controller accumulated 90, 180, 270 and 360 reduction calibration
+points. The watcher margins entering the four trials were 1%, 1%, 1.38%
+and 1.61%. After the last veto the margin reached 1.75%. Another process
+asked for one more learning round. It observed three distinct vetoes
+against G1 despite identical reduction shapes and paused before compiling.
+The one-hour cooldown says nothing about the absolute hardware limit.
+
+**Recovery.** The learning attempt during cooldown produced an identical
+set of trial files and status. On a private journal copy the audit zeroed
+five distinct stored artifacts, verified that selection failed closed,
+restored the backup and isolated a substituted device identifier. This
+simulated a device switch. Importing the twelve new events transferred
+no activation. A real G1 restart answered both canary requests in one
+paired call. An injected session failure withdrew G1. The pre-withdrawal
+backup could not revive it. The restored G0 process answered the canary
+with zero grouped calls and zero compact or fallback rows. The live
+branch stayed intact. The canaries are excluded from performance totals.
+
+## 2026-12-18 · Latency-targeted CUDA Dream on A40
+
+The [results and records](../lab/portable_gpu/results/a40-35b-ttft-20261218.json)
+cover one fresh SM86 binding of Qwen3.5-35B-A3B Q4_K_M. The
+[latency objective](GENERATIONS.md#target-time-to-first-token-on-sm86)
+was enabled with `--evolve --ttft`. A historical archive supplied the
+256 × 64 reduction proposal. Its performance values were excluded.
+The study measured the original and the proposed G1 again. After that
+promotion all twelve A/AA controls loaded the frozen G1 CUDA image.
+
+Each row below gives the candidate's output rate, then relative gains
+against the stronger control for that metric. Positive TTFT gains mean
+less waiting. Within a cell the first number is A/B/AA (seed 44021),
+the second B/A/AA (seed 44117).
+
+| Comparison | B output tokens/s | Output gain | Median TTFT gain | p95 TTFT gain | Watcher |
+| --- | ---: | ---: | ---: | ---: | --- |
+| G1 vs G0 | 355.34 / 354.67 | +8.86% / +8.66% | +23.53% / +13.00% | +24.04% / +26.87% | Passed |
+| Candidate 1 vs G1 | 378.79 / 378.66 | +6.97% / +6.94% | +3.26% / −15.95% | +11.40% / +8.73% | Veto |
+| Candidate 2 vs G1 | 378.14 / 379.87 | +6.43% / +6.95% | −4.45% / −10.78% | +14.53% / +11.93% | Veto |
+| Candidate 3 vs G1 | 375.61 / 375.84 | +5.67% / +5.56% | +4.32% / −0.55% | −3.13% / −6.98% | Veto |
+
+The first two candidates used triples and a tile floor of 24. They
+differed in stripe (8 or 32), writer (packed or original) and queue wait
+(2 or 0 ms). Candidate 3 retained pairs and the default tile estimate,
+with stripe 8, packed writes and 4 ms. All used burst admission. During
+the timed runs the first candidate waited 7 and 5 times, with 5 joins in
+each order. The third waited 4 and 5 times with 4 and 5 joins. Candidate 2
+never waited. These counts exclude warmup.
+
+Each of the three screens used 17 direct probes followed by one
+confirmation on the specialized library. All reproduced the reference
+token and stop digest. In the first screen the nominee reached about
+304 ms at width 16 compared with 363–364 ms for the incumbent. This
+width-specific improvement did not predict the aggregate HTTP median.
+The second HTTP order gave 229.54 ms against the better 197.96 ms
+control. The per-width and short question checks also vetoed regressions.
+These strict vetoes make no claim of statistical significance.
+
+All 24 timed workers graded 88 copy and 18 quality requests correctly,
+including repeated tasks (2,544/2,544 total, 432 on the quality panel).
+No compact fallback occurred. This accuracy result applies only to
+these tasks. The highest candidate aggregate rate was 379.87 tokens/s
+and the highest width-16 rate was 569.62 tokens/s. Both are diagnostic
+records from vetoed trials. The approved generation remained G1. The
+controller trained on 90, 180, 270 and 360 calibration entries in turn.
+Three different vetoes on the same parent triggered the one-hour
+cooldown. That is a search plateau for these plans on this binding.
+
+A new invocation observed the cooldown and produced an identical
+unpacked study. The recovery audit exercised five damaged artifacts and
+a simulated hardware switch (changed device digest). Twelve imported
+journal entries conveyed no execution authority. On a private copy the
+restarted G1 answered both canary requests in one pair. A managed-session
+failure withdrew G1 and blocked a stale restore. The original G0 worker
+then answered a canary with full logits and no grouped prefill. The
+original study remained unchanged. No physical GPU swap was performed
+in this audit.
+
+## 2026-12-18 · Post-study diagnostics and Dream
+
+The preceding 35B study used `ttft-v1`. After the study closed, the
+same A40 ran separate direct probes on the four frozen binaries, with
+G1 repeated at the end. Each of the five probes returned the same digest
+of 92 token sequences and stop reasons and used 1,104 compact rows.
+Reweighting the individual times to the relative frequency of the HTTP
+test gave the following estimates.
+
+| Frozen worker | Pooled median TTFT, ms | Pooled p95 TTFT, ms |
+| --- | ---: | ---: |
+| G1 at start | 162.00 | 583.05 |
+| Candidate 1 | 202.70 | 508.55 |
+| Candidate 2 | 202.52 | 507.34 |
+| Candidate 3 | 161.29 | 564.38 |
+| G1 at end | 161.06 | 583.66 |
+
+The original screen favored the first two strategies at widths 4 and 16.
+Pooling the individual observations exposed a median regression in both.
+This motivated the [new ranking](GENERATIONS.md#target-time-to-first-token-on-sm86).
+These diagnostics do not rerun HTTP, simulate queueing or retroactively
+change any decision. The new ranking still needs a fresh full study.
+The [kernel experiments](SYNTHESIS.md) are also separate from these records.
+
+A CPU-only Qwen3.5-0.8B trial used the native serving learner in an
+isolated state directory, 3 streams and 2 threads. The launcher
+pointed the learner at its private Rust build. It served 270 requests
+in 75 waves. HTTP completion counts measure delivery, not factual
+accuracy. The final live snapshot recorded 84 real updates, 3,323
+rollouts and 2,463 synthetic updates. Background work continued up to
+shutdown. After a graceful restart the restored counters were 84 and
+2,532 real and synthetic updates respectively. Pause and resume succeeded.
+The rollback endpoint retained the default because no learned strategy
+had qualified. Another completion brought the real update count to 85.
+This exercise did not withdraw a live CPU champion.
+
+On a copy of the 270 request records, the revised offline Dream command
+evaluated 17 distinct effective schedules at capacity 3, recommending
+width 3 with joining and no wait. It stored a simulation proposal in the
+experience journal. Both auto and reference service restarts retained the
+default despite a legacy Dream file. The proposed p95 of 1.695 s versus
+2.957 s and the proposed 10.93 versus 10.71 tokens/s are **simulations**.
+No part of that comparison qualifies a serving speedup.
+
+## 2026-12-19 · Offline numerical checks for the proposed fused Q4_K layout
+
+The [isolated MMQ test](SYNTHESIS.md#testing-the-fused-q4_k-specialization-in-isolation)
+replayed all four trials of the A40 study and recovered the G1 record.
+All 234 expert traces admitted a forward-checked tile reconstruction.
+On Linux x86-64, NVCC 12.8.93 linked the original and generated SM86
+specializations into separate test programs. Both CPU paths returned
+the same bits for all 3,661,824 synthetic outputs across three patterns.
+An independent calculation agreed within the documented tolerances.
+Fresh-process replay rejected an altered approval flag, a changed data
+byte with a valid ZIP checksum and a rehashed nonfinite output in a
+rebuilt journal. The experiment grants no activation. GPU arithmetic,
+GPU timings and the 35B HTTP impact of this candidate remain unmeasured.
+
+## 2026-12-19 · Instrumented MMQ candidate and generation replay
+
+Replaying the four historical A40 trials reproduced one promotion
+across 2,544 answers. The same 117 training and 117 held-out traces
+selected row bits 0, 1 and 2. The instrumented header SHA-256 is
+`4390a11085f72c5ab58a07a490776eae46eb0bd2ecbe66b2f94b82cf73e8270c`.
+NVCC 12.8.93 compiled the isolated Q4_K translation unit for SM86.
+The object retained all 192 kernel signatures and exported the layout
+digest and launch counter. The checkout was restored afterwards.
+Both standalone programs linked and their CPU paths agreed on all
+3,661,824 synthetic values. See the [instrumented protocol](SYNTHESIS.md#measuring-the-generated-layout-inside-dream).
+
+A separate integration test uses synthetic device arrays, timings,
+probes and HTTP responses. It runs the CPU planner and independent
+watcher, restarts the journal, checks device isolation and a damaged
+array, and withdraws two controlled promotions. This verifies control
+flow only. No full service link, device execution or new 35B measurement
+has been established for this header. G1 remains the measured winner.
+
+## 2026-12-19 · SM86 link and restoration check
+
+A private Release build of the llama.cpp tree from llama-cpp-python
+0.3.38 used NVCC 12.8.93 with CUDA graphs and fast math. The same Ninja
+build switched from the G1 reduction shape [256, 64] to the layout
+screen, a fixed stripe-8 specialization and back. The instrumented
+header came from the 234 recorded routing traces above. The stripe
+was a compile fixture. No new plan was qualified.
+
+All four builds linked and retained the 192 Q4_K kernel signatures.
+The specialized library exported the exact plan and header digest.
+The restored library lost all three experimental markers. Its only
+differences from the initial CUDA library were 15 bytes in three
+temporary compiler filenames in the ELF string table. Frozen images
+retained their original hashes throughout. Separate processes loaded
+all five libraries for each stage, read the host markers and reopened
+the frozen parent. The loader used the CUDA driver stub with devices
+hidden. No CUDA kernel or language model ran in this check.
+
+The [v3 isolated programs](SYNTHESIS.md#measuring-the-generated-layout-inside-dream)
+linked and produced identical CPU results on 3,661,824 synthetic values.
+An independent numerical check passed. The historical 35B export
+round-tripped all 69 selected files unchanged and replayed one promotion
+across 2,544 answers. Reconstructing all seven metrics for both seeds
+and both comparison bases reproduced the source machine's records.
+A separate synthetic two-round test retained its
+first winner after a controlled regression and transported a 30.9 MB
+journal. Neither import granted serving authority. The new layout
+still requires GPU validation and both end-to-end comparisons against
+a locally qualified parent.
+
+## 2026-12-19 · Learning from disagreement between direct probes and HTTP
+
+A second calculation regraded 2,544 archived responses from the earlier
+A40 latency study, rebuilt the two controls for each order and checked
+the decisions against the original and the promoted reduction separately.
+The three nominations against the same parent all received vetoes.
+At width 16 their direct estimates overstated median TTFT gains by
+0.158, 0.127 and 0.064 log units respectively.
+
+A chronological diagnostic applied the [new search calibration](GENERATIONS.md)
+to these three fixed nominations. The first supplies history only. For
+each later nomination, only earlier decisions against its parent were
+available. The older protocol provides wave summaries, so this diagnostic
+averages them within each width. It cannot reconstruct individual arrivals.
+
+| Mean absolute log error over two later nominations and four widths | Direct | With prior errors |
+| --- | ---: | ---: |
+| Median TTFT | 0.047799 | 0.038533 |
+| p95 TTFT | 0.045337 | 0.042164 |
+| Output rate | 0.034322 | 0.034419 |
+
+The output-rate error increased slightly. The improvement for median
+TTFT came mainly from width 16. These two historical cases motivated
+the change and provide no independent estimate of its future accuracy.
+The original rankings and recorded speed measurements remain unchanged.
+
+A separate CPU exercise used 234 recorded routes with synthetic device
+and HTTP observations. A slower successor received a veto, the parent
+remained active and both comparison groups survived export and replay.
+Changing a numeric zero to a Boolean in one arm file caused replay to
+reject the evidence. The imported journal granted no serving authority.
+
+## 2026-12-19 · Requalification on a fresh A40
+
+The study used Qwen3.5-35B-A3B Q4_K_M with model SHA-256
+`3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375`.
+The measurement tree was `280f802696ee8b7994cb885032494cfc00eeb49d`.
+It includes a strict check for a positive likelihood interval containing
+the reported ratio and ending below 1.005. The new width-dependent
+calibration was developed separately and was inactive during this run.
+
+The prior proposal nominated a 256-thread, 64-part reduction. Local
+requalification against the original was mandatory. Each comparison
+below uses the better of the two reference workers for that metric.
+Positive latency gains mean lower times. The numbers cover both order
+seeds, with 88 timed copy requests and 18 quality requests per worker.
+
+| Order | Output tokens/s, reference → G1 | Gain | Median TTFT, ms | Reduction | p95 TTFT, ms | Reduction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, B, AA | 324.329 → 353.476 | 8.99% | 253.019 → 228.603 | 9.65% | 880.769 → 658.194 | 25.27% |
+| B, A, AA | 323.405 → 353.072 | 9.17% | 254.804 → 206.514 | 18.95% | 862.562 → 625.403 | 27.49% |
+
+The six workers produced 636 correct responses including 108 quality
+responses. Answers and token counts agreed across arms within each
+order. A separate CPU calculation from the raw requests reproduced all
+seven metrics by load and the decision. The controller replayed this
+first promotion before allowing a subsequent layout trial. The local
+winner was tied to the measured device and software.
+
+### Isolated device results and nomination
+
+The controller selected bits 0, 1 and 2 from 234 held-out and training
+routing traces. NVCC 12.8.93 compiled the stock and instrumented CUDA
+workers for SM86. The independent CPU check reproduced the numerical
+test using the actual 3,661,824 device outputs and the hash-matched
+host array. All six workers agreed bitwise within each output type.
+Each candidate arm recorded 150 launches of the layout kernel.
+
+| Order | Workload 1 time reduction | Workload 2 | Workload 3 |
+| --- | ---: | ---: | ---: |
+| A, B, AA | 9.927% | 7.954% | 9.017% |
+| B, A, AA | 9.996% | 7.987% | 8.996% |
+
+The isolated inputs are synthetic. These timings apply to the kernel
+only and do not enter service records. After 15 direct probes including
+two parent controls and finalist repeats, the CPU search nominated
+stripe 8 with burst 1. The proposal referenced the exact G1 decision
+and 180 calibration rows from both generations.
+
+### Paired G2 verdict against the frozen G1
+
+| Order | Output tokens/s, G1 → candidate | Gain | Median TTFT, ms | Reduction | p95 TTFT, ms | Reduction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, B, AA | 356.821 → 376.614 | 5.55% | 207.214 → 193.457 | 6.64% | 637.198 → 633.164 | 0.63% |
+| B, A, AA | 357.994 → 376.346 | 5.13% | 188.120 → 212.237 | −12.82% | 630.862 → 604.016 | 4.26% |
+
+The watcher vetoed this nomination with 22 reasons. At width four,
+median TTFT rose from 132.44 to 149.40 ms and from 135.28 to 149.01 ms.
+The p95 increased from 171.81 to 205.83 ms and from 177.12 to 205.66 ms.
+Quality-panel latency also regressed. The first order lost 0.22% output
+rate at width two. There was no second promotion.
+
+A separate calculation reproduced all metrics for both baselines and
+seeds. All 1,272 responses including 216 quality checks passed grading.
+The worst upper endpoint of the likelihood intervals was 1.002325
+rounded upward. No fallback was observed. The new comparison used fresh
+G1 controls. Multiplying percentages across these two studies would not
+be a measured gain against the original. The combined nomination changed
+both kernel and scheduling, so these results cannot attribute a regression
+to either change alone.
+
+### Recovery and cost controls
+
+A fresh process replayed the two decisions. The portable journal
+contained seven entries. A different device digest isolated the new
+branch. This check changed an identity field and did not move the study
+to a second physical GPU. Corrupting six blobs together blocked use of
+the test copy. Restoring a verified backup recovered it. A deliberate
+session exception on a real G1 worker withdrew G1 in that copy, blocked
+a stale pre-withdrawal backup and started a checked stock worker.
+The live journal was unchanged throughout the audit.
+
+Three short provisioning attempts ended before setup or measurement.
+The fourth completed a single study. A local controller interruption
+was recovered by monitoring the existing first job under the same lease
+and provider cutoff. The provider deleted the worker after the audit.
+The reservation remained blocked while its rate was still reported,
+then cleared after two empty inventories with zero account spend rate.
+The cumulative conservative ledger reached USD 11.03 of USD 43.50,
+including earlier work. Provider billing buckets were incomplete.
+
+### Reading the A40 veto by load wave (19 December 2026)
+
+With four concurrent requests the two direct probes of the second
+nominee reported pooled median first-token times of 116.88 and
+117.54 ms. The specialized probe measured 116.85 ms. The two HTTP
+orders measured 149.40 and 149.01 ms. These clocks cover different
+paths. The direct probe starts with an available batch and cannot
+measure arrivals through the service.
+
+Across the six HTTP workers, 5 of 24 four-request copy waves had a
+76.19–77.72 ms gap between the two earliest first tokens. In the
+other 19 waves the gap was 0.07–0.64 ms. All five large gaps occurred
+on the increasing sweep, three in eight nominee waves and two in
+sixteen control waves. The archive cannot identify the queue state
+at those instants. Four prompts of 149 tokens fit inside the ordinary
+1,024-token budget. The burst option cannot widen this group, and
+the nominated wait was zero.
+
+Applying the new [search rule](GENERATIONS.md#learning-queue-waits-and-cuda-launch-geometry)
+retrospectively suggested native dispatch for two columns and stripes
+of 8 and 32 row blocks for four and eight columns respectively.
+A private NVCC 12.8.93 build linked the SM86 parent, search library,
+specialization and restored parent. Each contained the same inventory
+of 192 Q4_K instantiations. In 57 fresh processes a driver stub allowed
+the host launcher to be checked at column counts 0 through 32, including
+all 27 search configurations and the same overrides against the fixed
+specialization. Rebuilding the parent changed 11 bytes in three temporary
+names in the ELF string table. The original frozen parent reopened
+unchanged. No new GPU kernel ran in this check.
+
+Separately, a local 0.8B CPU service completed one warmup and waves of
+2, 4, 8, 4 and 2 requests. All 21 short answers and all completion
+counts matched. A transfer test used 234 recorded routing traces with
+synthetic timings and device results. It retained the first decision
+after a simulated regression and rejected a mistyped HTTP counter.
+Neither exercise provides a 35B measurement or authorizes the new
+specialization. The second 35B nomination remains vetoed.
+
+### Frozen MMVQ checks and column startup (19 December 2026)
+
+NVCC 12.8.93 compiled the isolated [MMVQ worker](../lab/portable_gpu/mmvq_oracle.cu).
+Three separate CPU processes loaded the generic reference, the frozen
+[256, 64] predecessor and the frozen [0, 8, 32] column specialization.
+A CUDA driver stub permitted loading. GGML dequantization and host
+arithmetic produced identical bits across the three runs for 361,777
+outputs from 20 synthetic cases. The independent integer reference
+matched all unfused outputs exactly. Maximum absolute SwiGLU error
+was 4.77 × 10⁻⁷. Device kernels and CUDA graphs remain untested on
+this specialization. Its CPU report was rejected as GPU evidence.
+
+A separate lifecycle test used the earlier 234 routing traces, loopback
+HTTP replies and synthetic counter and timing data. The test committed
+two fixture decisions, exported and replayed their journal, detected
+six damaged blobs, isolated a changed device digest and reopened the
+immediate predecessor on a managed failure. The startup waves went from
+2 requests to 2, 4 and 8, repeated those widths on restart and returned
+to 2 on rollback. A stale backup could not restore the withdrawn decision.
+The test also rejected a four-column counter stuck at its earlier value.
+These checks confer no new 35B performance result.
+
+### 2026-12-19 · Replaying a column screen before an A40 trial
+
+A local exercise used the 234 archived routing traces, Rust planner,
+signed memory, loopback service and simulated timings and dispatch.
+A losing mixed grid stopped before specialization. Both the journal and
+the previous generation bundle remained identical. A subsequent synthetic
+selection passed the exercise including restart, six damaged blobs,
+a changed device identifier and rollback. None of this measures a GPU.
+
+NVCC 12.8.93 compiled the second frozen MMVQ probe. Frozen generic,
+incumbent and column-map libraries agreed on 369,121 host values
+per image. Maximum absolute error against the independent integer
+reference was 4.76837158203125e-7. The watcher refused this host report
+as CUDA evidence. See [graph replay requirements](GENERATIONS.md).
+
+### 2026-12-19 · A40, one requalified 35B generation and one stopped search
+
+The measurement source was private tree
+`84381eb8715854c0c285c8473be2b939a3a2b9ad`. Qwen3.5-35B-A3B Q4_K_M
+(GGUF SHA-256 `3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375`)
+ran on one NVIDIA A40, 46,068 MiB, driver 595.112.07, llama-cpp-python
+0.3.38 and 16 slots with context 1,024. The CPU controller took the
+previously qualified [256, 64] reduction as a seed. Each order used
+the original worker twice, A and AA. The table uses the faster control
+separately for each metric. The time columns report the median time
+to first token for the 88 regular requests per arm.
+
+| Order | Original tokens/s | G1 tokens/s | Gain | Original ms | G1 ms | Reduction | p95 reduction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A, B, AA | 325.724 | 353.198 | 8.435% | 249.202 | 229.665 | 7.840% | 24.391% |
+| B, A, AA | 326.492 | 352.160 | 7.861% | 250.540 | 230.783 | 7.885% | 25.291% |
+
+G1 qualified locally. An independent check reconstructed both orders
+from the raw responses. All 636 answers passed, including 108 mixed
+quality requests. Counts include repeated tasks across the three arms.
+The journal export cannot activate a worker on another machine.
+
+G1 left 14 and 16 regular requests unpaired. In both orders every
+two-request wave paired successfully, while every 16-request wave
+left two requests unpaired. IronMule proposed a 2 ms wait and generated
+a column map of [0, 8, 8] from the current device timings. Both map
+probes recorded 880 striped launches in each of the two four-column
+and two eight-column waves. The other six waves recorded zero.
+Across 17 direct probes the uniform eight-block plan with packing
+and burst enabled won the repeated comparison. Its score was
+-0.029447544 versus -0.026429485 for the mixed map, with lower better.
+These scores are search costs. The direct probe runs with all inputs
+present and cannot measure the HTTP wait.
+
+The guard stopped the run before specialization. There was no second
+HTTP comparison, frozen MMVQ device report, second promotion or live
+rollback test on this lease. The original A40 was released. The
+post-study controller now remembers a verified local stop across
+restarts. Its effect on a new GPU experiment remains unmeasured.
+
+### 2026-12-19 · Learning when to wait for a prefill partner
+
+The previous A40 Qwen3.5-35B-A3B Q4_K_M G1 recordings left 14 and
+16 of 88 regular prompts outside grouped prefill in the two orders.
+All eight width-two waves had full coverage. Each of the four
+width-sixteen waves left two prompts unpaired. At width four, four
+fully paired waves had a median of wave TTFT medians of 129.44 ms.
+Four waves missing a pair had 148.55 ms. At width eight just one
+wave had full coverage. The logs cannot identify the initial queue
+depth, the cause of a miss or the effect of a different wait.
+
+A controlled CPU experiment supplied two matching observations of a
+600 microsecond gap after three requests, with one pair missed. The
+new [arrival policy](GENERATIONS.md#learning-queue-waits-and-cuda-launch-geometry)
+selected 2 ms at depth three and zero elsewhere. The paired layout
+used stripes [0, 8, 32] in this synthetic search. NVCC 12.8.93 linked
+a private SM86 build with all 192 Q4_K instantiations preserved.
+Across 57 fresh processes using a driver stub, the variable screen
+followed 27 configurations and the specialized plan kept its marker
+and column choices under all 27. The rebuilt parent had the same
+generated source and a different library digest. The last process
+reopened the actual frozen parent.
+
+A model-free streaming backend exercised the production HTTP server,
+scheduler and recorder over loopback. Each policy saw 79 requests in
+20 waves. The no-wait control retired 32 groups, the proposed map 31
+and the singleton-only test map 28. The learned rule waited four
+times and accepted one partner. Timing depends on thread scheduling.
+These checks cover queue behavior only. A random GGUF failed the
+reference quality gate and supplied no training examples.
+
+Two synthetic lifecycle runs used 234 saved routing traces, the Rust
+planner and independent replay. After a rejected screen, reopening
+the journal skipped its rebuild. A different controlled screen
+advanced the fixture to its next generation. A rollback reopened its
+immediate parent. Six damaged artifacts, a stale restore and a
+changed device digest could not authorize reuse. No GPU kernel,
+model accuracy or serving improvement was measured for this change.
+
+### 2026-12-19 · Keeping a later decision after a partial restore
+
+A synthetic journal with two local promotions still had both records
+when an older signed pointer alone made the previous controller load
+generation one or zero. The [revision check](GENERATIONS.md#recovering-the-active-generation)
+now rejects both isolated restores. A separate test rolls back the
+confirmation alone and checks revisions after a veto and an error.
+
+Nine local subprocesses exited abruptly, one at each durable write
+for a promotion, veto or withdrawal. Restart selected the side of the
+swap present on disk. An interrupted withdrawal with its seal already
+written blocked the old worker. Retrying an incomplete decision kept a
+single journal entry for it. These are process-exit tests on the local
+filesystem. They cannot establish disk behavior after loss of power or
+detect a coordinated restore of all private state.
+
+### 2026-12-19 · Recovering a Dream trial without measuring it twice
+
+A child process exited with code 77 after appending a passing synthetic
+decision and before updating the pointer. Both versions reopened
+revision zero. The old report counted one trial and one record. The
+[updated report](../lab/portable_gpu/generation_records.py) counted zero
+of each and retained the original append. A subsequent completed trial
+exported only its confirmed dependencies.
+
+The [recovery tests](../tests/engine/test_generation_recovery.py) stop
+child processes after preparation, pointer replacement, confirmation,
+writing the final status and writing the portable export. After a
+promotion, an interrupted veto kept the same winner, raised the watcher
+threshold once and retained a separate record for the parent comparison.
+A new device profile in the same directory originally failed recovery
+because the controller counted the other device's trial. After the fix,
+the first profile reached its second synthetic generation and the other
+retained its own first. Both exports independently replayed. Tests with
+reduced transport budgets kept a valid local decision available while
+blocking export. The production size limits are unchanged.
+
+Three withdrawal interruptions exercised the seal, prepared receipt
+and pointer replacement. A retry reached the direct parent exactly once.
+An altered withdrawal time kept the worker blocked. The receipt can
+distinguish an immediate retry during a pending transition. Once a
+transition is fully confirmed, another rollback is a new request.
+
+A separate CPU lifecycle used 234 stored routing traces, the native
+planner, a loopback server and synthetic device, timing and answer data.
+A fresh process finished the second committed decision after an injected
+interruption. The 20 existing files and private journal were unchanged.
+The CPU export matched the regular 38-member ZIP byte for byte and
+replayed 1,272 fixture responses without import authority. An isolated
+copy rejected six damaged blobs, a stale database, a replaced pointer,
+a replaced or missing revision and a changed device identity. The
+managed-session failure returned to the direct parent. These tests cover
+process failure and device identities. They supply no model performance,
+physical hardware switch or power-loss measurement.
+
+### 2026-12-19 · Replaying a veto and generating a different CUDA layout
+
+The CPU replay of the archived A40 comparisons reproduced three fits
+with 90, 180 and 90 calibration points. In the last study the original
+prediction was `[512, 32]`. The prior experiment nominated `[256, 64]`.
+Replaying the fits granted no permission to serve. For a fresh binding
+the controller can recheck an earlier shape and, after qualification,
+reuse routing labels. It still measures every local candidate.
+
+On a synthetic 35B service fixture, a candidate improved aggregate throughput
+but raised median first-token time at four clients from 50 to 56 ms in both
+orders. The independent watcher vetoed it. A new invocation started with the
+same G1 parent. Using the 234 archived routing traces it changed the Q4_K
+row bits from `[0, 1, 2]` to `[0, 1, 3]` and retired the unsuccessful
+2 ms wait at depth three. A fresh CPU replay recovered pass, veto, pass
+across 1,908 fixture replies. These times and promotions are simulated.
+
+NVCC 12.8.93 compiled the new expression and the stock control for SM86.
+The host checks covered 3,661,824 values. The linked parent, screen,
+specialization and restored build retained 192 Q4_K instantiations each.
+A driver stub checked 57 separate library loads, including all 27
+column configurations for the screen and specialization. These checks
+exercise code generation, linking and host dispatch. They do not execute
+the new kernel on a GPU.
+
+The model-free HTTP test covered 237 requests across 60 waves. V2 samples
+successful insertion under the FIFO mutex, then checks independent
+coverage in both controls before proposing a longer wait. A separate
+scripted service test with a real private journal withdrew a failed
+worker, rejected a failed parent canary and reopened the original.
+Only healthy endpoints were announced. A competing revision stopped
+recovery. See [running and recovering a generation](GENERATIONS.md).
+
+## 2026-12-19 · Hardware changes and local monitoring
+
+The offline compiler used 90 RTX A6000 calibration timings to synthesize
+three independent reduction kernels plus the finish kernel. NVRTC and
+ptxas 12.8.93 compiled and assembled all four for SM80, SM86, SM89, SM90
+and SM120. The checks distinguish the SM120 CUDA ELF ABI from earlier
+formats. This validates generation and compilation only. The strategy
+search still targets SM86.
+
+A CPU-only CMake and Ninja test compiled a native executable, reopened
+the sealed build, relinked a source change and rejected a simulated CPU
+change. The read-only [study dashboard](GENERATIONS.md#watch-a-study-locally)
+replayed a completed comparison and kept a pending verdict out of the
+scores. Changing one byte of an HTTP control cleared the cached result.
+
+## 2026-12-19 · RTX A6000 with Qwen3.5-35B-A3B Q4_K_M
+
+The [aggregate evidence](../lab/portable_gpu/results/rtx-a6000-35b-20261219.json)
+records two complete trials on a 48 GB RTX A6000, a different physical
+device from the A40 with the same SM86 compute capability. A prior A40
+result suggested a reduction shape. Fresh local calibration independently
+selected the same 256 threads and 64 parts. The A6000 started with an
+empty journal. Each row uses the better of A and AA separately per metric.
+
+| Trial | Order | Output tokens/s | Median TTFT in ms | p95 TTFT in ms |
+| --- | --- | ---: | ---: | ---: |
+| G1 against original | A/B/AA | 373.08 → 403.15 | 223.37 → 204.21 | 772.07 → 610.15 |
+| G1 against original | B/A/AA | 371.79 → 404.03 | 226.70 → 198.36 | 786.13 → 544.58 |
+| G2 trial against G1 | A/B/AA | 405.65 → 423.36 | 196.05 → 169.25 | 534.37 → 569.43 |
+| G2 trial against G1 | B/A/AA | 403.13 → 424.05 | 202.74 → 167.37 | 595.62 → 528.70 |
+
+G1 passed. The two trials covered 1,272 verified answers, including 216
+mixed answers. The largest upper bound on the perplexity ratio was
+1.002325 rounded upward, below 1.005. G2 used 17 direct probes, a
+4 ms wait at depth one, a 32-wide stripe and layout bits [0, 1, 2].
+Both orders cleared the learned throughput floor of 3.004323% and the
+aggregate median requirement. The watcher vetoed G2. At width eight
+median TTFT regressed 3.05% and 1.60%, on mixed requests 13.14% and
+7.64%. Aggregate p95 also regressed 6.56% in the first order.
+
+In each order, 6 of 8 prompts were paired in the single partially paired
+wave. Both central samples in the median over 32 requests came from that
+wave. The mixed quality waves had no remapped layout calls. The earlier
+FIFO clock measured submission, so it cannot establish when a neighbor
+entered the queue. The original source, G1 evidence and journal prefix
+matched after the veto. A restart, isolation by changed device identity,
+six damaged artifacts and refusal of a stale restore were checked. On
+a disposable copy the qualified worker was withdrawn and the original
+worker was reopened and checked.
+
+The hardware run used the earlier `fifo-arrivals-v1` and
+`committed-trial-v1` implementation. A retrospective CPU calculation
+identified width eight as a repeated loss over one percent, proposed
+zero wait and selected [0, 1, 3] after excluding the prior header. The
+new queue and panel logic still require fresh end-to-end qualification.
+Successful compilation, retrospective scoring and model-free HTTP
+traffic carry no promotion authority.
+
+A separate CPU-only replay of three synthetic trials under the new
+queue and panel policies kept the same parent after a veto. The next
+nomination changed the generated layout from [0, 1, 2] to [0, 1, 3],
+dropped the 2 ms wait and selected burst mode. The simulated worker
+passed the fixture. The archived replay verified all 1,908 synthetic
+responses without authorizing a worker. In a separate model-free
+loopback run, 237 real HTTP requests covered 60 waves. The nonblocking
+scan admitted 12 extra requests in the zero-wait arm and 5 in the
+timed arm. No GPU or model was used for either CPU test.
+
+## 2026-12-19 · Mixed short prompts on a fresh RTX A6000
+
+One paired Qwen3.5-35B-A3B Q4_K_M study ran on an RTX A6000
+(49,140 MiB, SM86, driver 595.112.07) with an Intel Xeon Gold 6342.
+The measured source tree was `e16b704395316e0c203087d8d081c6127bf2c7b0`.
+Use the better of A and AA separately for each metric in each order.
+Regular throughput covers 88 copy requests per arm. The two mixed
+waves contain 16 and 2 additional arithmetic, fact and extraction
+requests. Mixed throughput below was recomputed from those requests.
+
+| Trial | Order | Regular tokens/s A / AA / B | Rate gain | Median TTFT change | Mixed rate gain | Mixed median TTFT change |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| G1 vs original | A/B/AA | 374.09 / 375.75 / 405.60 | +7.94% | −4.26% | +16.27% | −17.68% |
+| G1 vs original | B/A/AA | 375.75 / 376.08 / 406.30 | +8.03% | −6.74% | +14.26% | −10.12% |
+| G2 vs G1 | A/B/AA | 406.16 / 403.88 / 419.14 | +3.20% | −12.68% | −9.55% | +21.95% |
+| G2 vs G1 | B/A/AA | 404.69 / 403.73 / 422.49 | +4.40% | −8.23% | −8.07% | +8.06% |
+
+G1 began with an empty local journal. The 256×64 proposal matched
+the unseeded fit on 90 observations. G2 used 180 training observations
+and 234 archived routing examples. The controller generated the
+layout using bits 0, 1 and 2. It ran 21 direct probes including
+controls and repeats, covering 14 different candidates. At the selected
+decode configuration both wider short caps failed greedy and staggered
+output checks on both repeats. Four also changed the ten-wave probe
+digest. The HTTP candidate used pairs, stripe 32, packed input, burst
+mode and no extra wait. Wider short batches never served this trial.
+
+Each trial matched 636/636 answers, including 108 mixed. The largest
+perplexity ratio upper bound was 1.0023243. G2 failed both orders on
+mixed median and tail TTFT and completion latency. Median TTFT at
+concurrency two also regressed twice. The veto preserved G1. On a
+private copy the audit verified restart, isolation by changed device
+identity, six corrupt artifacts, rollback to the original and refusal
+of stale restore. No worker was imported. There was no second physical
+GPU in this experiment.
+
+The follow-up `short-prefill-v2` controller additionally protects all
+three mixed throughput metrics and filters invalid staggered samples
+from column synthesis. It supports switching from a long-triple parent.
+When only pairs remain eligible, it checks the other burst setting at
+the same decode configuration. A CPU diagnostic using the 21 recorded
+observations requested one more burst-off sample. The newer policy has
+CPU coverage only. No timing was filled in and no G2 was qualified.
+
+The conservative cost was USD 0.72 including a USD 0.02 provisioning
+failure before any workload. Both leases ended. RunPod billing was
+partial at the time of the check.
+
+## 2026-12-19 · Paired Burst comparison and two autonomous retries on RTX A6000
+
+The measured source tree was `f7b3e7a369b47d0d9e3688e57bfdabf3bd6a717f`.
+The RTX A6000 had 49,140 MiB, SM86 and driver 595.112.07. This host
+used an AMD EPYC 7543. The earlier Intel host supplied a configuration
+hypothesis only. G1 qualified locally from an empty journal with the
+same Qwen3.5-35B-A3B Q4_K_M model, 256 threads and 64 parts.
+Every trial used A/B/AA and B/A/AA, with B against the stronger of A
+and AA independently for each metric. The first row compares against
+the original. All three other rows compare against freshly measured G1.
+The pairs below are in measurement order. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 | +8.29% / +8.86% | −8.97% / −17.83% | +18.45% / +15.19% | −20.02% / −19.78% |
+| Burst off, packed columns | +2.75% / +2.13% | −13.73% / +12.56% | −4.04% / +0.46% | +7.94% / +9.21% |
+| Autonomous 1, burst on, packed | +4.16% / +5.23% | −11.26% / −22.92% | −3.51% / −4.77% | +24.39% / +4.73% |
+| Autonomous 2, burst on, unpacked | +3.66% / +4.15% | −9.04% / −6.14% | −2.70% / −1.90% | +10.36% / +6.15% |
+
+The first nomination was fixed. Six fresh device probes bracketed both
+admission settings with G1. The ten-wave burst counters were 0, 4, 0,
+0, 4, 0. Direct median TTFT differences between off and on changed sign
+in both arrival splits when the order was reversed. The two short splits
+do not exhaust the ordinary budget. Only the burst-off variant entered
+the first HTTP comparison. Each autonomous follow-up used a new
+screen, with 21 and 22 probes and both earlier vetoes available by the
+last attempt. Training grew from 90 to 180, 270 and 360 observations.
+All three candidates used stripe 32 and layout bits 0, 1, 2. Their HTTP
+workers recorded 1,560–1,716 remapped layout calls on regular loads and
+zero on mixed loads per order. A regular gain cannot be extrapolated
+to the shorter prompts.
+
+The full HTTP comparisons matched 2,544 of 2,544 responses including
+432 mixed responses. The maximum perplexity ratio upper bound was
+1.0023243. Separate direct probes rejected wider groups and the early
+admission variant before HTTP. On both autonomous screens, each early
+admission repeat exercised both splits, matched the ten-wave output
+and changed the combined staggered output. The receipt cannot identify
+the affected split. All three HTTP nominations failed the mixed median
+in both orders. The watcher retained G1 and paused the search after
+three distinct vetoes. A pause does not establish a hardware ceiling.
+
+The subsequent `staggered-lead-v2` extension records both ordered
+split fingerprints and can generate a second, depth-limited strategy
+when only the shallow split repeatedly changes answers. It has CPU
+coverage only. With manually enabled grouping on Qwen3.5-0.8B, 85
+completed requests matched the plain, paired and unrestricted early
+variants, including stop reasons. Under scripted arrivals, 10+6 needed
+23 native calls versus 24 for pairs. Without later arrivals, widths 5,
+7 and 15 each used one extra call. These are execution counts. The
+extension has no 35B speed result or authorization to serve.
+
+The isolation audit restored G1 after restart, checked eight damaged
+artifacts, blocked missing history, isolated a changed device identity
+and rolled the worker back to the original on a private copy. Stale
+restore was blocked. The original journal stayed unchanged. The
+provider confirmed shutdown. One rental was accounted for at USD 0.92
+including a margin. Hourly billing was still partial at verification.
+
+## 2026-12-19 · Generated short and long CUDA layouts on RTX A6000
+
+Qwen3.5-35B-A3B Q4_K_M ran on an RTX A6000, SM86, driver
+595.112.07, with a Xeon Gold 6342. The measured tree was
+`605dd2f3bd2cf5d4a2ad8940aa701db1e4fe3a77`. The [paired measurements](../lab/portable_gpu/results/rtx-a6000-mixed-cuda-20261219.json)
+include the model digest, raw per-load metrics and control orders.
+The new journal qualified a 256 × 64 reduction locally. Prior advice and
+the CPU model on 90 new calibration samples agreed on that shape.
+
+Each cell shows the change against the stronger of A and AA in A/B/AA
+and B/A/AA order. Negative time changes are faster. All successor trials
+started from the same local G1. Only the first row passed.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.62% / +7.88% | -7.03% / -6.53% | +18.60% / +11.78% | -23.65% / -6.50% |
+| Trial 1 vs. G1 | +4.68% / +4.66% | -7.27% / -8.90% | -7.96% / -2.81% | +14.08% / +3.29% |
+| Trial 2 vs. G1 | +5.31% / +5.26% | -14.93% / -16.45% | -9.40% / -5.62% | +23.53% / +2.95% |
+| Trial 3 vs. G1 | +4.58% / +4.56% | -19.92% / -16.68% | -5.80% / +1.18% | +9.52% / +1.51% |
+
+The short J=8 expression changed after the mixed first-token vetoes.
+The CPU used 117 training and 117 holdout traces projected to the
+short fixture. Each nominated layout was built and run on the device.
+Counts below refer to 16 and 2 mixed HTTP requests in each order.
+The stripe vector gives the choices at 2, 4 and 8 columns respectively.
+
+| Trial | Training rows | Probes | J8 bits | Stripe | Burst | J8 calls 1 | J8 calls 2 |
+| --- | ---: | ---: | --- | ---: | ---: | --- | --- |
+| 1 | 180 | 24 | [0, 1, 2] | 32 | 1 | [390, 78] | [429, 78] |
+| 2 | 270 | 24 | [0, 1, 3] | 8 | 1 | [468, 78] | [390, 78] |
+| 3 | 360 | 25 | [0, 1, 4] | [0, 0, 32] | 1 | [429, 78] | [390, 78] |
+
+The 18 isolated J8 comparisons changed median kernel time by
+-4.27% to -2.00% against their faster controls.
+Each arm checked 761,856 short-path values. Regular HTTP waves had
+zero J8 calls. These kernel times cannot predict mixed HTTP performance.
+The scheduler, column geometry and layout changed together. In all six 16-request waves, the candidate had a later earliest TTFT
+than the control that finished that wave first. A useful
+next comparison keeps the qualified mixed dispatch boundaries fixed
+and measures the time spent after prompt processing separately.
+
+All 2,544 HTTP answers passed, including 432 mixed responses. The maximum
+perplexity ratio upper bound was 1.0023243.
+A separate unrestricted early-start screen matched 2+14 and changed
+10+6 outputs twice in all three trials. Those rows were ineligible.
+The watcher stopped after three vetoes. Recovery checked restart,
+10 damaged artifacts, missing history, a changed device identifier,
+rollback on a copy and stale restore. No second GPU was used.
+Shutdown was verified. The conservative charge was USD 1.29.
+
+The later `staggered-split-v3` policy can ask for two fresh shallow-only
+probes on this failure pattern. It also learns from repeated mixed
+capacity losses. Offline replay requested the new probes in all three
+cases. With manually enabled grouping on Qwen3.5-0.8B, the four modes
+matched on 62 completed requests each across seven scripted CPU cases.
+The later policy still needs local 35B qualification.
+
+## 2026-12-19 · Native dispatch on RTX A6000
+
+**The original worker stayed active in this fresh journal.** Qwen3.5-35B-A3B-Q4_K_M answered all 636 requests correctly. In the first order at concurrency two, G1 increased p95 time to first token by 0.45% and p95 end-to-end latency by 2.26%. Either regression vetoes the proposal. Dream stopped before any successor or native-first dispatch comparison.
+
+The two numbers show A/B/AA and B/A/AA against the better control in each order. Negative time changes are faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.95% / +8.38% | -4.78% / -5.74% | +16.36% / +13.29% | -19.30% / -5.50% |
+
+[Paired results](../lab/portable_gpu/results/rtx-a6000-mixed-queue-20261219.json) · The earlier qualified G1 belongs to its own device history.
+
+In A/B/AA the two-request p95 values for A, B and AA were 110.581, 111.077 and 111.407 ms to first token, and 1106.019, 1131.046 and 1111.938 ms end to end. Only one of the eight two-request G1 copy waves had zero paired prefill calls. Its second request entered the FIFO 4.334 ms after the queue decision. This observation motivates checking late arrivals. It cannot isolate causality.
+
+## 2026-12-19 · Worker admission on RTX A6000
+
+**G1 passed both comparisons on this host. All three successors were vetoed.** IronMule ran Qwen3.5-35B-A3B-Q4_K_M on an RTX A6000 with an AMD EPYC 7543. G1 picked up a late arrival in four of eleven worker waits. All 2,544 HTTP answers passed the task checks. The host changed since the preceding run. These figures measure the whole configuration against controls on this host.
+
+Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger control for that metric. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +12.97% / +15.45% | -5.79% / -27.87% | +21.02% / +20.54% | -21.88% / -25.47% |
+| Trial 1 vs. G1 | +3.52% / +2.80% | +3.96% / +2.48% | -0.45% / -7.87% | +5.38% / +13.04% |
+| Trial 2 vs. G1 | +2.58% / +3.00% | +9.25% / +3.63% | -4.13% / -2.19% | -1.04% / +8.66% |
+| Trial 3 vs. G1 | +3.70% / +3.90% | -1.72% / -1.49% | +4.59% / -1.32% | -0.75% / -3.13% |
+
+Dream generated three different CUDA layouts for short prompts. Device counters recorded the short path in all 12 mixed candidate waves. Trial 3 reduced median mixed TTFT in both orders, but mixed throughput fell in the second order. With two simultaneous requests its p95 time to first token regressed in both. G1 stayed in the local journal. The private experiment ended without changing a live server.
+
+[Paired results](../lab/portable_gpu/results/rtx-a6000-mixed-pair-20261219.json) · [Generation checks](GENERATIONS.md)
+
+The previous Xeon Gold 6342 comparison ended in a G1 veto. This changed admission policy opened a separate journal and retested the reduction against two original controls in each order. The CPU model fit used 90, 180, 270 and 360 rows. The three successor screens evaluated 24, 23 and 23 direct probes. Split mode 3 matched both staggered streams in the direct checks, but did not satisfy the existing decode projection guard. No paired HTTP candidate used it.
+
+A/B/AA and B/A/AA both failed the concurrency-two p95 TTFT gate for all three successors. In the last trial the excesses were 0.81% and 0.34%. The stronger comparison value can come from a different control for each metric. Successful restart and rollback checks on the study copy do not grant permission to import a worker into serving.
+
+## 2026-12-19 · Paired dispatch on RTX A6000
+
+**One successor improved all seven metrics at concurrency two in both orders. It did not qualify as G2.** On an Intel Xeon Gold 6342 with one RTX A6000, IronMule qualified G1 from scratch against the original Qwen3.5-35B-A3B-Q4_K_M worker. The second successor reduced p95 time to first token at concurrency two by 6.98% and 4.97% versus G1. Its p95 increased at concurrency four, and mixed throughput fell 3.22% in the second order.
+
+Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger control for that metric. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.81% / +9.65% | -7.04% / -11.83% | +12.90% / +12.59% | -16.48% / -20.79% |
+| Trial 1 vs. G1 | +1.89% / +2.52% | -10.69% / -16.39% | -5.62% / +3.43% | +6.69% / -3.79% |
+| Trial 2 vs. G1 | +3.83% / +2.39% | -18.21% / -3.60% | +5.49% / -3.22% | -12.08% / +3.75% |
+| Trial 3 vs. G1 | +2.72% / +2.97% | -8.43% / -15.02% | +4.10% / -0.18% | -1.34% / +8.47% |
+
+The search ran 77 direct probes and nominated three distinct strategies that shared one generated two-slab CUDA header. All 2,544 HTTP answers passed the task checks. The watcher rejected all three successors. G1 remained the last qualified generation in this journal. These are measurements of whole strategies on this host.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-dual-20261219.json) · [Experiment details](LAB.md) · [Verification](GENERATIONS.md)
+
+On this host the first successor used an adaptive stripe map. The next two used a fixed stripe of 32 with packed prefill on, then off. All three kept burst on. Both J16 and J8 used bits [0,1,2]. The direct scores include a surcharge for the worst projected two-request throughput and p95 relative to the strongest corresponding controls. No direct score grants an HTTP pass.
+
+The final B/A/AA run included a two-request copy wave where the command went out at 1.714 ms after the FIFO decision and the next request entered at 2.773 ms. Its first token reached the scheduler 50.208 ms after the first member's first frame. The HTTP p95 at this width was 111.49 ms versus the better G1 control's 80.88 ms. In trial one, all four 3+1 copy waves at width four used one prefill pair, while 2+2 and 4+0 used two. These observations motivate checking how odd initial groups admit late arrivals.
+
+The last trial cleared its learned 2.5864% regular throughput floor in both orders but lost 0.18% mixed throughput in B/A/AA. No trial passed every panel. The audit on a copy verified restart, eight damaged artifacts, a missing revision, device digest mismatch and rollback to the original. This was a device identity test on one card.
+
+## 2026-12-20 · Load-aware search on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule checked 2,544 HTTP answers on Qwen3.5-35B-A3B-Q4_K_M. The host used AMD EPYC 7763 64-Core Processor and one RTX A6000. The comparison covers concurrency 2, 4, 8 and 16 and a separate mixed workload. Both measurement orders must pass every panel.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +11.49% / +10.34% | -6.48% / -16.17% | +36.04% / +16.59% | -22.61% / -16.70% |
+| Trial 1 vs. G1 | +2.77% / +3.67% | -6.26% / +3.29% | -7.43% / -6.50% | +2.16% / +8.05% |
+| Trial 2 vs. G1 | +1.88% / +8.46% | -9.43% / -11.22% | -10.49% / +21.71% | +12.97% / -0.45% |
+| Trial 3 vs. G1 | +2.75% / +2.71% | -9.50% / -7.11% | -1.14% / -6.26% | +11.96% / +25.21% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. All results are local to this workload and device.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-adaptive-20261220.json) · [Search and qualification](GENERATIONS.md#load-aware-search) · [Experiment log](LAB.md)
+
+The previous 35B study supplied only a search order for launch shapes and packing. The parent must earn a new local qualification on each device.
+
+Trial 1 used 24 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. Packing was off, burst was on and late slot reassignment was disabled.
+
+Trial 2 used 28 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. Packing was on, burst was on and late slot reassignment was disabled.
+
+Trial 3 used 26 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [0, 0, 32]. Packing was on, burst was on and late slot reassignment was disabled.
+
+The final trial improved throughput at concurrency eight by 6.47% and 6.48%. At concurrency four, p95 TTFT increased by 17.53% and 18.45%. The candidate started 5 and 7 prefill pairs across four waves per order, versus 8 for each control in each order. This is an observed difference in grouping, with no causal isolation.
+
+All three selected strategies kept burst enabled and ordinary sequence placement. The late placement did run during the isolated device probes. No comparison establishes its benefit in HTTP serving. The last trial retained the native kernel for 2 and 4 columns. Its 2.75% and 2.71% regular throughput gains fell short of the learned 3.317% floor. The watcher imposed a cooldown after three vetoes.
+
+Recovery checks used the same device, including a simulated change of device identity. A successful replay or rollback provides no transfer authorization.
+
+## 2026-12-20 · Staggered arrivals on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule identified a recurring arrival pattern in the previous study. Seven requests initially reached the worker, then nine more joined. This became an additional direct CUDA probe. The public HTTP comparison still follows the original workload. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.95% / +9.29% | -5.75% / -20.04% | +19.62% / +16.64% | -28.48% / -21.08% |
+| Trial 1 vs. G1 | +2.52% / +2.92% | -16.24% / -23.40% | -5.26% / +2.79% | +10.87% / -0.73% |
+| Trial 2 vs. G1 | +2.16% / +3.39% | -6.37% / -21.69% | -9.75% / +1.59% | +35.10% / +2.28% |
+| Trial 3 vs. G1 | +2.31% / +4.28% | -6.39% / -3.24% | -0.38% / -2.72% | -2.36% / -6.63% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each individual load must also pass the watcher checks.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-stagger-20261220.json) · [Scheduling and checks](GENERATIONS.md#learning-an-arrival-split) · [Experiment log](LAB.md)
+
+The prior study recorded 9, 4, 7, 7, 6 and 7 initially dispatched jobs in its six candidate waves of 16 mixed requests. Only seven appeared in both orders. The 7+9 direct probe uses separate prompts and releases the suffix after the first token. The live scheduler sees only the work that has already arrived.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [0, 0, 32]. The compiled candidate used ordinary pairing, with packing off and burst on. The two direct 7+9 control waves formed [5, 5] pairs. The nominated probes formed [5, 5]. Actual HTTP deferrals by order and wave were [[0, 0], [0, 0]].
+
+Trial 2 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used ordinary pairing, with packing off and burst on. The two direct 7+9 control waves formed [5, 5] pairs. The nominated probes formed [5, 5]. Actual HTTP deferrals by order and wave were [[0, 0], [0, 0]].
+
+Trial 3 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used ordinary pairing, with packing off and burst on. The two direct 7+9 control waves formed [5, 5] pairs. The nominated probes formed [5, 5]. Actual HTTP deferrals by order and wave were [[0, 0], [0, 0]].
+
+The pair-first rule triggered in 12 of 12 direct observations assigned to it. Direct timings inform ranking. Only the complete HTTP measurements can qualify the compiled policy. The paid comparison evaluates the whole configuration and cannot isolate a single scheduling change.
+
+The recovery audit tested a modified device identity on the same GPU. Serving on another device requires a new local qualification.
+
+All twelve direct observations with the extra pairing action agreed with one another but differed from both controls on the 7+9 output fingerprint. In each case the same configuration without the action matched. The ordinary and both fixed split checks stayed unchanged. This rejects the action before HTTP nomination. A digest alone does not identify which token changed. No end-to-end benefit is attributed to the extra pair.
+
+The follow-up planner replays two pinned studies. The new candidate waves began with 4, 3, 7, 5, 3 and 14 requests, so the latest study alone did not support a split in both orders. The earlier evidence and fresh recurrence retained 7+9 for a separate experiment. At this stage the new search order was tested offline only.
+
+## 2026-12-20 · Retained arrival split on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule retained the 7+9 direct probe from two studies and excluded a pairing change after twelve output mismatches. It can now test a different CUDA launch on one locally supported width while keeping the parent grid for other widths. The paired HTTP tests preserve the original arrival workload. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +18.39% / +18.45% | -15.28% / -16.08% | +17.21% / +15.09% | -15.63% / -8.22% |
+| Trial 1 vs. G1 | +4.37% / +3.98% | -14.11% / -11.08% | -3.93% / -7.69% | +18.38% / +2.45% |
+| Trial 2 vs. G1 | +3.16% / +2.53% | -12.91% / +1.64% | +2.43% / -6.01% | -2.31% / +8.42% |
+| Trial 3 vs. G1 | +3.23% / +3.46% | -14.95% / -2.04% | -6.60% / +2.84% | +26.51% / -8.41% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each individual load must also pass the watcher checks.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-retained-20261220.json) · [Scheduling and checks](GENERATIONS.md#retaining-a-verified-split-after-output-divergence) · [Experiment log](LAB.md)
+
+The last study on its own observed the extra split in one order. The earlier study supported it in both. The new search kept both fixed 2+14 and 10+6 controls, the 7+9 probe and a separate output fingerprint for each. All decisions use the matched HTTP comparison against both controls on this device.
+
+Trial 1 ran 22 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing off, burst on and late placement off.
+
+Trial 2 ran 22 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [32, 32, 32]. The compiled candidate used packing on, burst on and late placement off.
+
+Trial 3 ran 22 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [32, 32, 32]. The compiled candidate used packing on, burst on and late placement off.
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+The three searches ran 22 direct observations each, including two frozen controls and four no-burst measurements per search. All 60 non-control samples matched the reference output on 7+9. The fastest eligible uniform grid on width eight improved the slower repeat over the faster control by 0.846%, 0.960% and 0.583% in the respective searches. The strict 1.01 factor excluded an additional isolated map each time. The separately linked 0/0/8 binary is a build fixture only.
+
+The HTTP scheduler independently dispatched 7+9, 14+2, 16+0, 4+12, 6+10 and 16+0 in the six candidate waves. In the 7+9 case the 16-request wave finished 27.32 ms later than the faster G1 control. Its two-request companion finished 0.79 ms sooner. The resulting mixed output rate fell 3.93%. Both waves that started with all 16 requests improved their end times. These short observations describe different HTTP runs. They do not prove that the initial split caused the result. The paired controls were free to dispatch differently.
+
+The worker restart, ten damaged-artifact cases, a missing revision, changed device identity and rollback were checked separately. The participating hosts in the two studies used different CPUs with the same GPU model. They were qualified independently.
+
+## 2026-12-20 · Joint decode on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule can try decoding the next token together for early and late requests once each has received its first token. The live HTTP test keeps natural arrival timing. The separate 7+9 test releases nine requests after the first token of the initial seven. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.74% / +9.64% | -5.64% / -8.88% | +22.31% / +14.05% | -22.52% / -18.07% |
+| Trial 1 vs. G1 | +4.32% / +4.54% | -12.08% / -4.61% | -5.18% / -1.18% | +17.33% / +10.06% |
+| Trial 2 vs. G1 | +5.31% / +5.63% | -24.03% / -16.17% | +5.23% / +3.31% | -9.32% / +1.42% |
+| Trial 3 vs. G1 | +4.57% / +5.45% | -2.75% / -14.67% | -4.30% / -2.65% | +21.35% / +9.67% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-join-20261220.json) · [Scheduling and checks](GENERATIONS.md#joint-decode-after-staggered-arrivals) · [Experiment log](LAB.md)
+
+The last study recorded four losses with streamed requests and two wins with full groups. The independent regrade of both orders supports trying a different first decode. It does not establish causality. Both fixed controls, 2+14 and 10+6, remain in the direct test alongside the 7+9 split.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing on, burst on and late placement off. This HTTP trial used the original decode schedule.
+
+Trial 2 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used packing on, burst on and late placement off. This HTTP trial used the original decode schedule.
+
+Trial 3 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing on, burst on and late placement off. This HTTP trial used the original decode schedule.
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+## 2026-12-20 · Partial streaming on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule learned a cutoff for streaming short requests after a small initial group. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.93% / +7.92% | -17.67% / -4.97% | +17.11% / +18.64% | -22.36% / -18.86% |
+| Trial 1 vs. G1 | +3.55% / +3.88% | +3.87% / -3.68% | +2.77% / -1.13% | -5.52% / +8.80% |
+| Trial 2 vs. G1 | +3.41% / +3.43% | +7.90% / -6.97% | -3.80% / -0.79% | +5.39% / +2.61% |
+| Trial 3 vs. G1 | +3.78% / +3.11% | -7.41% / -0.77% | +1.05% / +2.28% | -2.77% / -6.84% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-fifo-20261220.json) · [Scheduling and checks](GENERATIONS.md#streaming-a-partial-fifo-group) · [Experiment log](LAB.md)
+
+The previous trial on the Xeon Gold 6342 recorded four slower partial waves at 6+10, twice at 7+9, and at 12+4. The full wave and 5+11 finished faster than both controls. These data guided the new search.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [] and []. An empty list means no use.
+
+Trial 2 ran 28 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [0, 0, 32]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [10] and [6]. An empty list means no use.
+
+Trial 3 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used packing off, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [8] and []. An empty list means no use.
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+## 2026-12-21 · Protecting long waits on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule used the previous tail latency regressions to rank programs by the slowest first replies to mixed tasks and groups of four. It could also try the original four-column CUDA path while retaining the other columns. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.95% / +8.57% | -23.53% / -16.23% | +17.33% / +15.07% | -14.20% / -16.98% |
+| Trial 1 vs. G1 | +3.69% / +3.35% | -1.96% / -1.93% | -2.31% / +1.61% | +3.72% / -1.10% |
+| Trial 2 vs. G1 | +3.91% / +3.47% | -3.43% / -8.95% | +1.46% / +5.40% | -3.18% / -6.00% |
+| Trial 3 vs. G1 | +4.43% / +3.55% | -6.04% / -7.54% | -4.00% / +0.30% | +20.07% / +9.35% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-tail-20261221.json) · [Scheduling and checks](GENERATIONS.md#protecting-long-waits-while-ranking-cuda-programs) · [Experiment log](LAB.md)
+
+The last FIFO successor on the AMD EPYC 7543 improved all throughput measures but lost mixed P95 time to first token in both orders and four-request P95 in one. IronMule used those counts to weight new local probes.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [9] and [7]. An empty list means no use.
+
+Trial 2 ran 28 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used packing off, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [9] and []. An empty list means no use.
+
+Trial 3 ran 26 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [32, 32, 32]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [] and [11]. An empty list means no use.
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+## 2026-12-21 · Earlier FIFO joins on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule could send new requests after the first command reached the worker and before starting the output readers. Every verified early arrival had to match the queued request in FIFO order. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +10.29% / +9.54% | -28.15% / -22.34% | +24.09% / +15.44% | -25.84% / -22.09% |
+| Trial 1 vs. G1 | +4.17% / +4.87% | -23.81% / -0.26% | +5.31% / -5.74% | +3.23% / +27.81% |
+| Trial 2 vs. G1 | +4.01% / +5.00% | -6.16% / -11.13% | -5.66% / -5.43% | +11.90% / +10.33% |
+| Trial 3 vs. G1 | +5.42% / +5.53% | -23.41% / -9.88% | +4.19% / +0.55% | -7.23% / -0.65% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-early-20261221.json) · [Scheduling and checks](GENERATIONS.md#earlier-fifo-joins-after-the-first-write) · [Experiment log](LAB.md)
+
+The last tail study improved four-client P95 in all six HTTP orders. Four mixed groups held a suffix when the first command was sent. Two of these orders still lost mixed P95. The timing window suggested another experiment.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [8, 8, 8]. The compiled candidate used packing off, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [10] and []. An empty list means no use. Confirmed early joins by order were [14, 28].
+
+Trial 2 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing off, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [13] and [12]. An empty list means no use. Confirmed early joins by order were [38, 16].
+
+Trial 3 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [32, 32, 32]. The compiled candidate used packing off, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [9] and [6]. An empty list means no use. Confirmed early joins by order were [9, 14].
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+## 2026-12-21 · Odd prompt triples on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule tested a selective triple at the start of an odd run of equally long cold prompts. The same load-aware CUDA search kept the paired controls and a separate trial without burst dispatch. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.70% / +8.50% | -6.32% / -5.73% | +15.47% / +11.04% | -23.54% / -19.13% |
+| Trial 1 vs. G1 | +4.72% / +4.94% | -24.32% / -5.58% | -3.74% / +0.76% | +8.67% / -5.63% |
+| Trial 2 vs. G1 | +4.25% / +5.05% | -18.97% / -23.61% | -2.86% / +1.32% | +3.88% / +4.71% |
+| Trial 3 vs. G1 | +4.74% / +5.19% | -22.94% / -16.17% | -5.62% / +1.41% | +2.06% / +0.20% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](../lab/portable_gpu/results/rtx-a6000-mixed-odd-20261221.json) · [Scheduling and checks](GENERATIONS.md#selective-triples-for-odd-runs) · [Experiment log](LAB.md)
+
+In all six successor orders of the tail study the last first token of the 16-wide mixed wave determined mixed P95. Five 55-token requests were present per wave. One of them set the tail in five orders, including three regressions. The observation justified a separate experiment.
+
+Trial 1 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [32, 32, 32]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [11] and []. An empty list means no use. Confirmed early joins by order were [37, 7]. The paired HTTP trial did not use the selective triple option.
+
+Trial 2 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [16, 16, 16]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [10] and [11]. An empty list means no use. Confirmed early joins by order were [16, 20]. The paired HTTP trial did not use the selective triple option.
+
+Trial 3 ran 30 direct probes. Its stripe map for 2, 4 and 8 CUDA columns was [0, 0, 32]. The compiled candidate used packing on, burst on and late placement off. The two mixed HTTP orders recorded eligible group sizes [] and [8]. An empty list means no use. Confirmed early joins by order were [1, 24]. The paired HTTP trial did not use the selective triple option.
+
+The recovery audit changed the device identity on the same GPU. Another device requires new local qualification.
+
+## 2026-12-21 · Replaying mixed and four-client losses after the third A6000 study
+
+The three overnight Qwen3.5-35B-A3B A6000 studies each retained a local G1.
+Across 18 successor orders, a nominee formed fewer mixed pairs than the faster
+P95 control nine times. In all nine the last first token came later, with a
+median difference of 22.294 ms. In ten orders the two G1 controls differed in
+pair count. The one forming fewer pairs had the higher P95 in all ten.
+This is a retrospective association. Each real decision still uses its own
+two controls and its original accuracy and throughput requirements.
+
+The latest complete study contained 12 failed selective triple greedy checks.
+Its G1 controls supported four pairing comparisons and its nominees recorded
+three complete groups at the later join. Recovery v1 suggested a single FIFO
+command for that case. The timing check below supersedes that suggestion. Two earlier single-pair four-client misses coincided
+with P95 losses of 195.66 versus 162.74 ms and 195.71 versus 166.96 ms.
+In the last attempt one G1 control formed only seven of its eight possible
+four-client pairs. That ambiguity blocked the optional poll after the first
+pair. The controller recorded the abstention and kept the mixed suggestion.
+
+A replay stopped at the first new proposal in each search. The first proposed
+column map [0, 8, 8] compiled and linked for SM86. The restored image matched
+the original outside the ELF string table, with three different compiler
+temporary names. No GPU ran this new variant. A local Qwen3.5-0.8B CPU
+fixture reproduced all 52 token sequences and stop reasons for 3+1, 7+9,
+2+14 and 10+6 under grouped and separate prefill. The CPU fixture leaves
+the GPU-only poll disabled. The loopback test uses a stand-in worker.
+Neither result confers serving rights. See the [recovery procedure](GENERATIONS.md#choosing-a-recovery-experiment-from-rejected-mixed-studies).
+
+### Checking the timing of the first write
+
+In the Early and Odd studies, four complete 16-request groups were observed
+at the early join. The last enqueue followed completion of the first write by
+4.858 ms in Early and by 6.252, 9.851 and 9.016 ms in Odd. None supports
+coalescing all 16 requests *before* that write. All four groups were missing
+one possible 31-token prompt pair. This is a diagnosis from historical HTTP
+traces, with no assumption about future FIFO order or savings.
+
+For those inputs the current review withholds both the full-packet and
+the four-client poll experiments. The 12 failed triple checks still exclude
+that proposal. The next search can use the two- and four-client column
+comparisons, the matched burst counterprobes and the mixed 7+9 checks.
+The first two historical screens diverge after 20 matching rows each and
+the third after one. Stop there. Later timings belong to different probes.
+Recovery v2 keeps its decisions separate from v1 even on the same journal.
+With the old code and receipt, the old namespace remains available.
+
+### First-pair admission on an isolated CPU fixture
+
+The timing review of the Odd study found support in both orders across
+two rejected successors. A new lab adapter starts one already available
+equal-length pair, then admits waiting requests with any tokenized arrivals.
+It does not wait for an expected suffix. The following counts came from the
+local Qwen3.5-0.8B Q4_K_M CPU fixture with grouped prefill explicitly enabled.
+The fixture released the suffix at the first admission after any first token.
+
+| Initial + new | Ordinary paired calls | First-pair experiment | Released only after all initial first tokens |
+| --- | ---: | ---: | ---: |
+| 7 + 9 | 5 | 6 | 5 |
+| 10 + 6 | 4 | 6 | 4 |
+| 13 + 3 | 5 | 6 | untested |
+| 2 + 14 | 5 | 5 | untested |
+| 3 + 1 long | 1 | 1 | untested |
+
+All 68 request results, including stop reasons, matched separate prefill,
+all-ready paired prefill and the ordinary staggered control. A repeat of
+each schedule gave the same outputs. The two delayed controls also matched
+their original outputs and recorded zero newcomers at the critical poll.
+The first-pair path was inactive for 2+14 and long 3+1. These are scheduling
+and correctness results. No TTFT, throughput or 35B gain is inferred.
+See the [private protocol](GENERATIONS.md#offline-first-pair-experiment).
+
+## 2026-12-21 · First-pair admission in the grouped CPU worker
+
+The pinned Qwen3.5-0.8B Q4_K_M CPU worker ran two seeds in A/B/AA and
+B/A/AA order. A and AA used ordinary paired prefill. B used the isolated
+first-pair adapter. The live engine ran with 16 separate KV streams and two
+CPU threads. Suffixes entered the worker queue at the first token callback
+or after all initial requests had a first token. The engine read the queue
+on its normal poll. Each cell below gives native paired calls and their
+total prompt rows. Both controls agreed within each order.
+
+| Initial + suffix | Control 44021 | B 44021 | Control 44117 | B 44117 |
+| --- | ---: | ---: | ---: | ---: |
+| 7 + 9 early | 5 / 404 | 6 / 456 | 5 / 406 | 6 / 458 |
+| 7 + 9 late | 5 / 404 | 5 / 404 | 5 / 406 | 5 / 406 |
+| 10 + 6 early | 4 / 342 | 6 / 456 | 5 / 406 | 6 / 458 |
+| 10 + 6 late | 4 / 342 | 4 / 342 | 5 / 406 | 5 / 406 |
+| 13 + 3 early | 5 / 394 | 6 / 456 | 5 / 396 | 6 / 458 |
+| 2 + 14 early | 5 / 394 | 5 / 394 | 5 / 396 | 5 / 396 |
+| 3 + 1 long | 1 / 298 | 1 / 298 | 1 / 298 | 1 / 298 |
+
+The first full-length attempt aborted because the observer assumed a KV
+slot had only one owner per run. In the late 10+6 candidate on seed 44021,
+request index 7 stopped at its second token. The next admission reused
+slot 1. The revised check requires that stop and reconstructs physical
+adjacency from the lowest available slots. Only the two complete runs
+above enter the result.
+
+All 200 candidate answers matched both controls in token IDs, stop reason
+and decoded text. Each arm scored 146/200 with repetitions. Of 35 distinct
+rendered prompts, 27 were correct on every occurrence. Mixed scores were
+12/16 and 11/16 per schedule. Both long copy sets scored 4/4. The small
+model therefore failed absolute correctness even with perfect agreement.
+No time or speed claim follows. Longer four-client requests still need a
+new idea validated on actual arrivals. See the [replay procedure](GENERATIONS.md#replaying-the-isolated-cpu-worker).
+
+## 2026-12-21 · Training with archived 35B studies on RTX A6000
+
+The CPU fitting experiment used eleven complete Qwen3.5-35B-A3B Q4_K_M
+studies with distinct GPU fingerprints. Eight studies trained the CUDA cost
+prior on 2,880 timings. The last three supplied 1,080 held-out timings. For
+the original ridge model, mean absolute log error fell from 0.115991 with
+one training study to 0.111902 with eight. Both chose 256 threads and 64
+parts. The cell-median model improved from 0.079193 to 0.070587, but its
+global choice got worse relative to the per-cell optimum. Error and choice
+quality must be evaluated separately.
+
+Only seven studies included all six mirrored settings and the 7+9 panel.
+Four trained the repeat predictor. Three held-out devices provided nine
+blocks. Each block used the first six direct probes to predict their reverse
+repetitions. More data reduced mean absolute centered log error from
+0.004521 to 0.003746. A flat forecast achieved 0.003712. The pooled model
+missed all nine best balanced settings. Its average excess log cost was
+0.004650 versus 0.006269 for the first study alone. No ranking change was
+admitted. These are repeated measurements on a fixed task suite.
+
+An exploratory follow-up learned the persistence of local calibration
+shifts. It evaluated the remaining nine grids from the same three devices
+and another four from two earlier disjoint devices. On all five it chose
+256 threads and 128 parts before applying the guard. The geometric mean
+kernel time was 5.35% below 256/64. A fixed 256/128 choice was identical.
+Of 65 width comparisons, 46 were faster, 18 slower and one tied. The
+largest regression was 4.97%. Requiring agreement with the first local
+grid at every width retained 256/64 throughout.
+
+The [exact-row experiment](SYNTHESIS.md#training-an-exact-row-probe)
+compiled and linked a control and an isolated eight-row specialization for
+SM86. This rule followed inspection of the above data. It requires fresh
+validation. No GPU ran these units. There is no new HTTP, accuracy,
+throughput or TTFT result and no change to G1.

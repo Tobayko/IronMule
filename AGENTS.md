@@ -253,6 +253,9 @@ or source measurements to improve a headline.
 
 ## Testing and documentation
 
+Select tests for a concrete failure risk, an affected contract or a decision the result can change.
+Use the strictest meaningful oracle available. Keep negative controls and real hardware checks where
+a false positive could authorize a change. Skip redundant runs that cannot add evidence.
 Run the smallest relevant tests first, then broaden for the affected surface. Common
 engine checks from CONTRIBUTING are:
 

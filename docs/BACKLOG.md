@@ -14,6 +14,11 @@ Qwen3-32B and SmolLM2 measurements are recorded in the [lab notebook](LAB.md#202
 The remaining end-to-end target is higher output throughput with first-token latency
 and answer quality preserved at each measured load against both reference servers.
 
+For Qwen3.5-35B-A3B on RTX A6000, [V18 and V19](WIDTH_HANDOFF.md) leave
+G2 open. Test the new two- and four-row reduction independently and
+requalify G1 locally. Measure the final two-request wave separately when
+diagnosing mixed throughput. Keep both controls and all latency gates.
+
 For Qwen3-32B, prioritize 8- and 32-request bursts. Profile IronMule's own time
 spent on admission, prompt processing and decode during a short–long–short traffic
 transition. Test the candidate with the largest measured local cost against the

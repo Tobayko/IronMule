@@ -13,6 +13,12 @@ This page explains how the agent works and where its parts live. Protocols and e
 [BACKLOG.md](BACKLOG.md) under AG1 and AG2, and how to train and measure it is in
 [training/README.md](../training/README.md).
 
+[Live scheduling](LIVE_LEARNING.md) describes the serving learner and its rollback checks.
+[CUDA Dream](CUDA_DREAM.md) covers CPU training and qualification of generated GPU code.
+[Generation learning](GENERATIONS.md) describes how the latest champion becomes both
+controls, how the independent watcher learns and when the search pauses.
+[The experience journal](EXPERIENCE.md) documents persistence and recovery for both.
+
 ## What it decides
 
 At every group start, for the requests waiting on its card:

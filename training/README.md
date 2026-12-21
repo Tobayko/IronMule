@@ -176,3 +176,26 @@ measured on the hardware it claims, and its protocol was fixed before its data.
 | `t4-g12-v` | 2 x T4, Gemma 3 12B `native`, Dolly, limit 256 | AG2 V-G12 (replaced before its data by KB2) |
 
 A new protocol gets a new profile on fresh seeds. A test checks that no two profiles share a seed.
+
+### Dream planner recovery
+
+The Rust experiment planner keeps the most recent checkpoint and its previous
+valid version under `STORE/dream/`. Each save validates the old state against
+the device class, arm catalogue, checksum and native loader before rotating
+it to `planner-<class>.previous.json`. A malformed primary cannot replace
+that backup. A restart prefers the primary and falls back to the backup,
+which can lose the latest observation. A missing or invalid pair starts a
+fresh planner. The first save has no predecessor. Remove both files for an
+intentional reset while the planner is stopped. Keep one writer per class.
+
+Run `python -m pytest -n0 tests/engine/test_dream.py` with the native
+experiment planner built. Recovery restores search history only. Serving
+changes still require independent local qualification.
+
+## Training on CUDA reduction trials
+
+[CUDA Dream](../docs/CUDA_DREAM.md) fits a CPU cost model from local GPU
+calibration rows and updates the Rust planner with verified trial outcomes.
+See [the experience journal](../docs/EXPERIENCE.md) for recovery and portable
+inspection, and [live learning](../docs/LIVE_LEARNING.md) for the separate
+serving policy and its qualification checks.
