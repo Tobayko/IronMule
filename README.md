@@ -391,6 +391,8 @@ An independent watcher compares the candidate with two fresh runs of the last qu
 
 After a hardware switch, previous results can suggest a first candidate. The new GPU must qualify it locally. When both comparison orders show a repeatable first-token slowdown at the same load, Dream can generate another CUDA layout. The [generation guide](docs/GENERATIONS.md) explains how to inspect a run or reopen a verified predecessor after a failure.
 
+The [GPU kernel profiler](docs/KERNEL_PROFILE.md) separates prompt processing from early decoding. It can nominate a repeated bottleneck for isolated CUDA experiments. An [offline comparison with random search](docs/KERNEL_PROFILE.md#does-the-trained-ranking-beat-random-search) found no consistent advantage for the existing reduction ranking. Neither measurement changes serving.
+
 Watch completed comparisons and pending trials in the [local Dream dashboard](docs/GENERATIONS.md#watch-a-study-locally). Run `python -m lab.portable_gpu.dashboard "$WORK/generations"` and open the loopback address it prints.
 
 [Latest A6000 results, rejected configurations and the post-veto CUDA probe](docs/WIDTH_HANDOFF.md)

@@ -5265,3 +5265,21 @@ compiled and linked a control and an isolated eight-row specialization for
 SM86. This rule followed inspection of the above data. It requires fresh
 validation. No GPU ran these units. There is no new HTTP, accuracy,
 throughput or TTFT result and no change to G1.
+
+## 2026-12-21 · Profiling a prompt and checking the search policy
+
+The [direct GGML profiler](KERNEL_PROFILE.md) separates CUDA work during
+prefill, mixed calls and early decode. On a local 0.8B CPU fixture its
+observer preserved all 56 token sequences and stop reasons across six
+waves with ten-token limits. Two destination-index experiments for fused
+Q4_K MMQ compiled for SM86. The 8- and 16-column stock and generated
+workers agreed on 761,856 and 3,661,824 host values per arm respectively.
+Only the target specialization changed in the device code sections.
+The CUDA arithmetic and speed of those two changes remain untested.
+
+The [archived search comparison](../lab/portable_gpu/results/rtx-a6000-search-replay.json)
+replayed earlier A6000 reduction measurements. With one alternative the
+ranked search saved 0.75% of isolated time versus 1.06% for a uniform
+choice among eligible shapes. With two it saved 2.22% versus 1.58%.
+Every proposal rank also followed from historical mean log time.
+These observations do not establish an advantage at equal GPU cost.
