@@ -134,7 +134,10 @@ def identity():
         return {"unavailable_in_process": _PROCESS_SCOPE}
     try:
         L.llama_backend_init()
-        return {"sha256": loaded_objects(L.llama_cpp._lib)}
+        result = {"sha256": loaded_objects(L.llama_cpp._lib)}
+        if hasattr(getattr(L, "llama_context_params", None), "flash_attn_type"):
+            result["context_api"] = "flash-enum-recurrent-v1"
+        return result
     except (OSError, ValueError, TypeError, AttributeError, UnicodeError):
         # Incomplete identity must not restore a prior measured choice (even within this process).
         return {"unresolved_measurement": os.urandom(16).hex()}

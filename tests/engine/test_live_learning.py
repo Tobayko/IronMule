@@ -304,15 +304,28 @@ def test_different_outputs_veto_a_candidate_whatever_its_speed(tmp_path, library
     assert learner.active is None
 
 
+def _proof(learner):
+    def window(index, scale):
+        rows = [{"ttft_s": .25 * scale, "e2e_s": .75 * scale, "itl_s": .5 * scale,
+                 "outcome": "ok", "tokens": 2} for _ in range(16)]
+        observed = learner._window({"rows": rows, "texts": ["answer"] * 16, "span_s": scale})
+        return dict(observed, trace_sha256=hashlib.sha256(str(index).encode()).hexdigest())
+
+    return [{"windows": {"A": window(i, 1.), "B": window(i, .7), "AA": window(i, 1.01)},
+             "order": ["B", "A", "AA"] if i % 2 else ["A", "B", "AA"]}
+            for i in range(learner._requirements()["pairs"])]
+
+
 def test_promotion_withdrawal_and_rollback_paths(tmp_path, library):
     learner = _learner(tmp_path, library)
     learner.candidate = {"version": "v1", "policy": [1] * 30, "state": "qualifying", "triplets": [], "current": None,
                          "verdict": None, "training": {"real_updates": 0}, "simulator": {}, "created_unix": 0, "frozen_ns": 0}
-    window = {"cost": 10.0, "requests": 16, "failed": 0, "outputs_sha256": "s"}
-    for _ in range(CONTRACT["qualification"]["pairs"]):
-        learner._close_triplet({"A": window, "B": {**window, "cost": 7.0}, "AA": {**window, "cost": 10.1}})
+    for record in _proof(learner):
+        learner._close_triplet(**record)
     assert learner.candidate["state"] == "qualified" and learner.active["version"] == "v1"
     assert learner.status()["strategy"]["active"] == "learned"
+    for _ in range(CONTRACT["watcher"]["canary_groups"]):
+        learner._watch_active([SimpleNamespace(outcome="ok", first_ns=100, submitted_ns=0)])
     # Ordinary observations may withdraw it: failed requests under it, two windows in a row.
     failed = [SimpleNamespace(outcome="failed")] * 8
     for _ in range(2 * CONTRACT["withdrawal"]["window_decisions"]):
@@ -995,11 +1008,14 @@ def test_p3_freeze_evaluate_and_activate_through_one_decision_interface(tmp_path
                                                         "verdict": {"status": "qualified"}})
     evidence = {"binding_sha256": learner.binding_sha256, "version": frozen["rl"]["version"],
                 "verdict": {"status": "qualified", "mean_ratio": 0.9}}
+    with pytest.raises(ValueError):
+        learner.control("activate", arm="rl", evidence=evidence)
+    evidence.update(baseline="reference", triplets=_proof(learner))
     status = learner.control("activate", arm="rl", evidence=evidence)
     assert status["strategy"]["active"] == "learned" and status["strategy"]["version"] == frozen["rl"]["version"]
     assert learner.decide(3, [(0, request)], explore=False).source == "learned"  # active mode may also explore
     learner.control("pause")
-    assert {learner.decide(3, [(0, request)]).source for _ in range(50)} == {"learned"}, "paused: no exploration"
+    assert {learner.decide(3, [(0, request)]).source for _ in range(50)} == {"learned", "reference"}
     status = learner.control("rollback")
     assert status["strategy"]["active"] == "reference" and "operator rollback" in status["strategy"]["reason"]
 
@@ -1019,3 +1035,153 @@ def test_three_learners_with_full_experience_rings_fit_the_storage_budget(tmp_pa
     assert status["learning"]["real_transitions"] == CONTRACT["learner"]["ring"]
     learner.save()
     assert learner.save_error is None and learner.path.stat().st_size < CONTRACT["retention"]["checkpoint_bytes"] * 1.4
+
+
+def _promote_with_replay(learner, version, action=1):
+    learner.candidate = {
+        "version": version, "policy": [action] * 30, "state": "qualifying", "triplets": [], "current": None,
+        "baseline": learner.active["version"] if learner.active else "reference",
+        "verdict": None, "training": {"real_updates": 0}, "simulator": {}, "created_unix": 0, "frozen_ns": 0,
+    }
+    for triplet in _proof(learner):
+        learner._close_triplet(**triplet)
+    assert learner.active["version"] == version
+
+
+def _canary_observation(learner, *, first_ns=100, refused=False):
+    for _ in range(CONTRACT["watcher"]["canary_every"]):
+        decision = learner.decide(2, [], explore=False)
+        if learner._observed_version == learner.active["version"]:
+            assert decision.source == "learned"
+            learner.complete([SimpleNamespace(outcome="ok", first_ns=first_ns, submitted_ns=0)],
+                             refused=refused, gather_waited_ns=0, queue_after=0, next_waiting=[])
+            return
+    pytest.fail("the canary was not scheduled")
+
+
+def test_restart_preserves_a_valid_policy_and_resumes_canary_observations(tmp_path, library):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    _canary_observation(learner)
+    learner.close()
+    learner = _learner(tmp_path, library, mode="paused")
+    assert learner.status()["persistence"]["restored"]
+    assert learner.status()["strategy"]["canary"] == {"offered": 1, "clean_groups": 1}
+    for _ in range(CONTRACT["watcher"]["canary_groups"] - 1):
+        _canary_observation(learner)
+    assert learner.status()["strategy"]["canary"] is None
+    learner.close()
+
+    with_stable = _learner(tmp_path, library, mode="paused")
+    assert with_stable.status()["strategy"]["version"] == "v1"
+    assert with_stable.decide(2, [], explore=False).source == "learned"
+    with_stable.close()
+
+
+@pytest.mark.parametrize("damage", ["policy", "proof", "canary", "missing_canary", "rollback", "refused_verdict", "stale"])
+def test_corrupt_qualification_restores_reference_and_data_only_history(tmp_path, library, damage):
+    from friday_evidence.canonical import canonical_sha256
+
+    CLOCK[0] = 0
+    learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])
+    plant = Plant(learner)
+    for _ in range(10):
+        plant.step()
+    real_updates = learner.status()["learning"]["real_updates"]
+    assert real_updates > 0
+    _promote_with_replay(learner, "v1")
+    path = learner.path
+    learner.close()
+    envelope = json.loads(path.read_text())
+    active = envelope["active"]
+    if damage == "policy":
+        active["policy"][0] = 0
+    elif damage == "proof":
+        active["proof"][0]["windows"]["B"]["outputs_sha256"] = "0" * 64
+    elif damage == "canary":
+        active["canary"]["clean_groups"] = 2
+    elif damage == "missing_canary":
+        del active["canary"]
+    elif damage == "rollback":
+        envelope["stable"] = [active.copy()]
+    elif damage == "refused_verdict":
+        active["verdict"] = None
+    else:
+        envelope["saved_unix"] -= (CONTRACT["retention"]["days"] + 1) * 86400
+    del envelope["sha256"]
+    envelope["sha256"] = canonical_sha256(envelope)
+    path.write_text(json.dumps(envelope))
+
+    restored = _learner(tmp_path, library, mode="paused")
+    status = restored.status()
+    assert status["persistence"]["quarantined"]
+    assert restored.decide(2, [], explore=False).source == "reference"
+    assert status["strategy"]["active"] == "reference" and status["watcher"]["previous"] == []
+    assert status["learning"]["real_updates"] == real_updates
+    assert status["history"] and all("policy" not in row and "verdict" not in row for row in restored.history)
+    assert restored.candidate is restored.compare is restored.frozen is None
+    restored.close()
+
+
+@pytest.mark.parametrize("refused,first_ns", [(True, 100), (False, None), (False, 11_000_000_000)])
+def test_canary_deterioration_rolls_back_and_blocks_stale_checkpoint(tmp_path, library, refused, first_ns):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    for _ in range(CONTRACT["watcher"]["canary_groups"]):
+        _canary_observation(learner)
+    _promote_with_replay(learner, "v2", action=2)
+    learner.save()
+    path = learner.path
+    stale = path.read_bytes()
+    _canary_observation(learner, first_ns=first_ns, refused=refused)
+    assert learner.status()["strategy"]["version"] == "v1"
+    assert learner.history[-1]["state"] == "withdrawn"
+    learner.close()
+
+    restored = _learner(tmp_path, library, mode="paused")
+    assert restored.status()["strategy"]["version"] == "v1"
+    restored.close()
+
+    path.write_bytes(stale)
+    safe = _learner(tmp_path, library, mode="paused")
+    assert safe.decide(2, [], explore=False).source == "reference"
+    assert "withdrawn" in safe.status()["persistence"]["quarantined"]
+    safe.close()
+
+
+def test_restart_aborts_qualification_and_hardware_switch_never_imports_it(tmp_path, library):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    for _ in range(CONTRACT["watcher"]["canary_groups"]):
+        _canary_observation(learner)
+    learner.candidate = {"version": "v2", "state": "qualifying", "current": {"windows": {"A": {}}}}
+    learner.close()
+
+    restored = _learner(tmp_path, library, mode="paused")
+    assert restored.status()["strategy"]["version"] == "v1"
+    assert restored.candidate is None
+    assert restored.history[-1]["state"] == "aborted"
+    assert restored.counters["aborted_windows"] == 1
+    restored.close()
+
+    other = _learner(tmp_path, library, mode="paused", binding={**BINDING, "hardware": {"chip_name": "Other"}})
+    assert other.decide(2, [], explore=False).source == "reference"
+    assert not other.history and other.candidate is None and not other.restored
+    other.close()
+
+
+def test_previous_policy_failing_while_serving_canary_control_clears_rollback(tmp_path, library):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    for _ in range(CONTRACT["watcher"]["canary_groups"]):
+        _canary_observation(learner)
+    _promote_with_replay(learner, "v2", action=2)
+    _canary_observation(learner)
+    decision = learner.decide(2, [], explore=False)
+    assert decision.source == "learned" and learner._observed_version == "v1"
+    learner.complete([SimpleNamespace(outcome="failed")], refused=False,
+                     gather_waited_ns=0, queue_after=0, next_waiting=[])
+    status = learner.status()
+    assert status["strategy"]["active"] == "reference" and status["watcher"]["previous"] == []
+    assert learner._revocation_path("v1").exists() and learner._revocation_path("v2").exists()
+    learner.close()

@@ -967,7 +967,15 @@ def _run_engine_batch(command: dict[str, Any], model_id: str, tokenizer: Any,
     requests = command.get("requests")
     # SERVE4: the current-profile engine and the dense plan stream every grouped request's tokens as
     # they are read back; the historical throughput configurations keep their buffered completion.
-    configuration = engine_bridge.metadata().get("configuration") if rendered_override is None else None
+    configuration = None
+    if rendered_override is None:
+        if os.environ.get("IRONMULE_MOE_DUAL") == "paired-first-v1":
+            from ironmule_product.ggml_bridge import GgmlBridge
+
+            if type(engine_bridge) is GgmlBridge:
+                configuration = engine_bridge._batch_configuration()
+        if configuration is None:
+            configuration = engine_bridge.metadata().get("configuration")
     live = configuration in STREAMED_BATCH_CONFIGURATIONS
     if (not isinstance(batch_id, str) or not 1 <= len(batch_id) <= 256
             or command.get("variant") not in {"current_engine", "automatic"} or not isinstance(requests, list)

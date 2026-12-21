@@ -6,6 +6,7 @@ one loaded model and communicates through a bounded JSON-lines protocol.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -38,6 +39,7 @@ _CANCEL_POLL_SECONDS = 0.05
 # a burst (20 ms) and prefills it, so at the cancel cadence late arrivals of a burst missed that prefill and started
 # a second one; this cadence keeps them within the gather window.
 _JOIN_POLL_SECONDS = 0.002
+_ODD_JOIN_SECONDS = 0.00025
 _DEFAULT_DEADLINE = object()
 STREAM_GROUP_REQUESTS = 8  # admitted together and prefilled at once; decode rotates at width 4
 WORKER_VARIANTS = frozenset(("reference", "bounded_prefetch", "prefix_reuse", "current_engine", "automatic"))
@@ -63,6 +65,20 @@ def _bounded_json_line(value: dict[str, Any]) -> bytes:
     if len(encoded) >= MAX_PROTOCOL_LINE:
         raise BackendUnavailable("backend protocol message is too large")
     return encoded + b"\n"
+
+
+class _PacketCommand(dict):
+    """Keep local cancellation guards off the wire for both writes of a staged packet."""
+
+    def __init__(self, command, current, cancels):
+        super().__init__(command)
+        self._current = current
+        self._cancels = tuple(cancels)
+        self.check_current()
+
+    def check_current(self):
+        if self._current() is not True or any(c is not None and c.is_set() for c in self._cancels):
+            raise BackendUnavailable("packet changed before dispatch")
 
 
 class MLXWorkerClient:
@@ -106,6 +122,7 @@ class MLXWorkerClient:
         self.ggml_agent_status: dict[str, Any] | None = None  # AG10: the ggml engine's agent, as its last request saw it
         self.ggml_kg4_scope: dict[str, Any] | None = None
         self.ggml_kg4_placement: dict[str, Any] | None = None
+        self.ggml_trial_status: dict[str, Any] | None = None
         self.ggml_prefill_status: dict[str, Any] | None = None
         # HW1: the one CUDA device this worker may see (an index or UUID as CUDA_VISIBLE_DEVICES takes
         # it); None leaves the inherited environment alone, as before.
@@ -219,6 +236,22 @@ class MLXWorkerClient:
             from .admission_learning import live_status
             return live_status(root, process.pid)
         return None
+
+    def _trial_strategy(self) -> dict[str, Any]:
+        """Project the current ready event without copying unrelated model metadata."""
+        payload = self._ready_payload or {}
+        strategy = ((payload.get("engine") or {}).get("ggml") or {}).get("strategy")
+        return copy.deepcopy(strategy) if strategy else {}
+
+    def _parity_poll(self):
+        """Only a ready paired CUDA worker may use the submillisecond tick."""
+        from .ggml_bridge import _parity_profile
+
+        payload = self._ready_payload or {}
+        ggml = (payload.get("engine") or {}).get("ggml") or {}
+        return (self.engine_configuration == "ggml" and self.batch_capacity == 16
+                and payload.get("device") == "gpu" and (ggml.get("trial") or {}).get("argmax_on_device") is True
+                and _parity_profile(ggml.get("strategy"), ggml.get("gguf_sha256")))
 
     @property
     def ready_payload(self) -> dict[str, Any] | None:
@@ -351,6 +384,10 @@ class MLXWorkerClient:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
                     raise RequestTimeout("backend worker command timed out")
+                # Encoding or a full pipe can outlive a member's deadline. Once
+                # a line starts, finish it and use the normal cancel protocol.
+                if offset == 0 and isinstance(payload, _PacketCommand):
+                    payload.check_current()
                 try:
                     written = os.write(fd, encoded[offset:])
                     if written <= 0:
@@ -380,12 +417,16 @@ class MLXWorkerClient:
         cancel: threading.Event | None = None,
         on_cancel: Any = None,
         on_tick: Any = None,
+        early_join: bool = False,
     ) -> dict[str, Any]:
         process = self._process
         if process is None or process.stdout is None:
             raise BackendUnavailable("backend worker is not running")
         fd = process.stdout.fileno()
-        selector = selectors.DefaultSelector()
+        # Linux epoll rounds fractional milliseconds up. select() accepts
+        # microseconds for this single pipe, provided it fits in fd_set.
+        early_join = early_join and on_tick is not None
+        selector = selectors.SelectSelector() if early_join and fd < 1024 else selectors.DefaultSelector()
         try:
             os.set_blocking(fd, False)
             while True:
@@ -444,7 +485,12 @@ class MLXWorkerClient:
                     else min(remaining, _CANCEL_POLL_SECONDS if cancel is not None or on_tick is not None else remaining)
                 )
                 if on_tick is not None:
-                    wait = min(wait, _JOIN_POLL_SECONDS)
+                    wait = min(wait, _ODD_JOIN_SECONDS if early_join else _JOIN_POLL_SECONDS)
+                if early_join and fd >= 1024:
+                    # Preserve support for high pipe descriptors. The next
+                    # iteration checks cancellation and reads without blocking.
+                    time.sleep(wait)
+                    continue
                 selector.register(fd, selectors.EVENT_READ)
                 try:
                     events = selector.select(wait)
@@ -786,11 +832,18 @@ class MLXWorkerClient:
         timeout: float | None = None,
         on_event=None,
         joins=None,
+        on_dispatched=None,
+        pre_reader=False,
+        full_packet=False,
+        packet_current=None,
     ) -> list[dict[str, Any]]:
         """Complete one real grouped engine session and return buffered events.
 
         ``on_event(request_id, event)`` also receives each validated token and done event as
-        it arrives, so a streaming caller need not wait for the whole group (SERVE4)."""
+        it arrives, so a streaming caller need not wait for the whole group (SERVE4).
+        A bound full packet takes one FIFO snapshot before writing. A full
+        snapshot is owned by generate_batch, otherwise it becomes a normal join.
+        """
         if not self.can_batch_requests(requests):
             raise InvalidRequest("requests are not eligible for grouped execution")
         request_list = list(requests)
@@ -837,11 +890,7 @@ class MLXWorkerClient:
                         cancel_sent.add(request.request_id)
                 send_joins()
 
-            def send_joins() -> None:
-                """SERVE8: requests the caller hands over while this batch runs join it."""
-                fresh = list(joins()) if joins is not None and dispatched else []
-                if not fresh:
-                    return
+            def register(fresh):
                 for request, cancel in fresh:
                     if (request.request_id in request_by_id
                             or not self.can_batch_requests([request_list[0], request])):
@@ -852,22 +901,92 @@ class MLXWorkerClient:
                     events_by_id[request.request_id] = []
                     token_counts[request.request_id] = 0
                     prompt_counts[request.request_id] = None
-                self._send({"type": "join_batch", "batch_id": batch_id,
-                            "requests": [request.worker_payload() for request, _ in fresh]}, deadline)
+
+            def send_joins(fresh=None) -> int:
+                """SERVE8: requests the caller hands over while this batch runs join it."""
+                if fresh is None:
+                    fresh = list(joins()) if joins is not None and dispatched else []
+                if not fresh:
+                    return 0
+                register(fresh)
+                join = {"type": "join_batch", "batch_id": batch_id,
+                        "requests": [request.worker_payload() for request, _ in fresh]}
+                if full_packet and fresh is captured:
+                    join = _PacketCommand(join, packet_current, cancel_list)
+                self._send(join, deadline)
+                return len(fresh)
 
             # The operation flag is protected by the lock, but inference is
             # not: close() must remain able to acquire the lock and terminate
             # this owned child while the worker is computing.
             self._lock.release()
             try:
+                if (type(full_packet) is not bool or full_packet and (not callable(packet_current) or not pre_reader)
+                        or not full_packet and packet_current is not None):
+                    raise BackendUnavailable("unbound full packet transport")
                 if not self.ready:
                     self.start()
+                if pre_reader:
+                    from ironmule import wave_policy
+
+                    if (pre_reader is not True or on_dispatched is None or joins is None or not self.reuses_slots
+                            or os.environ.get("IRONMULE_MOE_EARLY") != wave_policy.EARLY
+                            or os.environ.get("IRONMULE_MOE_PARTIAL") not in {str(n) for n in range(4, 13)}
+                            or os.environ.get("IRONMULE_MOE_BURST") != "1" or os.environ.get("IRONMULE_MOE_GATHER") != "0"
+                            or not self._parity_poll()):
+                        raise BackendUnavailable("unbound early stream transport")
+                early_join = ("IRONMULE_MOE_PARITY" in os.environ and initial in range(1, 16, 2)
+                              and on_dispatched is not None and joins is not None and (pre_reader or self._parity_poll())
+                              and not any(request.hardware_probe for request in request_list)
+                              and not any(cancel is not None and cancel.is_set() for cancel in cancel_list))
+                captured = None
+                coalesced = 0
+                if full_packet:
+                    def short_stream(request):
+                        return (request.stream is True and not request.hardware_probe
+                                and type(request.max_tokens) is int and 1 <= request.max_tokens <= 64)
+
+                    from .queue_arrivals import recording
+
+                    profile = recording()
+                    if (profile is None or not profile.packet_enabled or not 1 <= initial <= 3
+                            or self.batch_capacity != 16 or not all(map(short_stream, request_list))):
+                        raise BackendUnavailable("unbound full packet transport")
+                    captured = list(joins())
+                    combined = request_list + [request for request, _ in captured]
+                    if (len(combined) > 16 or not all(map(short_stream, combined))
+                            or any(cancel is not None and not isinstance(cancel, threading.Event)
+                                   for _, cancel in captured)):
+                        raise BackendUnavailable("invalid full packet membership")
+                    if len(combined) == 16:
+                        if not self.can_batch_requests(combined):
+                            raise BackendUnavailable("full packet is no longer eligible")
+                        register(captured)
+                        command["requests"] = [request.worker_payload() for request in request_list]
+                        initial = len(request_list)
+                        coalesced = len(captured)
+                    command = _PacketCommand(command, packet_current, cancel_list)
                 self._send(command, deadline)
                 dispatched = True
+                # A trial may overlap stream setup with work in the separate
+                # model process. A failing callback after a successful write
+                # takes the same fail-closed path as a failed frame reader.
+                # Only the opted-in scheduler may issue one ordinary FIFO join
+                # between the initial write and starting its readers.
+                if coalesced:
+                    on_dispatched(coalesced=coalesced)
+                elif pre_reader:
+                    on_dispatched(send_joins if captured is None else lambda: send_joins(captured))
+                elif on_dispatched is not None:
+                    on_dispatched()
                 poll_cancels()
                 while True:
                     try:
-                        event = self._read_progress(deadline, on_tick=poll_cancels)
+                        if early_join:
+                            event = self._read_progress(deadline, on_tick=poll_cancels, early_join=True)
+                            early_join = False
+                        else:
+                            event = self._read_progress(deadline, on_tick=poll_cancels)
                     except RequestTimeout:
                         self._mark_unusable()
                         raise RequestTimeout("batch generation timed out")
@@ -933,6 +1052,9 @@ class MLXWorkerClient:
                             self.ggml_agent_status = engine["ggml_agent"]  # AG10: shown under /health
                         if isinstance(engine, dict) and isinstance(engine.get("kg4_scope"), dict):
                             self.ggml_kg4_scope = engine["kg4_scope"]
+                        if isinstance(engine, dict) and isinstance(engine.get("argmax_rows"), dict):
+                            self.ggml_trial_status = {"argmax_on_device": engine.get("argmax_on_device"),
+                                                      **engine["argmax_rows"]}
                         if isinstance(engine, dict) and isinstance(engine.get("prefill_batch"), dict):
                             self.ggml_prefill_status = engine["prefill_batch"]
                         if isinstance(engine, dict) and isinstance(engine.get("experiment_binding"), dict):

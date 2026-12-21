@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import deque
 import queue
 import threading
+from types import SimpleNamespace
 
 from ironmule_product.service import ProductService, _Session
 from ironmule_product.serving_policy import ServingPolicy
@@ -501,3 +502,56 @@ def test_gguf_leaves_a_new_arrival_after_the_straggler_started_for_the_next_batc
     service._perform_batch([_Session(_request(str(i)), None) for i in range(32)])
     assert service._completed == 32 and service._failed == 0
     assert service._next_session().request.request_id == "late"
+
+
+def test_attested_trial_gather_only_waits_to_complete_an_odd_pair(monkeypatch):
+    service = _service(_Transport())
+    backend = service.backend
+    backend.engine_configuration = "ggml"
+    backend.ready = True
+    backend.ready_payload = {"engine": {"ggml": {"strategy": {"gather": 4}}}}
+    for key, value in (("IRONMULE_GGML_REDUCTION_TRIAL", "1"), ("IRONMULE_ARGMAX", "1"), ("IRONMULE_MOE_GATHER", "4")):
+        monkeypatch.setenv(key, value)
+    first, second = (_Session(_request(value), None) for value in ("a", "b"))
+    get = service._pending.get
+    waited = []
+
+    def next_item(block=True, timeout=None):
+        if timeout is None:
+            return get(block=block)
+        waited.append(timeout)
+        return second
+
+    monkeypatch.setattr(service._pending, "get", next_item)
+    assert service._group_for(first) == [first, second]
+    assert len(waited) == 1 and 0 < waited[0] <= .004
+    assert service._strategy_joins == service._strategy_waits == 1
+    service._pending.put(second)
+    assert service._group_for(first) == [first, second]
+    assert len(waited) == 1
+    monkeypatch.setenv("IRONMULE_MOE_GATHER", "2")
+    assert service._group_for(first) == [first]
+    assert len(waited) == 1
+    monkeypatch.setenv("IRONMULE_MOE_GATHER", "4")
+    first.deadline = 0.
+    assert service._group_for(first) == [first]
+    assert len(waited) == 1
+
+
+def test_private_schedule_requires_explicit_idle_replay_state(monkeypatch):
+    service = _service(_Transport())
+    seen = []
+
+    def choice(depth, capacity):
+        seen.append((depth, capacity))
+        return None, False
+
+    monkeypatch.setattr(service, "_strategy_choice", choice)
+    first = SimpleNamespace(request=_request("unknown"))
+    assert service._group_for(first) == [first]
+    first.replay = {"phase": "control"}
+    assert service._group_for(first) == [first]
+    assert not seen
+    first.replay = None
+    assert service._group_for(first) == [first]
+    assert len(seen) == 1

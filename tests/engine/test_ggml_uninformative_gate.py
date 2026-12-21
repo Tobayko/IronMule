@@ -9,7 +9,7 @@ from ironmule_product.cli import _qualify_ggml_kernels
 from ironmule_product.errors import InvalidRequest
 
 
-@pytest.mark.parametrize("mode", ["stock", "generated", "kg5"])
+@pytest.mark.parametrize("mode", ["stock", "generated", "kg5", "reduction"])
 def test_uninformative_reference_skips_all_competing_shapes_but_requires_stock_identity(monkeypatch, tmp_path, mode):
     # The two measured Qwen3-0.6B CPU reference passes both answered these two cases correctly.
     # Replay their 16 NLL chunks and complete factual score vectors. No candidate returns a score.
@@ -21,6 +21,9 @@ def test_uninformative_reference_skips_all_competing_shapes_but_requires_stock_i
     monkeypatch.delenv("IRONMULE_KG_LIB", raising=False)
     monkeypatch.delenv("IRONMULE_KG5_SHAPE", raising=False)
     monkeypatch.setenv("IRONMULE_KG5", "1" if mode == "kg5" else "0")
+    if mode == "reduction":
+        monkeypatch.setenv("IRONMULE_ARGMAX", "1")
+        monkeypatch.setenv("IRONMULE_GGML_REDUCTION_TRIAL", "1")
     if mode == "generated":
         library = tmp_path / "kg.so"
         library.write_bytes(b"fixture")
@@ -36,6 +39,8 @@ def test_uninformative_reference_skips_all_competing_shapes_but_requires_stock_i
             request = json.loads(kwargs["input"])
             assert request["reference"] and not request["shared"] and request["settings"] == ggml_engine.DEFAULT_SETTINGS
             assert not kwargs["env"]["IRONMULE_KG_LIB"] and kwargs["env"]["IRONMULE_KG5"] == "0"
+            if mode == "reduction":
+                assert kwargs["env"]["IRONMULE_ARGMAX"] == "0"
             references.append(True)
             output = {"nll": nll, "facts": facts, "repeat": facts}
         return SimpleNamespace(stdout=json.dumps(output), stderr="", returncode=0)
@@ -45,7 +50,7 @@ def test_uninformative_reference_skips_all_competing_shapes_but_requires_stock_i
     monkeypatch.setattr(ggml_engine, "machine_key", lambda: "fixture")
     model = tmp_path / "fixture.gguf"
     model.write_bytes(b"model")
-    if mode == "kg5":
+    if mode in ("kg5", "reduction"):
         with pytest.raises(InvalidRequest, match="skipped_uninformative_reference"):
             _qualify_ggml_kernels(str(model), str(model), tmp_path / "cache")
         assert len(references) == 1

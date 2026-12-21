@@ -12,6 +12,244 @@ from typing import Any, Callable, Sequence
 from .engine_bridge import EngineBridgeResult
 
 
+def _cuda_image(engine):
+    """Find the loaded backend. A legacy binding handle alone cannot attest a layout."""
+    import ctypes
+
+    from ironmule.ggml_binary import _mapped_images
+
+    binding = getattr(engine, "L", None)
+    lib = getattr(getattr(binding, "llama_cpp", binding), "_lib", None)
+    if not engine.gpu_layers or lib is None:
+        return None, False
+    try:
+        images = list(_mapped_images(lib, only="backend/CUDA"))
+    except (OSError, AttributeError):
+        return lib, False
+    if len(images) > 1:
+        raise ValueError("ambiguous CUDA strategy image")
+    if not images:
+        return lib, False
+    _, path, _ = images[0]
+    try:
+        return ctypes.CDLL(path, mode=os.RTLD_NOLOAD), True
+    except (OSError, AttributeError) as exc:
+        raise ValueError("cannot inspect loaded CUDA image") from exc
+
+
+def _native_strategy(engine) -> dict[str, Any] | None:
+    """Read the strategy embedded in the running CUDA image."""
+    import ctypes
+    import json
+
+    flags = {"graph": "GGML_CUDA_GRAPH_OPT", "packed": "IRONMULE_MOE_PACKED", "ordered": "IRONMULE_MOE_ORDERED",
+             "burst": "IRONMULE_MOE_BURST", "triple": "IRONMULE_MOE_TRIPLE", "gather": "IRONMULE_MOE_GATHER",
+             "short": "IRONMULE_MOE_SHORT", "lead": "IRONMULE_MOE_LEAD", "cohort": "IRONMULE_MOE_COHORT",
+             "join": "IRONMULE_MOE_JOIN", "odd_triple": "IRONMULE_MOE_ODD"}
+    requested = any(key in os.environ for key in flags.values() if key != "GGML_CUDA_GRAPH_OPT")
+    handoff = os.environ.get("IRONMULE_MOE_HANDOFF")
+    if getattr(engine, "_moe_handoff", False) is not (handoff is not None):
+        raise ValueError("worker cold handoff differs from assignment")
+    late = os.environ.get("IRONMULE_MOE_LATE_PAIR")
+    if getattr(engine, "_moe_late_pair", False) is not (late is not None):
+        raise ValueError("worker late pair mode differs from assignment")
+    image, _ = _cuda_image(engine)
+    marker = getattr(image, "ironmule_strategy_json", None)
+    if marker is None:
+        if requested or late is not None:
+            raise ValueError("requested CUDA strategy marker missing")
+        return None
+
+    from ironmule.evolution import validate
+
+    marker.argtypes, marker.restype = [], ctypes.c_char_p
+    raw = marker()
+    if not isinstance(raw, bytes) or len(raw) > 512:
+        raise ValueError("invalid CUDA strategy marker")
+    strategy = json.loads(raw)
+    validate(strategy)
+    if late is not None:
+        from ironmule import wave_policy
+
+        if (late != wave_policy.LATE_PAIR or strategy.get("burst") != 1 or strategy.get("ordered") != 0
+                or strategy.get("gather_map") != [0] * 8 or "stripe_map" not in strategy
+                or strategy.get("layout", {}).get("dual") is not True
+                or {"odd_triple", "join", "short", "lead", "cohort"}.intersection(strategy)):
+            raise ValueError("unbound late pair worker")
+    if any(os.environ.get(key) != (str(strategy[flag]) if flag in strategy else None)
+           for flag, key in flags.items()):
+        raise ValueError("CUDA strategy flags differ from loaded image")
+    if getattr(engine, "_moe_join", False) is not ("join" in strategy):
+        raise ValueError("worker first decode mode differs from loaded image")
+    if getattr(engine, "_moe_odd", False) is not ("odd_triple" in strategy):
+        raise ValueError("worker odd triple mode differs from loaded image")
+    if "cohort" in strategy:
+        cohort = getattr(engine, "_moe_cohort", None)
+        if type(cohort) is not int or cohort != strategy["cohort"]:
+            raise ValueError("worker cohort differs from loaded image")
+    return strategy
+
+
+def _layout_counter(engine, strategy) -> Callable[[], int] | None:
+    """Bind the live launch count and the compiled Q4_K digest to the selected plan."""
+    import ctypes
+
+    image, mapped = _cuda_image(engine)
+    digest = getattr(image, "ironmule_layout_sha256", None)
+    calls = getattr(image, "ironmule_layout_calls", None)
+    if strategy is None or "layout" not in strategy:
+        if digest is not None or calls is not None:
+            raise ValueError("unexpected CUDA layout exports")
+        return None
+    if not mapped or digest is None or calls is None:
+        raise ValueError("missing mapped CUDA layout exports")
+    expected = strategy["layout"]["sha256"].encode("ascii")
+    digest.argtypes, digest.restype = [], ctypes.c_char_p
+    calls.argtypes, calls.restype = [], ctypes.c_longlong
+    previous = 0
+    lock = threading.Lock()
+
+    def read():
+        nonlocal previous
+        with lock:
+            if digest() != expected:
+                raise ValueError("CUDA layout digest differs from strategy")
+            count = calls()
+            if count < previous:
+                raise ValueError("negative or decreasing CUDA layout counter")
+            previous = count
+            return count
+
+    read()
+    return read
+
+
+def _short_counter(engine, strategy) -> Callable[[], int] | None:
+    """Bind the J8 device launch count to the same header as the J16 layout."""
+    import ctypes
+
+    image, mapped = _cuda_image(engine)
+    calls = getattr(image, "ironmule_short_mmq_calls", None)
+    layout = (strategy or {}).get("layout", {})
+    if "short_bits" not in layout:
+        if calls is not None:
+            raise ValueError("unexpected CUDA short MMQ export")
+        return None
+    digest = getattr(image, "ironmule_layout_sha256", None)
+    if not mapped or digest is None or calls is None:
+        raise ValueError("missing mapped CUDA short MMQ exports")
+    expected = layout["sha256"].encode("ascii")
+    digest.argtypes, digest.restype = [], ctypes.c_char_p
+    calls.argtypes, calls.restype = [], ctypes.c_longlong
+    previous = 0
+    lock = threading.Lock()
+
+    def read():
+        nonlocal previous
+        with lock:
+            if digest() != expected:
+                raise ValueError("CUDA short MMQ digest differs from strategy")
+            count = calls()
+            if count < previous:
+                raise ValueError("negative or decreasing CUDA short MMQ counter")
+            previous = count
+            return count
+
+    read()
+    return read
+
+
+def _width8_counter(engine, strategy) -> Callable[[], int] | None:
+    """Observe successful eight-row compact calls on the loaded private trial image."""
+    if os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1":
+        return None
+    import ctypes
+
+    image, mapped = _cuda_image(engine)
+    calls = getattr(image, "ironmule_width8_calls", None)
+    if calls is None:
+        return None
+    if not mapped or not strategy or getattr(engine, "_argmax_only", None) is None:
+        raise ValueError("unbound width8 CUDA counter")
+    calls.argtypes, calls.restype = [], ctypes.c_uint64
+    previous = 0
+    lock = threading.Lock()
+
+    def read():
+        nonlocal previous
+        with lock:
+            count = calls()
+            if type(count) is not int or not previous <= count < 2**63:
+                raise ValueError("invalid or decreasing width8 CUDA counter")
+            previous = count
+            return count
+
+    read()
+    return read
+
+
+def _stripe_counter(engine, mapping):
+    """Read device launches of genuine striped grids, including CUDA graph replays."""
+    if mapping is None:
+        return None
+    import ctypes
+
+    from ironmule.wave_policy import COLUMNS
+
+    image, mapped = _cuda_image(engine)
+    dispatch = getattr(image, "ironmule_width_stripe", None)
+    calls = getattr(image, "ironmule_striped_calls", None)
+    if not mapped or dispatch is None or calls is None:
+        raise ValueError("missing mapped CUDA column dispatch")
+    dispatch.argtypes, dispatch.restype = [ctypes.c_int], ctypes.c_int
+    expected = dict(zip(COLUMNS, mapping, strict=True))
+    if any(dispatch(width) != expected.get(width, 0) for width in range(17)):
+        raise ValueError("CUDA column dispatch differs from strategy")
+    calls.argtypes, calls.restype = [ctypes.POINTER(ctypes.c_ulonglong)], ctypes.c_int
+    previous = [0]*9
+    lock = threading.Lock()
+
+    def read():
+        with lock:
+            data = (ctypes.c_ulonglong * 9)()
+            if calls(data) != 1 or any(not a <= b < 2**63 for a, b in zip(previous, data, strict=True)):
+                raise ValueError("invalid or decreasing CUDA column counters")
+            previous[:] = data
+            return list(data)
+
+    read()
+    return read
+
+
+_PAIR_FIELDS = ("pair_checks", "pair_waits", "pair_caught", "pair_max_us")
+_ODD_FIELDS = ("odd_checks", "odd_waits", "odd_caught", "odd_max_us")
+_PAIR_MODEL = "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375"
+_PAIR_BUDGET_NS = 2_000_000
+
+
+def _pair_opt_in():
+    return (os.environ.get("IRONMULE_MOE_PAIR") == "first-long-v1"
+            and all(os.environ.get(key) == "1" for key in
+                    ("IRONMULE_TRIAL_GROUP_PREFILL", "IRONMULE_ARGMAX", "IRONMULE_GGML_REDUCTION_TRIAL")))
+
+
+def _parity_profile(strategy, gguf_sha256):
+    """Bind the initial pipe poll and worker retry to one validated native strategy."""
+    from ironmule import arrival_policy
+
+    layout = (strategy or {}).get("layout", {})
+    if (os.environ.get("IRONMULE_MOE_PARITY") != arrival_policy.PARITY or not _pair_opt_in()
+            or os.environ.get("IRONMULE_MOE_DISPATCH") != arrival_policy.NATIVE_FIRST
+            or os.environ.get("IRONMULE_MOE_DUAL") != arrival_policy.DUAL
+            or os.environ.get("IRONMULE_MOE_ARRIVALS") != arrival_policy.DRAIN
+            or gguf_sha256 != _PAIR_MODEL or layout.get("dual") is not True or "short_bits" not in layout):
+        return False
+    # A paid wait might precede an additional FIFO drain. Its original
+    # depth cannot be recovered from the tokenized worker command.
+    arrival_policy.validate(strategy.get("gather_map"), strategy.get("gather"))
+    return strategy["gather"] == 0
+
+
 class GgmlBridge:
     configuration = "ggml"
 
@@ -39,6 +277,15 @@ class GgmlBridge:
                                   **({"draft_gguf": gate["draft"]["gguf"]} if speculate and (gate or {}).get("draft")
                                      else {}))
         try:
+            self._strategy = _native_strategy(self._engine)
+            self._layout_counter = _layout_counter(self._engine, self._strategy)
+            self._short_counter = _short_counter(self._engine, self._strategy)
+            self._width8_counter = _width8_counter(self._engine, self._strategy)
+            self._stripe_counter = _stripe_counter(self._engine, (self._strategy or {}).get("stripe_map"))
+            if self._layout_counter is not None:
+                self._layout_start = self._layout_counter()
+            if self._short_counter is not None:
+                self._short_mmq_start = self._short_counter()
             hf = getattr(tokenizer, "_tokenizer", tokenizer)
             if self._engine.tokenize(CHECK_TEXT) != list(hf.encode(CHECK_TEXT, add_special_tokens=False)):
                 raise ValueError("the GGUF's tokenizer gives other token ids than the registered model's")
@@ -46,12 +293,20 @@ class GgmlBridge:
             if not stops or not all(self._engine.eog(t) for t in stops):
                 raise ValueError("the GGUF's end tokens differ from the registered model's")
             self._eos = tuple(sorted(stops))
+            self._gguf_sha256 = file_sha256(gguf)
+            self._odd_counts = None
+            if "IRONMULE_MOE_PARITY" in os.environ:
+                if (not _parity_profile(self._strategy, self._gguf_sha256)
+                        or self._batch_configuration() != "ggml" or not self._engine.gpu_layers
+                        or not self._engine.recurrent or not self._engine.prefill_batch or self._engine.seqs != 16):
+                    raise ValueError("unbound odd prefill trial")
+                self._odd_counts = dict.fromkeys(_ODD_FIELDS, 0)
         except BaseException:
             self._engine.close()
             raise
         self._tokenizer = tokenizer
         self._gguf = gguf
-        self._gguf_sha256 = file_sha256(gguf)
+        self._pair_counts = dict.fromkeys(_PAIR_FIELDS, 0) if _pair_opt_in() else None
         self._gate = dict(gate) if gate else None
         self._speculate = speculate
         if getattr(self._engine, "prefill_batch_long", False):
@@ -203,16 +458,66 @@ class GgmlBridge:
     def gguf_sha256(self) -> str:
         return self._gguf_sha256
 
+    def _batch_configuration(self) -> str | None:
+        """Return the configuration already attested at ready for this CUDA trial."""
+        from ironmule.arrival_policy import NATIVE_FIRST
+
+        if (os.environ.get("IRONMULE_MOE_DUAL") != "paired-first-v1"
+                or os.environ.get("IRONMULE_MOE_DISPATCH") != NATIVE_FIRST
+                or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1"
+                or os.environ.get("IRONMULE_TRIAL_GROUP_PREFILL") != "1"
+                or os.environ.get("IRONMULE_ARGMAX") != "1"
+                or not callable(getattr(self, "_short_counter", None))
+                or (self._strategy or {}).get("layout", {}).get("dual") is not True
+                or "short_bits" not in (self._strategy or {}).get("layout", {})
+                or getattr(self._engine, "_argmax_only", None) is None):
+            return None
+        return "ggml"
+
     def metadata(self) -> dict[str, Any]:
         """Safe startup metadata; no request data."""
+        engine = self._engine
+        telemetry = {}
+        if hasattr(engine, "compact_rows") and hasattr(engine, "full_fallback_rows"):
+            telemetry = {"gpu_layers": engine.gpu_layers,
+                         "trial": {"argmax_on_device": getattr(engine, "_argmax_only", None) is not None,
+                                   "compact": engine.compact_rows, "fallback": engine.full_fallback_rows}}
+        if os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1":
+            from ironmule.ggml_binary import identity
+
+            telemetry["trial_native"] = identity().get("sha256")
+        if getattr(self, "_strategy", None) is not None:
+            telemetry["strategy"] = dict(self._strategy)
         return {"configuration": "ggml", "plan": "strict_one_shot",
-                "ggml": {"gguf_sha256": self._gguf_sha256, "gate": self._gate, "settings": self._engine.settings,
+                "ggml": {"gguf_sha256": self._gguf_sha256, **telemetry,
+                         "gate": self._gate, "settings": engine.settings,
                          "speculation": "context" if self._speculate else "off",
                          "answers": "may differ from the MLX plans (a Q8_0 GGUF, and speculation's multi-position "
                                     "decode), within the gate"}}
 
     def counters(self) -> dict[str, Any]:
         summary = self._engine.summary()
+        counter = getattr(self, "_layout_counter", None)
+        if counter is not None:
+            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}),
+                                                   "layout_start": self._layout_start, "layout_calls": counter()})
+        short = getattr(self, "_short_counter", None)
+        if short is not None:
+            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}),
+                                                   "short_mmq_start": self._short_mmq_start,
+                                                   "short_mmq_calls": short()})
+        striped = getattr(self, "_stripe_counter", None)
+        if striped is not None:
+            summary = dict(summary, prefill_batch={**summary["prefill_batch"], "stripe_calls": striped()})
+        width8 = getattr(self, "_width8_counter", None)
+        if width8 is not None:
+            summary = dict(summary, prefill_batch={**summary["prefill_batch"], "width8_calls": width8()})
+        paired = getattr(self, "_pair_counts", None)
+        if paired is not None:
+            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}), **paired})
+        odd = getattr(self, "_odd_counts", None)
+        if odd is not None:
+            summary = dict(summary, prefill_batch={**summary["prefill_batch"], **odd})
         return {"ggml_steps": summary["steps"], **({"speculation": summary["speculation"]}
                                                    if isinstance(summary["speculation"], dict) else {}),
                 **({"experiment_binding": self._experiment_binding} if getattr(self, "_experiment_binding", None) else {}),
@@ -220,7 +525,7 @@ class GgmlBridge:
                 **({"prefill_batch": summary["prefill_batch"]} if "prefill_batch" in summary else {}),
                 **({"draft_model": summary["draft_model"]} if "draft_model" in summary else {}),
                 **({"pilot": summary["pilot"]} if "pilot" in summary else {}),
-                **{k: summary[k] for k in ("pack", "kernels", "w4", "argmax_on_device") if k in summary},
+                **{k: summary[k] for k in ("pack", "kernels", "w4", "argmax_on_device", "argmax_rows") if k in summary},
                 **({"ggml_agent": self._agent.status()} if self._agent is not None else {})}
 
     def eos_ids(self) -> tuple[int, ...]:
@@ -241,6 +546,10 @@ class GgmlBridge:
         """The grouped worker already emitted the text. Return IDs and stop reasons for its final checks."""
         return self.generate_many(*args, **kwargs, _stream_only=True)
 
+    def _run_jobs(self, jobs, admit):
+        """Run under the bridge lock. Private probes can observe an entire admission here."""
+        return self._engine.run(jobs, admit=admit)
+
     def generate_many(self, prompt_ids: Sequence[Sequence[int]], max_tokens: int | Sequence[int], on_tokens=None,
                       boundaries=None, admit: Callable[[int], list[Any]] | None = None,
                       cancelled=None, hardware_probes=None, *, _stream_only=False) -> list[EngineBridgeResult]:
@@ -256,8 +565,46 @@ class GgmlBridge:
                 for ids, limit, emit, stop, probe in zip(prompt_ids, limits, emitters, stops, probes, strict=True)]
         arrived = {id(job): time.monotonic() for job in jobs}
 
+        engine = self._engine
+        width = len(jobs)
+        odd = 3 <= width <= 15 and width % 2 == 1
+        counts = getattr(self, "_odd_counts" if odd else "_pair_counts", None)
+        first = (counts is not None and _stream_only and admit is not None
+                 and self._gguf_sha256 == _PAIR_MODEL and (width == 1 or odd)
+                 and len(jobs[0].ids) > 64
+                 and all(not job.hardware_probe and len(job.ids) == len(jobs[0].ids) for job in jobs)
+                 and engine.recurrent and engine.gpu_layers and engine.prefill_batch
+                 and engine._argmax_only is not None)
+        checks, waits, caught, maximum = _ODD_FIELDS if odd else _PAIR_FIELDS
+
+        def stopped():
+            return self._stop.is_set() or any(job.cancelled is not None and job.cancelled() for job in jobs)
+
         def take(free: int) -> list[Job]:
+            nonlocal first
+            # At the first call the engine has not claimed the prefix's slots yet.
+            eligible, first = first and free > (width if odd else 0) and not stopped(), False
+            if eligible:
+                counts[checks] += 1
             rows = admit(free) if admit is not None else []
+            if eligible and not rows and not stopped():
+                counts[waits] += 1
+                started = time.monotonic_ns()
+                for _ in range(8):
+                    remaining = _PAIR_BUDGET_NS - (time.monotonic_ns() - started)
+                    if remaining <= 0 or stopped():
+                        break
+                    time.sleep(min(remaining, 250_000) / 1e9)
+                    if stopped():
+                        break
+                    offset = time.monotonic_ns() - started
+                    if offset >= _PAIR_BUDGET_NS:
+                        break
+                    counts[maximum] = max(counts[maximum], (offset + 999) // 1000)
+                    rows = admit(free)
+                    if rows:
+                        counts[caught] += 1
+                        break
             fresh = []
             for row in rows:
                 ids, limit, emit = row[:3]
@@ -277,7 +624,7 @@ class GgmlBridge:
         try:
             with self._run_lock:
                 try:
-                    served = self._engine.run(jobs, admit=take if admit is not None else None)
+                    served = self._run_jobs(jobs, take if admit is not None else None)
                 finally:
                     self._last_run = time.monotonic()
         finally:

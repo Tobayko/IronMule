@@ -235,9 +235,24 @@ weighted equally this cost 18.4 % less than the default (95 % 14.9-22.2 %, 1,920
 identically). It changes no answer. The record and its comparison ship in
 `ironmule_product/dispatch/rl6-t4x2-qwen3-1.7b/schedule.json` and serve only on an exact match of
 engine, model, revision, GPU name and GPU count, and only when the state directory stores no serving
-policy (`ironmule dream` writes one). `--schedule reference` keeps the default. `/health` shows the
+operator policy. `--schedule reference` keeps the default. `/health` shows the
 schedule that serves under `schedule`, with its `source`. With `--dispatch-policy`, the learned
 dispatch decides the order and the policy keeps its measured width.
+
+### Offline Dream proposals
+
+Use `ironmule dream --state-dir "$STATE" --capacity 3 --dry-run` to simulate
+the service log at a capacity of three streams. Supply the actual backend
+capacity between 1 and 32. Without `--dry-run`, the command appends a
+`serving.dream.proposal` to the experience journal when a candidate improves
+the simulation without losing throughput or increasing p95 or maximum time
+to first token. The result carries `simulation=true`, `activation_allowed=false`
+and a proposal ID when saved. The `stored` field now refers to that advisory
+entry. Existing `serving-policy.json` files with `source=dream` remain
+readable for inspection and are ignored on startup. A manually configured
+policy is still respected under automatic scheduling. The explicit reference
+schedule ignores saved policies. Independent online qualification remains
+necessary for learned changes.
 
 ## When the model worker fails (STAB1)
 

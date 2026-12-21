@@ -28,12 +28,13 @@ reference, why. Its buttons pause, resume and roll back.
 | :-- | :-- |
 | `--learning off` | default; no learner is created, behaviour is unchanged |
 | `--learning active` | record, learn, explore within budget, dream, qualify |
-| `--learning paused` | load saved learning state; record and change nothing |
+| `--learning paused` | load saved learning state; pause training, exploration and idle replay; keep monitoring the serving policy |
 | `--no-dreaming` | the same learner without model rollouts (a comparison arm) |
 | `--no-replay` | no idle replay qualification; an external harness qualifies (RSI3-LIVE-P3) |
 
-Learning needs an execution path that can group requests. The reference engine
-serves one request at a time (capacity 1), so `--learning` there keeps the reference
+Learning needs one worker with capacity for at least two requests per group.
+Choose a single policy owner among `--learning`, `--agent on` and `--dispatch-policy`.
+The reference engine serves one request at a time (capacity 1), so `--learning` there keeps the reference
 and says so; `--engine tuned` groups up to eight streams (SERVE4); a stored policy with a smaller
 `max_width` caps the catalogue. Joining a running
 group (`join`) must stay off. While learning is on, `--engine tuned` does not run the
@@ -51,7 +52,7 @@ Both use the server's bearer token like every other route. `/health` carries a s
 `learning` summary and the worker's actual `device` (`gpu` or `cpu`).
 
 Status fields: `mode`, `eligible`/`reason`, `serving` (ready, device, backend, queue),
-`strategy` (`reference` or `learned`, version, reason), `candidate` (version, state,
+`strategy` (`reference` or `learned`, version, reason, canary progress), `candidate` (version, state,
 verdict, triplets done/needed, what it waits for, the training and simulator versions
 it is bound to), `learning` (real transitions and updates, policy changes,
 explorations, dropped and overridden decisions, rejections seen, CPU time, the twin
@@ -161,14 +162,22 @@ an arrival or a finished group. One window replays a held-out trace:
 (gaps capped at 2 s), prompt lengths and output limits (capped at 128 tokens). Prompts
 are a fixed filler text of the recorded length. Each triplet replays one trace three
 times through the real backend and the scheduler's group execution (`_perform_batch`;
-replay forms groups in its own loop with the same width and wait rule), A (reference), B (candidate) and AA
-(reference), in the order A, B, AA or B, A, AA. Window cost is the mean per request of
-total time + first-content time + the failure penalty. The optimizer's protocol 2
-(`native/optimizer/src/qualify.rs`, unchanged) judges eight triplets with minimum gain
-3 %, maximum regression 10 % and family alpha 0.05 over four trials. A triplet is
-correct only if every replayed request produced identical text in A, B and AA and none
-failed in B. Replay starts no window once 600 GPU-seconds were spent in the hour (a
-started window may run past it).
+replay forms groups in its own loop with the same width and wait rule), A and AA
+(incumbent) and B (candidate). The first two arms alternate order between blocks,
+with AA last. Each triplet uses a distinct held-out trace. The watcher requires complete
+measurements, identical output digests and token counts, and zero failed requests across
+the three arms. For each trace, B must meet the better baseline on mean, median and p95
+first-token and end-to-end time, mean inter-token time when available, tokens per second,
+and requests per second. It must exceed the gain threshold on at least one of those metrics
+in each triplet.
+
+Window cost is mean total time + first-content time + failure penalty per request.
+The native optimizer's protocol 2 (`native/optimizer/src/qualify.rs`) also judges
+the paired costs, with minimum gain 3 %, maximum regression 10 % and family alpha
+0.05 over four trials. The initial gate requires eight triplets and a watcher threshold
+of 1 %. Each promotion adds two required triplets and 0.25 percentage points to that
+threshold. The qualification budget is four completed trials per identity. Replay starts no window once 600 seconds of replay time were spent in the hour.
+A window already running may finish after that limit.
 
 **Real demand comes first.** A real request admitted during a window cancels it at once:
 replayed requests not yet prefilled are skipped, those decoding stop at their next token
@@ -190,12 +199,20 @@ arrivals during dream slices or before a window starts are not replay waits. No 
 window starts while an earlier one has not provably ended. A prefill already in progress finishes (its length bounds the wait),
 and like any cancellation, a cancelled stream whose drain fails retires the worker.
 
-Observations, model predictions and dreams never qualify anything. A qualified
-candidate serves until two consecutive monitoring windows (at least four decisions and
-24 requests each) contain failed requests, or until an operator rollback. A qualified
-policy that only becomes slower on live traffic is not withdrawn automatically. Both withdraw
-it to the reference; the next candidate must qualify again. Four trials per identity;
-after that the reference stays.
+## Canary and rollback
+
+A qualified candidate starts with one in every four decisions. The previous stable policy
+or reference handles the other decisions. Four successful canary groups complete the
+rollout. A learned group refused by the backend, a failed request, or an otherwise
+successful request without a valid first-token time within 10 seconds withdraws the
+canary. If the previous stable policy deteriorates during the canary, the reference serves.
+
+A stable learned policy is monitored in windows of at least four decisions and 24
+requests. Two consecutive windows with failures or first-token breaches cause
+withdrawal. Rollback restores the last eligible stable policy, or the reference when
+the stack is empty. Ordinary observations can withdraw a policy. Qualification is
+required for promotion. Use `rollback` with `arm` set to `reference` to clear the
+rollback stack and return to the reference immediately. [Learning status and control](HTTP.md#routes)
 
 ## Comparison arms and external qualification (RSI3-LIVE-P3)
 
@@ -210,9 +227,10 @@ one decision interface; no other controller exists. For an external, preregister
   `rl_dream` makes that arm decide every group; nothing is learned or explored and no idle
   work runs beside it; `arm` null ends it;
 - `activate` with `arm` and `evidence` installs a frozen learned arm through the active-policy
-  path, only when the evidence names a qualified verdict, this server's binding digest and
-  that arm's frozen version. Monitoring, failure withdrawal and rollback then work as for a
-  replay-qualified policy.
+  path. The evidence must name a qualified verdict, this server's binding digest,
+  that arm's frozen version, the current incumbent and the required measurement triplets.
+  The server reruns the watcher and the native judge before installation. Monitoring,
+  failure withdrawal and rollback then work as for a replay-qualified policy.
 
 `tools/rsi3_live_p3.py` in [IronMule-Research](https://github.com/Tobayko/IronMule-Research) runs the whole comparison (its `research/RSI3-LIVE-P3_PREREGISTRATION.md`).
 Its result on one T4 with Gemma 3 1B (ledger RSI3-LIVE-P3): no learned arm beat the best simple
@@ -255,11 +273,21 @@ experience or qualification), model id
 and revision, the execution
 plan (variant, engine configuration and metadata, numeric plan, chat reuse, thinking),
 capacity, queue limit, the action catalogue, the reward contract and the native
-library's SHA-256. A restart with the same identity resumes learning, model, twin,
-candidate and active policy; an interrupted qualification triplet is discarded. A
-different identity starts fresh and never reads another identity's file. A file that
-fails its digest or binding check is renamed `*.rejected-<time>` and the reference
-serves.
+library's SHA-256. The same identity can restore the learner, model, twin, frozen
+tables and a qualified active policy. The serving receipt binds the measured triplets
+to the policy and identity. Restore reruns the watcher and native judge and validates
+canary progress and the rollback stack. A restart discards qualification in flight.
+A different identity starts fresh with its own file.
+
+If the envelope and native learner state are intact but the qualification is corrupt
+or stale, the service quarantines the checkpoint, resumes on the reference, and retains
+usable native learner data and diagnostic history. If the checkpoint digest, binding
+or native payload fails, the service starts with fresh state. Quarantined checkpoints
+are renamed `*.rejected-<time>`. A small durable marker prevents a withdrawn policy
+from coming back through an older checkpoint. The full checkpoint is written
+asynchronously. The experience journal is a separate archive. Its default directory
+is `experience/` within the service state directory. Set `IRONMULE_EXPERIENCE_DIR`
+to use a different local directory.
 
 ## What it does not do
 
@@ -276,8 +304,8 @@ streaming chats (grouped answers identical to the same prompts alone), model, RL
 updates, real requests sent while a replay window is in each phase, a replay window that
 then runs to its end, one member of a running group cancelled while the others' answers
 stay exact, pause and resume, a
-restart (shut down paused, started paused, identity, experience, candidate, budgets and
-preemption records compared, then resumed), a cancelled stream, overload with `429` and
+restart (shut down paused, started paused, compared identity, experience, budgets and
+preemption records, then resumed), a cancelled stream, overload with `429` and
 service afterwards. Its JSON report carries the Git commit, the uncommitted diff digest,
 the digests of the product sources and the server's model, plan and learner identity.
 
@@ -286,4 +314,66 @@ ironmule setup --mode desktop --state-dir /tmp/rsi3
 ironmule models add mlx-community/gemma-3-1b-it-4bit --state-dir /tmp/rsi3
 python tools/rsi3_live_smoke.py --model mlx-community/gemma-3-1b-it-4bit --state-dir /tmp/rsi3 \
     --out rsi3-smoke.json
+```
+
+## llama-cpp-python 0.3.38
+
+For the modern stock GGML path on Linux CPU, build the llama.cpp library from the vendor tree of an unpacked `llama_cpp_python-0.3.38` source release. Set the bindings and shared-library paths as a pair so ctypes uses the matching native ABI. Run the following from the IronMule checkout with its Python dependencies installed.
+
+```sh
+export IRONMULE_GGML_BINDINGS=/absolute/path/to/llama_cpp_python-0.3.38
+build_dir=/absolute/path/to/llama-cpu-build
+cmake -S "$IRONMULE_GGML_BINDINGS/vendor/llama.cpp" -B "$build_dir" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_CUDA=OFF \
+  -DLLAMA_BUILD_COMMON=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+  -DLLAMA_BUILD_TOOLS=OFF
+cmake --build "$build_dir" --target llama --parallel 2
+export LLAMA_CPP_LIB_PATH="$build_dir/bin"
+export IRONMULE_GGML_GPU_LAYERS=0
+```
+
+For HTTP serving, choose a local GGUF with its own chat template, build the native learner as above, and pin a small initial context. First startup may benchmark native layouts and run the GGML quality gate. Inspect the gate and learner status separately. The GGML gate covers the engine and its numeric layout. The watcher covers group width and gather wait.
+
+```sh
+export IRONMULE_GGML_SEQS=3 IRONMULE_GGML_SEQ_CTX=512
+ironmule serve --gguf /absolute/path/to/Qwen3.5-0.8B-Q4_K_M.gguf \
+  --speculate off --learning active --state-dir ./ironmule-state
+```
+
+Recurrent GGUFs, including Qwen3.5, use independent sequence slots. The engine disables prefix reuse, speculative rollback and idle-stream placeholder rows. Shared prefixes and a separate draft model are refused. Width selection budgets both the attention cache and fixed recurrent state. The estimate conservatively allows both on each layer because the native metadata API omits the layer mask.
+
+The stock Linux CPU smoke test used `0.3.38`, Qwen3.5-0.8B Q4_K_M, two threads, three sequence slots and 512 tokens per slot. Four concurrent and queued requests matched sequential token IDs and stop reasons, including a gap between running slots and reuse of a released slot. The smoke checked the inference engine directly. The live-learning suite separately exercised the service, qualification, canary, rollback and restart contracts. Qualification and throughput for Qwen3.5-35B-A3B, CUDA and optional native kernels require measurements on their target hardware.
+
+Run the engine smoke with the same environment and a local Qwen3.5-0.8B Q4_K_M file.
+
+```sh
+IRONMULE_PILOT=0 python - /absolute/path/to/Qwen3.5-0.8B-Q4_K_M.gguf <<'PYTHON'
+import sys
+
+from ironmule.ggml_engine import GgmlEngine, Job
+
+engine = GgmlEngine(sys.argv[1], threads=2, seqs=3, seq_ctx=512)
+try:
+    prompts = ["The capital of France is", "Two plus two is",
+               "The opposite of up is", "The capital of France is"]
+    limits = [6, 2, 6, 6]
+    ids = [engine.tokenize(prompt) for prompt in prompts]
+    concurrent = [Job(tokens, limit) for tokens, limit in zip(ids, limits, strict=True)]
+    engine.run(concurrent)
+    for result, tokens, limit in zip(concurrent, ids, limits, strict=True):
+        sequential = Job(tokens, limit)
+        engine.run([sequential])
+        assert (result.tokens, result.reason) == (sequential.tokens, sequential.reason)
+    assert engine.recurrent and engine.free_slots() == 3
+    print("Concurrent and sequential tokens and stop reasons matched")
+finally:
+    engine.close()
+PYTHON
+```
+
+Run the live learner and recurrent engine tests from the checkout.
+
+```sh
+python -m pytest -n 0 tests/engine/test_live_learning.py \
+  tests/engine/test_ggml_recurrent.py --tb=short
 ```

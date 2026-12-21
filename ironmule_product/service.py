@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from collections import deque
+import os
 import queue
 import threading
 import time
@@ -15,7 +16,7 @@ from typing import Any, Iterator
 
 from .errors import (BackendUnavailable, EngineLimitExceeded, InvalidRequest, StateError,
                      Overloaded, ProductError, RequestCancelled, RequestTimeout)
-from .serving_policy import ServingLog, ServingPolicy, load_policy
+from .serving_policy import ServingLog, ServingPolicy, serving_policy
 from .types import MAX_OUTPUT_TOKENS, GenerationRequest, ModelSpec, model_catalog
 
 STABILITY_LOG = "stability-log.jsonl"  # STAB1: admission, groups, ends, worker exits; bounded like the serving log
@@ -104,6 +105,7 @@ class _Session:
     replay: dict | None = None   # RSI3-LIVE-P2: arrived during a replay window (window id, phase)
     first_after_replay: bool = False
     taken_ns: int | None = None  # when the scheduler took up its group (before any gather wait)
+    enqueued_ns: int | None = None  # instrumented Dream FIFO only
     end_ns: int | None = None    # RSI3-LIVE: when the scheduler retired it
     outcome: str | None = None   # RSI3-LIVE: ok, cancelled, else failed
     tokens: int = 0              # RSI3-LIVE: completion tokens delivered
@@ -132,6 +134,7 @@ class ProductService:
     backend: Any = None
     _group_refused = False
     _gather_waited_ns = 0
+    _arrival_log = None
     stability_log: ServingLog | None = None  # STAB1: bounded lifecycle events, no prompt text
     _groups = 0
     _in_flight: dict[str, Any] | None = None
@@ -152,7 +155,13 @@ class ProductService:
         self.settings = store.settings()
         self.backend = backend
         self.spec = spec
-        self._pending: queue.Queue = queue.Queue(maxsize=self.settings["max_pending"])
+        if os.environ.get("IRONMULE_MOE_ARRIVALS") or "IRONMULE_MOE_EARLY" in os.environ:
+            from .queue_arrivals import recording
+
+            self._arrival_log = recording()
+        limit = self.settings["max_pending"]
+        self._pending: queue.Queue = (self._arrival_log.pending(limit) if self._arrival_log is not None
+                                      else queue.Queue(maxsize=limit))
         self._sessions: dict[str, _Session] = {}
         self._hardware_probes = 0
         # A session removed from the stdlib queue has acquired one queue task.
@@ -173,7 +182,7 @@ class ProductService:
         self.idle_after_s = 30.0
         # RSI4: the scheduling policy (default = SERVE8) and the log `ironmule dream` learns it from.
         root = getattr(store, "root", None)
-        self.policy = load_policy(root) if root is not None else ServingPolicy()
+        self.policy = serving_policy(root) if root is not None else ServingPolicy()
         self.serving_log = ServingLog(root) if root is not None else None
         self.stability_log = ServingLog(root, 4 << 20, STABILITY_LOG) if root is not None else None
         self._identity = _identity_of(backend)  # a replacement must match it
@@ -221,6 +230,14 @@ class ProductService:
             if getattr(self.backend, "ggml_gate", None) is not None:  # GG1: the gate the engine passed at its start
                 result["ggml"] = {"gate": {k: self.backend.ggml_gate.get(k) for k in ("ratio", "interval", "passes")},
                                   "answers": "may differ from the MLX plans, within the gate"}
+                engine = (getattr(self.backend, "ready_payload", None) or {}).get("engine") or {}
+                meta = engine.get("ggml") or {}
+                result["ggml"].update({k: meta.get(k) for k in ("gguf_sha256", "gpu_layers", "settings")})
+                if meta.get("trial_native"):
+                    result["ggml"]["trial_native"] = meta["trial_native"]
+                if "strategy" in meta:
+                    result["ggml"]["strategy"] = dict(meta["strategy"])
+                result["ggml"]["trial"] = getattr(self.backend, "ggml_trial_status", None) or meta.get("trial")
                 trial = self.backend.ggml_gate.get("prefill_trial")
                 if isinstance(trial, dict):
                     # Only report the qualified method. Paths and device-specific plan identifiers stay local.
@@ -308,6 +325,14 @@ class ProductService:
         policy = self.policy
         result["schedule"] = {"max_width": policy.max_width, "gather_ms": policy.gather_ms, "order": policy.order,
                               "source": policy.source}
+        if self._arrival_log is not None:
+            with self._lock:
+                result["schedule"]["arrivals"] = self._arrival_log.snapshot()
+        if (strategy_gather := self._strategy_gather()) is not None:
+            result["schedule"].update(strategy_gather_ms=strategy_gather,
+                                      strategy_gather_last_ms=getattr(self, "_strategy_gather_last_ms", 0),
+                                      strategy_waits=getattr(self, "_strategy_waits", 0),
+                                      strategy_joins=getattr(self, "_strategy_joins", 0))
         engine = (getattr(self.backend, "ready_payload", None) or {}).get("engine")
         if isinstance(engine, dict) and isinstance(engine.get("selected_knobs"), dict):  # KP1: which knobs serve
             from .knob_profile import class_a_knobs
@@ -736,12 +761,94 @@ class ProductService:
         capacity = min(capacity, self.policy.max_width) if type(capacity) is int else 1
         return capacity if 2 <= capacity <= 32 else 1
 
+    def _strategy_gather(self, depth=None, capacity=None) -> int | None:
+        return self._strategy_choice(depth, capacity)[0]
+
+    def _trial_plan(self):
+        log = getattr(self, "_arrival_log", None)
+        if log is not None and log.dual:
+            from .backend import MLXWorkerClient
+
+            if type(self.backend) is MLXWorkerClient:
+                return self.backend._trial_strategy()
+        meta = (getattr(self.backend, "ready_payload", None) or {}).get("engine") or {}
+        return (meta.get("ggml") or {}).get("strategy") or {}
+
+    def _strategy_choice(self, depth, capacity):
+        """Bind wait and burst to one ready event from the fixed-schedule CUDA trial worker."""
+        if (any(getattr(self, name, None) is not None for name in ("agent", "learning", "dispatch"))
+                or getattr(self.backend, "engine_configuration", None) != "ggml"
+                or not getattr(self.backend, "ready", False)
+                or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1"
+                or os.environ.get("IRONMULE_ARGMAX") != "1"):
+            return None, False
+        strategy = self._trial_plan()
+        log = getattr(self, "_arrival_log", None)
+        if log is not None and log.dual and strategy.get("layout", {}).get("dual") is not True:
+            raise BackendUnavailable("paired dispatch requires the active two-slab layout")
+        desired = strategy.get("gather")
+        if type(desired) is int and desired in (0, 2, 4) and os.environ.get("IRONMULE_MOE_GATHER") == str(desired):
+            if depth is not None and "gather_map" in strategy:
+                from ironmule import arrival_policy
+
+                mapping = strategy["gather_map"]
+                arrival_policy.validate(mapping, desired)
+                desired = arrival_policy.budget(mapping, depth, capacity)
+            burst = strategy.get("burst")
+            return desired, type(burst) is int and burst == 1
+        return None, False
+
+    @staticmethod
+    def _can_group(checker, group):
+        try:
+            return callable(checker) and bool(checker([item.request for item in group]))
+        except Exception:  # noqa: BLE001 - a broken metadata gate cannot authorize grouped execution
+            return False
+
+    def _wait_for_partner(self, group, limit, started, checker):
+        """Admit at most one FIFO neighbour within the group's original time budget."""
+        end = started + limit * 1_000_000
+        for item in group:
+            if item.deadline is not None:
+                end = int(min(end, item.deadline * 1e9))
+
+        def valid(extra=()):
+            items = (*group, *extra)
+            if self._closed.is_set() or any(item.cancelled.is_set() for item in items):
+                return False
+            now = time.monotonic_ns()
+            return now < end and all(item.deadline is None or now < item.deadline * 1e9 for item in items)
+
+        if not valid():
+            return
+        left = end - time.monotonic_ns()
+        if left <= 0:
+            return
+        self._strategy_gather_last_ms = limit
+        self._strategy_waits = getattr(self, "_strategy_waits", 0) + 1
+        try:
+            other = self._pending.get(timeout=left / 1e9)
+        except queue.Empty:
+            self._gather_waited_ns = time.monotonic_ns() - started
+            return
+        allowed = valid((other,)) and self._can_group(checker, (*group, other))
+        if allowed and valid((other,)):
+            group.append(other)
+            return end
+        with self._lock:
+            self._carry.appendleft(other)
+        self._gather_waited_ns = time.monotonic_ns() - started
+
     def _group_for(self, first: _Session, width: int | None = None, gather_ms: int | None = None) -> list[_Session]:
         """Take only work already admitted, waiting at most the gather time for company.
 
         ``width``/``gather_ms`` are a learner's decision (RSI3-LIVE); without one, the policy's, or a
         learned dispatch's width (LD1)."""
         self._group_refused, self._gather_waited_ns = False, 0
+        self._strategy_gather_last_ms = 0
+        # Lightweight policy sessions can omit replay metadata. Only an explicit
+        # idle replay state admits the private worker's fixed-schedule options.
+        fixed_schedule = gather_ms is None and width is None and getattr(first, "replay", ...) is None
         dispatch, decide = self.dispatch, self._shortest_first()
         if decide is not None:
             with self._lock:
@@ -751,6 +858,8 @@ class ProductService:
         capacity = self._batch_capacity() if width is None else min(self._batch_capacity(), width)
         gather_ms = self.policy.gather_ms if gather_ms is None else gather_ms
         if capacity == 1:
+            if self._arrival_log is not None:
+                self._arrival_log.begin(1, capacity, time.monotonic_ns())
             return [first]
         group = [first]
         with self._lock:
@@ -761,7 +870,27 @@ class ProductService:
                 group.append(self._pending.get_nowait())
             except queue.Empty:
                 break
-        if gather_ms > 0 and len(group) < capacity:  # RSI4: wait a little for company before the group starts
+        checker = getattr(self.backend, "can_batch_requests", None)
+        started = None
+        if self._arrival_log is not None:
+            started = time.monotonic_ns()
+            self._arrival_log.begin(len(group), capacity, started)
+        strategy_gather, burst = self._strategy_choice(len(group), capacity) if fixed_schedule else (None, False)
+        join_deadline = None
+        if strategy_gather is not None:
+            if strategy_gather and len(group) % 2 and len(group) < capacity:
+                if started is None:
+                    started = time.monotonic_ns()
+                join_deadline = self._wait_for_partner(group, strategy_gather, started, checker)
+            log = self._arrival_log
+            if log is not None and log.native_first and decide is None and capacity == 16:
+                strategy = self._trial_plan()
+                log.defer_consumers = ("short_bits" in strategy.get("layout", {}) and "gather_map" in strategy)
+            if (burst and log is not None and log.dispatch_check and decide is None and len(group) < capacity
+                    and (not self._strategy_gather_last_ms or join_deadline is not None)
+                    and os.environ.get("IRONMULE_MOE_BURST") == "1"):
+                log.arm(join_deadline)
+        elif gather_ms > 0 and len(group) < capacity:  # RSI4: wait a little for company before the group starts
             started = time.monotonic_ns()
             until = time.monotonic() + gather_ms / 1000.0
             while len(group) < capacity and (left := until - time.monotonic()) > 0:
@@ -772,11 +901,22 @@ class ProductService:
             self._gather_waited_ns = time.monotonic_ns() - started
         if len(group) < 2:
             return group
-        checker = getattr(self.backend, "can_batch_requests", None)
-        try:
-            allowed = checker([item.request for item in group]) if callable(checker) else False
-        except Exception:
-            allowed = False
+        allowed = self._can_group(checker, group)
+        if join_deadline is not None:
+            cancelled = self._closed.is_set() or any(item.cancelled.is_set() for item in group)
+            now = time.monotonic_ns()
+            self._gather_waited_ns = now - started
+            if (allowed and not cancelled and now < join_deadline
+                    and all(item.deadline is None or now < item.deadline * 1e9 for item in group)):
+                self._strategy_joins = getattr(self, "_strategy_joins", 0) + 1
+                return group
+            if self._arrival_log is not None:
+                self._arrival_log.armed = False
+            with self._lock:
+                self._carry.appendleft(group.pop())
+            if len(group) == 1:
+                return group
+            allowed = self._can_group(checker, group)
         if allowed:
             return group
         # The backend's metadata gate is authoritative.  Preserve every later
@@ -1129,6 +1269,8 @@ class ProductService:
                     self._perform(group[0])
             finally:
                 with self._lock:
+                    if self._arrival_log is not None:
+                        self._arrival_log.finish(group, self._strategy_gather_last_ms, self._gather_waited_ns)
                     flight, self._in_flight = self._in_flight, None
                 if flight is not None:
                     self.note("group_end", group=flight["group"],
@@ -1340,7 +1482,7 @@ class ProductService:
             for item in live:
                 item.dispatched_ns = time.monotonic_ns()
             if getattr(self.backend, "streams_batches", False):
-                self._stream_batch(live, timeout, handled)
+                self._stream_batch(live, timeout, handled, sessions)
                 return
             rows = self.backend.complete_batch(
                 [item.request for item in live], cancels=[item.backend_cancel for item in live], timeout=timeout,
@@ -1399,14 +1541,81 @@ class ProductService:
                     self._failed += _is_foreground(item)
         handled.add(item.request.request_id)
 
-    def _stream_batch(self, live: list[_Session], timeout: float | None, handled: set[str]) -> None:
+    def _trial_drain(self, live, sessions, capacity, budget):
+        """One snapshot before backend submission. Never skip over a neighbour."""
+        log = self._arrival_log
+        end = log.join_deadline
+
+        def valid(items, now):
+            return (not self._closed.is_set() and (end is None or now < end)
+                    and all(item.replay is None and not item.cancelled.is_set()
+                            and (item.deadline is None or now < item.deadline * 1e9) for item in items))
+
+        # Admission also takes this lock. The snapshot cannot grow during validation
+        # and a refused suffix can go back into carry without overrunning max_pending.
+        with self._lock:
+            scan = time.monotonic_ns()
+            if (self._group_refused or self._carry or capacity != log.capacity
+                    or len(live) != log.depth + int(end is not None) or not valid(live, scan)):
+                log.checked(scan, scan, [])
+                return None
+            count = min(capacity - len(live), self._pending.qsize())
+            extra = []
+            accepted = False
+            try:
+                for _ in range(count):
+                    extra.append(self._pending.get_nowait())
+                group = live + extra
+                allowed = (not extra or (
+                    valid(extra, scan) and sum(x.request.max_tokens for x in extra) <= budget
+                    and self._can_group(self.backend.can_batch_requests, group)))
+                now = time.monotonic_ns()
+                if not allowed or not valid(group, now):
+                    log.checked(scan, now, [])
+                    return None
+                if (log.partial_threshold and log.dispatch is not None and log.dual and capacity == 16
+                        and end is None and not self._strategy_gather_last_ms and not self._gather_waited_ns
+                        and 1 <= log.depth <= 3 and log.partial_threshold <= len(group) < capacity
+                        and getattr(self.backend, "reuses_slots", False) is True
+                        and all(_is_foreground(item) and item.request.stream is True
+                                and type(item.request.max_tokens) is int and 1 <= item.request.max_tokens <= 64
+                                for item in group)):
+                    # Send the original small prefix. The validated suffix stays first in FIFO
+                    # for the normal stream poll, without waiting for any additional arrivals.
+                    log.checked(scan, now, [])
+                    log.hold(group)
+                    return []  # finally restores extra. None would forbid all stream joins.
+                log.checked(scan, now, extra)
+                if extra:
+                    # Preserve one lock from snapshot through admission. The scheduler
+                    # owns and retires all initial requests, including this suffix.
+                    sessions.extend(extra)
+                    live.extend(extra)
+                    for item in live:
+                        item.width = len(live)
+                    for item in extra:
+                        item.taken_ns, item.dispatched_ns = scan, now
+                        item.group = live[0].group
+                        self._active.add(item.request.request_id)
+                accepted = True
+                return extra
+            finally:
+                if not accepted:
+                    self._carry.extendleft(reversed(extra))
+
+    def _stream_batch(self, live: list[_Session], timeout: float | None, handled: set[str], sessions) -> None:
         """SERVE4: every grouped stream receives its frames as the worker emits them.
 
         Each session drains its own queue on its own thread through `_consume_events`; a failed
         group ends every queue, and each session reports the failure the way the single path does.
         """
-        queues: dict[str, queue.Queue[dict[str, Any] | None]] = {item.request.request_id: queue.Queue()
-                                                                  for item in live}
+        log = self._arrival_log
+        native_first = (log is not None and log.defer_consumers and not self._group_refused
+                        and self._strategy_choice(log.depth, log.capacity)[0] is not None
+                        and all(item.replay is None for item in live))
+        if native_first:
+            log.batch()
+        queues: dict[str, queue.Queue[dict[str, Any] | None]] = {}
         consumers: list[threading.Thread] = []
         joined: list[_Session] = []
         finished: set[str] = set()
@@ -1423,24 +1632,75 @@ class ProductService:
         lifetime = MAX_GROUP_MEMBERS + (capacity if refill else 0)
         tail_started_ns = None
         token_budget = MAX_GROUP_MEMBERS * MAX_OUTPUT_TOKENS - sum(item.request.max_tokens for item in live)
+        refused_suffix = False
 
         def consume(item: _Session) -> None:
             queues.setdefault(item.request.request_id, queue.Queue())
             consumer = threading.Thread(target=self._deliver, name="ironmule-batch-stream", daemon=True,
                                         args=(item, iter(queues[item.request.request_id].get, None), handled))
-            consumers.append(consumer)
             consumer.start()
+            consumers.append(consumer)
+
+        def join_one(item, taken):
+            nonlocal token_budget
+            item.dispatched_ns = time.monotonic_ns()
+            token_budget -= item.request.max_tokens
+            item.joined, item.width = True, len(members) + 1 - (len(finished) if reuses else 0)
+            item.group = live[0].group
+            self.note("join", id=item.request.request_id, group=item.group)
+            with self._lock:
+                self._active.add(item.request.request_id)
+            queues[item.request.request_id] = queue.Queue()
+            unheard[item.request.request_id] = item
+            members.append(item.request.request_id)
+            joined.append(item)
+            taken.append((item.request, item.backend_cancel))
+
+        def same_stream(item):
+            # Only a validated held group can use the short path. The other
+            # path targets an odd number of already dispatched long requests.
+            request = item.request
+            return (item.replay is None and _is_foreground(item) and request.stream is True
+                    and type(request.max_tokens) is int and 1 <= request.max_tokens <= MAX_OUTPUT_TOKENS
+                    and (request.max_tokens <= 64) == bool(log.held))
+
+        def stopped(item):
+            return (item.cancelled.is_set() or item.backend_cancel.is_set()
+                    or item.deadline is not None and item.deadline <= time.monotonic())
 
         def joins() -> list[tuple[GenerationRequest, threading.Event]]:
             """SERVE8: requests waiting now join the running group while fewer than its capacity
             stream at once; the backend's metadata gate decides as for a new group."""
-            nonlocal token_budget
+            nonlocal refused_suffix
             taken = []
             # RSI4: a learned policy may queue newcomers instead. SERVE8 killed joining for grouped batch-1, where
             # every joiner slows every step; the dense plan's freed slot costs a newcomer about 3 ms a step (KB1-2)
             # and filling it is the point, so a slot-reusing backend always takes newcomers.
-            if not self.policy.join and not reuses:
+            if refused_suffix or (not self.policy.join and not reuses):
                 return taken
+            early = native_first and log.early_enabled and "ready_us" not in log.dispatch
+            if early and (self._closed.is_set() or any(stopped(item) for item in live)):
+                refused_suffix = True
+                return taken
+            if log is not None and log.held and not joined:
+                # The command write and consumer startup can race a cancellation or timeout.
+                # Revalidate the whole suffix before taking ownership of any member.
+                held = log.held
+                with self._lock:
+                    same = (len(self._carry) >= len(held)
+                            and all(self._carry[i] is item for i, item in enumerate(held)))
+                    allowed = (same and len(members) + len(held) <= capacity
+                               and sum(item.request.max_tokens for item in held) <= token_budget
+                               and all(self._can_group(self.backend.can_batch_requests, [live[0], item])
+                                       for item in held))
+                    now = time.monotonic()
+                    if (not allowed or self._closed.is_set()
+                            or any(item.cancelled.is_set() or item.backend_cancel.is_set()
+                                   or item.deadline is not None and item.deadline <= now for item in held)):
+                        refused_suffix = True
+                        return taken
+                    for _ in held:
+                        join_one(self._carry.popleft(), taken)
             while ((len(members) - len(finished) if reuses else len(members)) < capacity
                    and len(members) < lifetime):
                 overflow = len(members) >= MAX_GROUP_MEMBERS
@@ -1453,28 +1713,25 @@ class ProductService:
                         item = self._pending.get_nowait()
                     except queue.Empty:
                         break
-                if ((overflow and item.submitted_ns > tail_started_ns)
-                        or item.cancelled.is_set() or item.request.max_tokens > token_budget
-                        or not self.backend.can_batch_requests([live[0].request, item.request])):
+                if early:
+                    refused_suffix = (self._closed.is_set() or stopped(item)
+                                      or not self._can_group(self.backend.can_batch_requests, [live[0], item]))
+                    blocked = refused_suffix or not same_stream(item) or item.request.max_tokens > token_budget
+                else:
+                    blocked = ((overflow and item.submitted_ns > tail_started_ns)
+                               or item.cancelled.is_set() or item.request.max_tokens > token_budget
+                               or not self.backend.can_batch_requests([live[0].request, item.request]))
+                if blocked:
                     with self._lock:
                         self._carry.appendleft(item)  # keeps its place; the scheduler serves it next
                     break
-                item.dispatched_ns = time.monotonic_ns()
-                token_budget -= item.request.max_tokens
-                item.joined, item.width = True, len(members) + 1 - (len(finished) if reuses else 0)
-                item.group = live[0].group
-                self.note("join", id=item.request.request_id, group=item.group)
-                with self._lock:
-                    self._active.add(item.request.request_id)
-                queues[item.request.request_id] = queue.Queue()
-                unheard[item.request.request_id] = item
-                members.append(item.request.request_id)
-                joined.append(item)
-                taken.append((item.request, item.backend_cancel))
+                join_one(item, taken)
             return taken
 
         def deliver(request_id: str, event: dict[str, Any]) -> None:
             nonlocal tail_started_ns
+            if native_first:
+                log.first_frame(request_id, token=event.get("type") == "token")
             if request_id in unheard:
                 consume(unheard.pop(request_id))
             queues[request_id].put(event)
@@ -1491,14 +1748,68 @@ class ProductService:
                 # `end` is written only when the whole group ends.
                 self.note("member_done", id=request_id, group=live[0].group)
 
-        queues.clear()
-        for item in live:
-            consume(item)
+        # Only the paired trial overlaps setup for an already admitted FIFO
+        # suffix with prefill. Stream joiners may still be handed back unused.
+        initial = tuple(live)
+
+        def packet_current():
+            return not self._closed.is_set() and not any(stopped(item) for item in (*live, *joined))
+
+        def after_send(poll=None, *, coalesced=0):
+            log.sent()
+            if poll is not None:
+                # The initial command is on the pipe. Poll exactly once, with
+                # no gather. Keep all joiners unheard until their own frames.
+                if full_packet and joined and not packet_current():
+                    raise BackendUnavailable("staged stream write is no longer eligible")
+                count = poll()
+                if count != len(joined):
+                    raise BackendUnavailable("incomplete early stream write")
+                if count:
+                    log.early_written(live, joined)
+            elif coalesced:
+                if coalesced != len(joined):
+                    raise BackendUnavailable("incomplete full packet write")
+                log.early_written(live, joined, coalesced=coalesced)
+            for item in (tuple(live) if log.dual else initial):
+                consume(item)
+                unheard.pop(item.request.request_id, None)
+            log.consumers_ready(len(consumers))
+
         try:
+            if not native_first:
+                for item in initial:
+                    consume(item)
+            if self._arrival_log is not None and self._arrival_log.armed:
+                extra = self._trial_drain(live, sessions, capacity, token_budget)
+                # A refused prefix must not get a second chance via the weaker
+                # pairwise stream-join gate in this same group.
+                refused_suffix = extra is None
+                if extra:
+                    for item in extra:
+                        rid = item.request.request_id
+                        members.append(rid)
+                        token_budget -= item.request.max_tokens
+                        unheard[rid] = item  # until post-send setup or its first frame
+                    timeout = self._backend_timeout([item.deadline for item in live])
+                elif log.held:
+                    # Preserve the command timeout of the fully validated group.
+                    # Individual deadlines are checked again before stream admission.
+                    timeout = self._backend_timeout([item.deadline for item in (*live, *log.held)])
+            pre_reader = (native_first and log.early_enabled and log.partial_threshold and log.dual
+                          and not refused_suffix and refill and capacity == 16 and len(live) < capacity
+                          and log.scan_us is not None and not self._strategy_gather_last_ms and not self._gather_waited_ns
+                          and (log.held or len(live) % 2) and all(same_stream(item) for item in live))
+            full_packet = pre_reader and log.packet_enabled and bool(log.held) and 1 <= len(live) <= 3
             rows = self.backend.complete_batch(
                 [item.request for item in live], cancels=[item.backend_cancel for item in live], timeout=timeout,
                 on_event=deliver, joins=joins,
+                **({"on_dispatched": after_send} if native_first else {}),
+                **({"pre_reader": True} if pre_reader else {}),
+                **({"full_packet": True, "packet_current": packet_current} if full_packet else {}),
             )
+            if native_first and "frame_us" not in log.dispatch:
+                raise BackendUnavailable("missing initial stream dispatch")
             if not isinstance(rows, list) or len(rows) != len(live) + len(joined):
                 raise BackendUnavailable("model worker returned an invalid batch")
             handed_back = {row.get("request_id") for row in rows if isinstance(row, dict) and row.get("unserved")}
@@ -1512,6 +1823,8 @@ class ProductService:
                 with self._lock:  # it never ran: back to the front of the queue, served by the next group
                     self._active.discard(item.request.request_id)
                     self._carry.appendleft(item)
+            if self._arrival_log is not None:
+                self._arrival_log.later(joined)
             with self._lock:
                 self._last_batch_size = len(live) + len(joined)
                 self._batch_count += 1

@@ -30,7 +30,6 @@ from __future__ import annotations
 import base64
 from collections import deque
 import ctypes as C
-import hashlib
 import json
 import math
 import os
@@ -42,7 +41,9 @@ import time
 from typing import Any, Callable, NamedTuple
 
 from friday_evidence.canonical import canonical_sha256
+from ironmule.experience import Memory, directory
 
+from . import live_watcher
 from .code_identity import sources_digest
 from .serving_policy import ServingLog
 
@@ -52,7 +53,8 @@ STATES = 30
 MODES = ("active", "paused")
 ARMS = ("reference", "best_fixed", "queue_rule", "rl", "rl_dream")
 CONTRACT = {
-    "schema": "ironmule.live_learning.contract.v3",
+    "schema": "ironmule.live_learning.contract.v4",
+    "watcher": live_watcher.RULE,
     # Reward per decision interval, lower cost is better: request-seconds in the system, plus
     # ttft_weight x summed time to first content, plus a penalty per failed, cancelled, timed-out
     # or rejected request. The penalty exceeds (1 + ttft_weight) x the request deadline, so
@@ -107,6 +109,7 @@ CONTRACT = {
     "retention": {"days": 14, "experience_log_bytes": 2 * 1024 * 1024, "checkpoint_bytes": 8 * 1024 * 1024,  # three learners with full rings fit
                   "arrivals": 2048},
     "save_every_s": 30,
+    "archive_every_s": 3600,
 }
 VERDICT_REASONS = {0: None, 1: "correctness", 2: "regression", 3: "noisy or unstable reference windows",
                    4: "drift between reference windows", 5: "no qualified gain", 6: "invalid measurement"}
@@ -223,14 +226,14 @@ def catalogue(capacity: int, reference_width: int, reference_gather_ms: int) -> 
     return out[:MAX_ACTIONS]
 
 
-def judge(lib, triplets: list[dict[str, Any]]) -> dict[str, Any]:
+def judge(lib, triplets: list[dict[str, Any]], *, pairs: int | None = None) -> dict[str, Any]:
     """The optimizer's protocol over measured window costs; predictions never enter here."""
     q = CONTRACT["qualification"]
     n = len(triplets)
     arrays = [(C.c_double * max(n, 1))(*[t[key] for t in triplets]) for key in ("a", "b", "aa")]
     correct = (C.c_uint8 * max(n, 1))(*[1 if t["correct"] else 0 for t in triplets])
     out = _Verdict()
-    code = lib.isl_judge(q["protocol"], q["min_gain"], q["max_regression"], q["pairs"], q["family_alpha"],
+    code = lib.isl_judge(q["protocol"], q["min_gain"], q["max_regression"], pairs or q["pairs"], q["family_alpha"],
                          q["max_trials"], *arrays, correct, n, C.byref(out))
     if code != 0:
         raise ValueError("invalid qualification input")
@@ -364,6 +367,10 @@ class LiveLearning:
                         "code": {"server_sources_sha256": sources_digest(),
                                  "worker_sources_sha256": binding.get("worker_sources_sha256")}}
         self.root = Path(root) / "live-learning"
+        self._experience_root = directory(root)
+        self.journal_id: str | None = None
+        self.journal_error: str | None = None
+        self._journal_digest = self._journal_history = self._journal_time = None
         self.lib = None
         self.handle = self.twin = self.bandit = None
         self.binding_sha256 = canonical_sha256(self.binding)
@@ -389,6 +396,9 @@ class LiveLearning:
         self.compare: dict[str, Any] | None = None
         self.history: list[dict[str, Any]] = []
         self.trials_used = 0
+        self.promotions = 0
+        self._stable: list[dict[str, Any]] = []
+        self._observed_version: str | None = None
         self._active_failed_windows = 0
         self._active_window: dict[str, Any] | None = None
         self.last_dream: dict[str, Any] | None = None
@@ -459,7 +469,135 @@ class LiveLearning:
             raise ValueError("native learner state is corrupt")
         return handle
 
+    def _valid_policy(self, policy) -> bool:
+        return (type(policy) is list and len(policy) == STATES
+                and all(type(a) is int and 0 <= a < len(self.actions) for a in policy))
+
+    def _validate_serving_state(self) -> None:
+        max_trials = CONTRACT["qualification"]["max_trials"]
+        if (type(self.promotions) is not int or type(self.trials_used) is not int
+                or not 0 <= self.promotions <= self.trials_used <= max_trials or type(self._stable) is not list
+                or (self.active is None and self._stable)
+                or type(self._active_failed_windows) is not int
+                or not 0 <= self._active_failed_windows < CONTRACT["withdrawal"]["failed_windows_in_a_row"]):
+            raise ValueError("invalid serving state")
+        entries = self._stable + ([self.active] if self.active is not None else [])
+        if len(entries) > self.promotions:
+            raise ValueError("invalid rollback stack")
+        baseline = "reference"
+        last_promotion = 0
+        versions = {baseline}
+        for entry in entries:
+            if (type(entry) is not dict or type(entry.get("version")) is not str or not entry["version"]
+                    or entry["version"] in versions or entry.get("baseline") != baseline
+                    or type(entry.get("promotion")) is not int
+                    or not last_promotion < entry["promotion"] <= self.promotions
+                    or not self._valid_policy(entry.get("policy"))):
+                raise ValueError("invalid serving policy")
+            if self._revocation_path(entry["version"]).exists():
+                raise ValueError("checkpoint contains a withdrawn serving policy")
+            proof = entry["proof"]
+            if entry["proof_sha256"] != self._proof_digest(entry):
+                raise ValueError("qualification receipt digest mismatch")
+            required = live_watcher.requirements(CONTRACT["qualification"]["pairs"], entry["promotion"] - 1)
+            if type(proof) is not list or len(proof) != required["pairs"]:
+                raise ValueError("invalid qualification receipt")
+            checked = []
+            for triplet in proof:
+                checked.append(self._check_triplet(triplet["windows"], triplet["order"], checked,
+                                                   gain_bp=required["gain_bp"]))
+            verdict = judge(self.lib, checked, pairs=required["pairs"]) | {"watcher": required}
+            if verdict["status"] != "qualified" or verdict != entry["verdict"]:
+                raise ValueError("invalid qualification verdict")
+            promoted_unix = entry.get("promoted_unix")
+            if type(promoted_unix) not in (int, float) or not 0 <= promoted_unix < 1e15:
+                raise ValueError("invalid promotion time")
+            if "canary" in entry:
+                canary = entry["canary"]
+                if (entry is not self.active or "stable_unix" in entry or type(canary) is not dict
+                        or set(canary) != {"offered", "clean_groups"}
+                        or any(type(v) is not int or v < 0 for v in canary.values())
+                        or canary["clean_groups"] >= live_watcher.RULE["canary_groups"]
+                        or canary["clean_groups"] > -(-canary["offered"] // live_watcher.RULE["canary_every"])):
+                    raise ValueError("invalid canary state")
+            elif type(entry.get("stable_unix")) not in (int, float) or not promoted_unix <= entry["stable_unix"] < 1e15:
+                raise ValueError("serving policy lacks a completed canary")
+            versions.add(entry["version"])
+            baseline, last_promotion = entry["version"], entry["promotion"]
+        window = self._active_window
+        if window is not None and (type(window) is not dict or set(window) != {"failed", "decisions", "requests"}
+                or any(type(v) is not int or v < 0 for v in window.values())
+                or not 0 < window["decisions"] <= window["requests"]
+                or window["failed"] > window["requests"] + window["decisions"]
+                or (window["decisions"] >= CONTRACT["withdrawal"]["window_decisions"]
+                    and window["requests"] >= CONTRACT["withdrawal"]["window_requests"])):
+            raise ValueError("invalid serving window")
+        if (window is not None or self._active_failed_windows) and (
+                self.active is None or "canary" in self.active):
+            raise ValueError("orphaned serving window")
+
+    def _reset_qualification(self) -> None:
+        self.active = self.candidate = self.compare = self.frozen = None
+        self._stable = []
+        self._active_window, self._active_failed_windows = None, 0
+        self.promotions = 0
+        self.trials_used = 0
+
+    def _restore_qualification(self, envelope) -> None:
+        saved_unix = envelope["saved_unix"]
+        if (type(saved_unix) not in (int, float)
+                or not self.wall() - CONTRACT["retention"]["days"] * 86400 <= saved_unix < 1e15):
+            raise ValueError("stale qualification checkpoint")
+        self.active = envelope["active"]
+        self._stable = envelope["stable"]
+        self.promotions = envelope["promotions"]
+        self._active_window = envelope["active_window"]
+        self._active_failed_windows = envelope["active_failed_windows"]
+        self.trials_used = envelope["trials_used"]
+        self._validate_serving_state()
+        # A restart discards qualification in flight and its process-local
+        # replay clock. A fresh candidate needs fresh held-out traffic.
+        candidate = envelope.get("candidate")
+        if type(candidate) is dict and candidate.get("state") == "qualifying":
+            self.counters["aborted_windows"] += int(bool(candidate.get("current")))
+            self.history.append({"version": str(candidate.get("version", "")), "state": "aborted",
+                                 "reason": "restart interrupted qualification", "decided_unix": self.wall()})
+        elif (type(candidate) is dict and candidate.get("state") in ("qualified", "rejected", "aborted")
+              and {"version", "created_unix", "training", "simulator", "triplets"} <= candidate.keys()
+              and type(candidate["training"]) is dict and type(candidate["training"].get("real_updates")) is int
+              and type(candidate["triplets"]) is list and type(candidate.get("requirements", {})) is dict
+              and type(candidate.get("requirements", {"pairs": 1}).get("pairs")) is int):
+            self.candidate = candidate
+        compare = envelope.get("compare")
+        if type(compare) is dict and compare.get("state") == "done" and type(compare.get("results")) is list:
+            self.compare = compare
+        frozen = envelope.get("frozen")
+        if type(frozen) is dict and frozen.get("binding_sha256") == self.binding_sha256:
+            arms = frozen.get("arms")
+            if (type(arms) is dict and set(arms) == {"bandit", "rl", "rl_dream"} and "frozen_unix" in frozen
+                    and all(type(arm) is dict and self._valid_policy(arm.get("policy"))
+                            and {"version", "checkpoint_sha256", "real_updates", "synthetic_updates"} <= arm.keys()
+                            and arm["version"] == canonical_sha256({
+                                "policy": arm["policy"], "checkpoint_sha256": arm["checkpoint_sha256"],
+                                "binding_sha256": self.binding_sha256})[:16] for arm in arms.values())):
+                self.frozen = frozen
+
+    def _quarantine(self, reason: str) -> None:
+        quarantine = self.path.with_name(self.path.name + f".rejected-{int(self.wall())}")
+        try:
+            self.path.replace(quarantine)
+        except OSError:
+            pass
+        self.quarantined = reason
+
+    def _free_native(self) -> None:
+        for handle in (self.handle, self.twin, self.bandit):
+            if handle:
+                self.lib.isl_free(handle)
+        self.handle = self.twin = self.bandit = None
+
     def _restore(self) -> None:
+        errors = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError)
         if self.path.exists():
             try:
                 envelope = json.loads(self.path.read_text())
@@ -468,47 +606,61 @@ class LiveLearning:
                     raise ValueError("checkpoint digest mismatch")
                 if envelope.get("schema") != SCHEMA or envelope.get("binding") != self.binding:
                     raise ValueError("checkpoint belongs to another hardware, model, plan or learner")
-                self.handle = self._native(envelope["payload"])
-                self.twin = self._native(envelope["twin_payload"])
-                self.bandit = self._native(envelope["bandit_payload"], self.bandit_config)
-                self.frozen = envelope.get("frozen")
-                self.candidate = envelope.get("candidate")
-                if self.candidate is not None and self.candidate.get("state") == "qualifying":
-                    # A comparison interrupted by a restart is discarded, never resumed as evidence;
-                    # every arrival seen from now on was recorded after the freeze.
-                    if self.candidate.get("current"):
-                        self.counters["aborted_windows"] += 1
-                    self.candidate["current"] = None
-                    self.candidate["frozen_ns"] = self.clock_ns()
-                self.active = envelope.get("active")
-                compare = envelope.get("compare")
-                self.compare = compare if compare is None or compare.get("state") == "done" else None
-                self.history = list(envelope.get("history", []))[-16:]
-                self.trials_used = int(envelope.get("trials_used", 0))
-                self.counters.update({k: v for k, v in envelope.get("counters", {}).items() if k in self.counters})
-                self.evaluation = ModelEvaluation(envelope.get("evaluation"))
-                self.preemptions = list(envelope.get("preemptions", []))
-                self.replay_suspended = envelope.get("replay_suspended")
-                self._dream_allowance = int(envelope.get("dream_allowance", 0))
-                self.restored = True
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-                for handle in (self.handle, self.twin, self.bandit):
-                    if handle:
-                        self.lib.isl_free(handle)
-                self.handle = self.twin = self.bandit = None
-                quarantine = self.path.with_name(self.path.name + f".rejected-{int(self.wall())}")
+                main, twin, bandit = (envelope[key] for key in ("payload", "twin_payload", "bandit_payload"))
+                if not all(type(payload) is str and payload for payload in (main, twin, bandit)):
+                    raise ValueError("checkpoint is missing native learner state")
+                self.handle = self._native(main)
+                self.twin = self._native(twin)
+                self.bandit = self._native(bandit, self.bandit_config)
+            except errors as exc:
+                self._free_native()
+                self._quarantine(str(exc) if isinstance(exc, ValueError) else "unreadable checkpoint")
+            else:
+                history = envelope.get("history")
+                if type(history) is list:
+                    self.history = [row for row in history[-32:] if type(row) is dict
+                                    and type(row.get("version")) is str and type(row.get("state")) is str
+                                    and type(row.get("reason", "")) is str]
+                for key, default in self.counters.items():
+                    counters = envelope.get("counters")
+                    value = counters.get(key) if type(counters) is dict else None
+                    if type(value) is type(default) and 0 <= value < 1e30:
+                        self.counters[key] = value
+                evaluation = ModelEvaluation(envelope.get("evaluation"))
                 try:
-                    self.path.replace(quarantine)
-                except OSError:
+                    evaluation.summary()
+                    evaluation.criterion()
+                except errors:
                     pass
-                self.quarantined = str(exc) if isinstance(exc, ValueError) else "unreadable checkpoint"
-                self.candidate = self.active = self.compare = None
-                self.history, self.trials_used = [], 0
+                else:
+                    self.evaluation = evaluation
+                records = envelope.get("preemptions")
+                if type(records) is list:
+                    self.preemptions = records[-CONTRACT["preemption"]["samples"]:]
+                reason = envelope.get("replay_suspended")
+                self.replay_suspended = reason if type(reason) is str else None
+                try:
+                    self.preemption_summary()
+                except errors:
+                    self.preemptions = []
+                allowance = envelope.get("dream_allowance")
+                if type(allowance) is int and 0 <= allowance <= CONTRACT["dreaming"]["allowance_cap"]:
+                    self._dream_allowance = allowance
+                try:
+                    self._restore_qualification(envelope)
+                except errors as exc:
+                    self._reset_qualification()
+                    self._quarantine(str(exc) if isinstance(exc, ValueError) else "invalid qualification state")
+                    self.history = [{k: row[k] for k in ("version", "state", "reason", "decided_unix") if k in row}
+                                    for row in self.history]
+                self.restored = True
         if not self.handle:
             try:
-                self.handle, self.twin = self._native(None), self._native(None)
+                self.handle = self._native(None)
+                self.twin = self._native(None)
                 self.bandit = self._native(None, self.bandit_config)
             except ValueError as exc:
+                self._free_native()
                 raise LearningUnavailable("the serving learner refused its configuration") from exc
         cutoff = self.wall() - CONTRACT["retention"]["days"] * 86400.0
         for handle in (self.handle, self.twin, self.bandit):
@@ -535,21 +687,23 @@ class LiveLearning:
                 raise LearningUnavailable("learner state exceeds its storage budget")
             rest = json.loads(json.dumps({
                 "candidate": self.candidate, "active": self.active, "compare": self.compare,
-                "history": self.history[-16:], "trials_used": self.trials_used, "counters": self.counters,
+                "stable": self._stable, "promotions": self.promotions,
+                "active_window": self._active_window, "active_failed_windows": self._active_failed_windows,
+                "history": self.history[-32:], "trials_used": self.trials_used, "counters": self.counters,
                 "evaluation": self.evaluation.data, "preemptions": self.preemptions[-CONTRACT["preemption"]["samples"]:],
                 "replay_suspended": self.replay_suspended, "dream_allowance": self._dream_allowance,
                 "frozen": self.frozen, "bandit_payload": base64.b64encode(bandit).decode("ascii")}))
             saved_unix = self.wall()
             self._dirty = False
             self._last_save_ns = self.clock_ns()
-        job = (main, twin, rest, saved_unix)
-        with self._save_lock:
-            self._save_job = job  # a newer snapshot replaces one not yet written
-            writer = self._writer
-            if writer is None or not writer.is_alive():
-                writer = self._writer = threading.Thread(target=self._write_loop, name="ironmule-learning-save",
-                                                         daemon=True)
-                writer.start()
+            with self._save_lock:
+                force = wait or bool(self._save_job and self._save_job[-1])
+                self._save_job = (main, twin, rest, saved_unix, force)
+                writer = self._writer
+                if writer is None or not writer.is_alive():
+                    writer = self._writer = threading.Thread(target=self._write_loop, name="ironmule-learning-save",
+                                                             daemon=True)
+                    writer.start()
         if wait:
             writer.join()
 
@@ -560,16 +714,17 @@ class LiveLearning:
                 if job is None:
                     self._writer = None
                     return
-            main, twin, rest, saved_unix = job
+            main, twin, rest, saved_unix, force = job
             envelope = {"schema": SCHEMA, "binding": self.binding, "saved_unix": saved_unix,
                         "payload": base64.b64encode(main).decode("ascii"),
                         "twin_payload": base64.b64encode(twin).decode("ascii"), **rest}
             envelope["sha256"] = canonical_sha256(envelope)
+            checkpoint = json.dumps(envelope, sort_keys=True).encode()
             tmp = self.path.with_suffix(".tmp")
             try:
                 descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(descriptor, "w") as stream:
-                    stream.write(json.dumps(envelope, sort_keys=True))
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(checkpoint)
                     stream.flush()
                     os.fsync(stream.fileno())
                 tmp.replace(self.path)
@@ -577,6 +732,28 @@ class LiveLearning:
             except OSError:
                 self.save_error = "the learning state could not be written"
                 self._dirty = True  # retried at the next save point
+            # The shared journal is an independent copy. Its writer never
+            # touches a native handle or holds the scheduler's lock.
+            try:
+                history = canonical_sha256(rest["history"])
+                if (not force and self.journal_error is None and history == self._journal_history
+                        and self._journal_time is not None and saved_unix - self._journal_time < CONTRACT["archive_every_s"]):
+                    continue
+                digest = canonical_sha256({k: v for k, v in envelope.items() if k not in ("sha256", "saved_unix")})
+                if digest == self._journal_digest:
+                    continue
+                active = rest["active"]
+                payload = {"saved_unix": saved_unix, "checkpoint_sha256": canonical_sha256(checkpoint),
+                           "version": active["version"] if active else "reference",
+                           "promotions": rest["promotions"], "history": rest["history"],
+                           "transitions": rest["counters"]["transitions"]}
+                self.journal_id = Memory(self._experience_root).append(
+                    "live_checkpoint", self.binding, payload, artifacts={"checkpoint.json": checkpoint})
+                self.journal_error = None
+                self._journal_digest, self._journal_history, self._journal_time = digest, history, saved_unix
+            except Exception:  # noqa: BLE001 - an unavailable journal must not stop local serving
+                self.journal_error = "the live checkpoint could not be archived"
+                self._dirty = True
 
     def _native_status(self, handle) -> _Status:
         out = _Status()
@@ -660,16 +837,25 @@ class LiveLearning:
         now = self.clock_ns()
         with self._lock:
             state = self._state(queue, waiting, self._rate(now), now)
+            self._observed_version = None
             if self.evaluating is not None:  # P3: a frozen arm serves; nothing is learned or explored
                 self._pending = None
                 arm = self.evaluating
                 action = self._arm_action(arm, queue, state)
                 width, gather = self.actions[action]
                 return Decision(width, gather, action, f"evaluate:{arm}")
-            action = self._table_action(self.active["policy"] if self.active else None, state)
-            source = "learned" if self.active else "reference"
+            serving = self.active
+            canary = serving.get("canary") if serving else None
+            if canary:
+                # No exploration during a canary. The remaining decisions
+                # still use the previous stable scheduler.
+                if canary["offered"] % live_watcher.RULE["canary_every"]:
+                    serving = self._stable[-1] if self._stable else None
+                canary["offered"] += 1
+            action = self._table_action(serving["policy"] if serving else None, state)
+            source = "learned" if serving else "reference"
             guard = CONTRACT["exploration"]["queue_guard"] * self.max_pending
-            if explore and self.mode == "active" and self._cooldown == 0 and queue < guard:
+            if not canary and explore and self.mode == "active" and self._cooldown == 0 and queue < guard:
                 out = _Decision()
                 started = time.perf_counter_ns()
                 mask = (1 << len(self.actions)) - 1
@@ -677,6 +863,8 @@ class LiveLearning:
                     action, source = int(out.action), "explore"
                     self.counters["explorations"] += 1
                 self.counters["learning_cpu_ns"] += time.perf_counter_ns() - started
+            if serving is not None and source == "learned":
+                self._observed_version = serving["version"]
             self._pending = ({"t0": now, "state": state, "action": action, "source": source}
                              if self.mode == "active" else None)
             width, gather = self.actions[action]
@@ -691,9 +879,15 @@ class LiveLearning:
         self._last_activity_ns = max(self._last_activity_ns, now)
         with self._lock:
             pending, self._pending = self._pending, None
+            observed, self._observed_version = self._observed_version, None
+            if self.active is not None:
+                if observed == self.active["version"]:
+                    self._watch_active(sessions, refused=refused)
+                elif self.active.get("canary") and self._stable and observed == self._stable[-1]["version"]:
+                    if self._serving_failures(sessions, refused):
+                        self._withdraw("previous stable policy deteriorated during canary", reference=True)
             if pending is None or self.mode != "active":
                 self._forget(now)
-                self._watch_active(sessions)
                 return
             action = pending["action"]
             if refused and self.actions[action][0] > 1:
@@ -766,7 +960,6 @@ class LiveLearning:
                 self._cooldown -= 1
             if self.log is not None:
                 self.log.append(record)
-            self._watch_active(sessions)
             if self._dirty and now - self._last_save_ns >= CONTRACT["save_every_s"] * 1e9:
                 self.save(wait=False)  # busy servers persist too; the disk work is off this thread
 
@@ -787,30 +980,97 @@ class LiveLearning:
 
     # ---- withdrawal of a qualified policy: ordinary observations may only take it away ----
 
-    def _watch_active(self, sessions: list[Any]) -> None:
-        if self.active is None:
+    @staticmethod
+    def _serving_failures(sessions, refused: bool) -> int:
+        failures = sum(item.outcome not in ("ok", "cancelled") for item in sessions)
+        slow = any(item.outcome == "ok" and (item.first_ns is None
+                   or not 0 <= item.first_ns - item.submitted_ns <= CONTRACT["exploration"]["ttft_slo_s"] * 1e9)
+                   for item in sessions)
+        return max(failures, int(refused)) + int(slow)
+
+    def _watch_active(self, sessions: list[Any], *, refused: bool = False) -> None:
+        if self.active is None or not sessions:
+            return
+        failures = self._serving_failures(sessions, refused)
+        self._dirty = True
+        canary = self.active.get("canary")
+        if canary:
+            if failures:
+                self._withdraw("canary failure or first-token SLO breach")
+            elif all(item.outcome == "ok" for item in sessions):
+                canary["clean_groups"] += 1
+                if canary["clean_groups"] == live_watcher.RULE["canary_groups"]:
+                    self.active.pop("canary")
+                    self.active["stable_unix"] = max(self.wall(), self.active["promoted_unix"])
+                    self.history.append({"version": self.active["version"], "state": "stable",
+                                         "decided_unix": self.active["stable_unix"]})
+                    self.save(wait=False)
             return
         rule = CONTRACT["withdrawal"]
         window = self._active_window = self._active_window or {"failed": 0, "decisions": 0, "requests": 0}
-        window["failed"] += sum((item.outcome or "failed") == "failed" for item in sessions)
+        window["failed"] += failures
         window["decisions"] += 1
         window["requests"] += len(sessions)
         if window["decisions"] >= rule["window_decisions"] and window["requests"] >= rule["window_requests"]:
             self._active_failed_windows = self._active_failed_windows + 1 if window["failed"] else 0
             self._active_window = None
             if self._active_failed_windows >= rule["failed_windows_in_a_row"]:
-                self._withdraw("failed requests under the learned policy in "
+                self._withdraw("failed requests or first-token SLO breaches under the learned policy in "
                                f"{self._active_failed_windows} windows in a row")
 
-    def _withdraw(self, reason: str) -> None:
+    def _revocation_path(self, version: str) -> Path:
+        return self.path.with_name(f"{self.path.stem}.withdrawn-{canonical_sha256(version)}")
+
+    def _withdraw(self, reason: str, *, reference: bool = False) -> None:
+        if self.candidate and self.candidate["state"] == "qualifying":
+            self.candidate.update(state="aborted", current=None, waiting=None)
+            self.history.append({"version": self.candidate["version"], "state": "aborted", "reason": reason,
+                                 "decided_unix": self.wall()})
         if self.active is None:
             return
+        revoked = [self.active, *self._stable] if reference else [self.active]
+        # A small durable marker invalidates a stale asynchronous checkpoint
+        # even if the process exits before the full snapshot is written.
+        try:
+            for entry in revoked:
+                descriptor = os.open(self._revocation_path(entry["version"]), os.O_WRONLY | os.O_CREAT, 0o600)
+                os.close(descriptor)
+            descriptor = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except OSError:
+            self._quarantine("withdrawal marker could not be written")
+        if reference:
+            self._stable.clear()
+        previous = self._stable.pop() if self._stable else None
         self.history.append({"version": self.active["version"], "state": "withdrawn", "reason": reason,
-                             "decided_unix": self.wall()})
+                             "restored": previous["version"] if previous else "reference", "decided_unix": self.wall()})
         self.counters["withdrawals"] += 1
-        self.active = None
+        self.active = previous
         self._active_window = None
         self._active_failed_windows = 0
+        self._dirty = True
+        self.save(wait=False)
+
+    def _requirements(self):
+        return live_watcher.requirements(CONTRACT["qualification"]["pairs"], self.promotions)
+
+    def _proof_digest(self, entry):
+        return canonical_sha256({"binding_sha256": self.binding_sha256, **{
+            key: entry[key] for key in ("version", "policy", "proof", "baseline", "promotion")}})
+
+    def _promote(self, policy, version, verdict, proof, **extra):
+        if self.active:
+            self._stable.append(self.active)
+        self.active = {"version": version, "policy": list(policy), "verdict": verdict, "promoted_unix": self.wall(),
+                       "canary": {"offered": 0, "clean_groups": 0}, "proof": proof,
+                       "baseline": self._stable[-1]["version"] if self._stable else "reference",
+                       "promotion": self.promotions + 1, **extra}
+        self.active["proof_sha256"] = self._proof_digest(self.active)
+        self.promotions += 1
+        self._active_failed_windows, self._active_window = 0, None
         self._dirty = True
 
     # ---- candidates, replay qualification and comparison (idle, scheduler thread) ----
@@ -830,7 +1090,7 @@ class LiveLearning:
 
     def _maybe_candidate(self) -> None:
         q = CONTRACT["qualification"]
-        if (self.trials_used >= q["max_trials"]
+        if (self.trials_used >= q["max_trials"] or self.active and self.active.get("canary")
                 or (self.candidate is not None and self.candidate.get("state") == "qualifying")):
             return
         native = self._native_status(self.handle)
@@ -846,10 +1106,15 @@ class LiveLearning:
         if coverage < q["min_coverage"] or tuple(policy) in known:
             return  # it would act like the reference on most real decisions: no trial spent on it
         checkpoint = canonical_sha256(self._checkpoint(self.handle))
+        version = canonical_sha256({"policy": policy, "checkpoint_sha256": checkpoint,
+                                    "binding_sha256": self.binding_sha256})[:16]
+        if self._revocation_path(version).exists():
+            return
         self.candidate = {
-            "version": canonical_sha256({"policy": policy, "checkpoint_sha256": checkpoint,
-                                         "binding_sha256": self.binding_sha256})[:16],
+            "version": version,
             "policy": policy, "coverage": coverage, "state": "qualifying", "triplets": [], "current": None,
+            "baseline": self.active["version"] if self.active else "reference",
+            "requirements": self._requirements(),
             "verdict": None,
             "created_unix": self.wall(), "frozen_ns": self.clock_ns(), "waiting": None,
             "training": {"real_updates": native.real_updates, "experience": native.ring_len,
@@ -862,7 +1127,8 @@ class LiveLearning:
                              "decided_unix": self.wall()})
         self._dirty = True
 
-    def _traces(self, *, after_ns: int | None = None, before_ns: int | None = None) -> list[list[tuple]]:
+    def _traces(self, *, after_ns: int | None = None, before_ns: int | None = None,
+                ends: list[int] | None = None) -> list[list[tuple]]:
         """Consecutive recorded arrivals as replay traces: offsets with gaps capped, prompt sizes and
         output limits capped, never text."""
         q = CONTRACT["qualification"]
@@ -877,6 +1143,8 @@ class LiveLearning:
                     offset += min((t - chunk[index - 1][0]) / 1e9, q["max_gap_s"])
                 trace.append((offset, chars, min(max_tokens, q["max_tokens_cap"])))
             out.append(trace)
+            if ends is not None:
+                ends.append(chunk[-1][0])
         return out
 
     ARMS_P3 = ("reference", "queue_rule", "bandit", "rl", "rl_dream")
@@ -915,19 +1183,7 @@ class LiveLearning:
         return choose
 
     def _window(self, result: dict[str, Any]) -> dict[str, Any]:
-        rows = result["rows"]
-        weight = CONTRACT["reward"]["ttft_weight"]
-        costs = [r["e2e_s"] + weight * (r["ttft_s"] or 0.0) + (self.penalty_s if r["outcome"] != "ok" else 0.0)
-                 for r in rows]
-        ttfts = sorted(r["ttft_s"] for r in rows if r["ttft_s"] is not None)
-        itls = [r["itl_s"] for r in rows if r["itl_s"] is not None]
-        span = max(result["span_s"], 1e-9)
-        return {"cost": sum(costs) / max(len(costs), 1), "requests": len(rows),
-                "failed": sum(r["outcome"] != "ok" for r in rows),
-                "p95_ttft_s": ttfts[min(len(ttfts) - 1, int(round(0.95 * (len(ttfts) - 1))))] if ttfts else None,
-                "mean_itl_s": statistics.fmean(itls) if itls else None,
-                "tok_s": sum(r["tokens"] for r in rows) / span,
-                "outputs_sha256": hashlib.sha256(json.dumps(result["texts"]).encode()).hexdigest()}
+        return live_watcher.measure(result, CONTRACT["reward"]["ttft_weight"], self.penalty_s)
 
     def _replay_budget_left(self) -> bool:
         return (self.counters["replay_ns_hour"] < CONTRACT["qualification"]["replay_s_per_hour"] * 1e9
@@ -985,24 +1241,30 @@ class LiveLearning:
             self.counters["aborted_windows"] += 1
             return None
         self.counters["replay_windows"] += 1
-        return self._window(result)
+        return dict(self._window(result), trace_sha256=canonical_sha256(trace))
 
     def _qualify_step(self, replay: Callable, preempted: Callable[[], bool]) -> None:
         candidate = self.candidate
-        traces = self._traces(after_ns=candidate["frozen_ns"])
-        if not traces:
-            candidate["waiting"] = "held-out traffic recorded after the freeze"
-            return
-        candidate["waiting"] = None
         current = candidate["current"]
         if current is None:
-            # The triplet's trace is frozen here: A, B and AA replay exactly the same arrivals.
-            order = ["A", "B", "AA"] if len(candidate["triplets"]) % 2 == 0 else ["B", "A", "AA"]
-            current = candidate["current"] = {"order": order, "windows": {},
-                                              "trace": traces[len(candidate["triplets"]) % len(traces)]}
+            # Consume each block of post-freeze arrivals once, including
+            # across ring wraparound. Repeating a trace adds no evidence.
+            ends = []
+            traces = self._traces(after_ns=candidate["frozen_ns"], ends=ends)
+            used = {t["trace_sha256"] for t in candidate["triplets"]}
+            for end, trace in zip(ends, traces, strict=True):
+                candidate["frozen_ns"] = end
+                if canonical_sha256(trace) not in used:
+                    break
+            else:
+                candidate["waiting"] = "new, distinct held-out traffic recorded after the freeze"
+                return
+            candidate["waiting"] = None
+            current = candidate["current"] = {"order": live_watcher.order(len(used)), "windows": {}, "trace": trace}
         arm = current["order"][len(current["windows"])]
+        baseline = self.active["policy"] if self.active else "reference"
         window = self._run_window(replay, [tuple(row) for row in current["trace"]],
-                                  candidate["policy"] if arm == "B" else "reference", preempted)
+                                  candidate["policy"] if arm == "B" else baseline, preempted)
         if self.candidate is not candidate or candidate.get("current") is not current:
             return  # paused or rolled over while the window ran
         if window is None:
@@ -1012,15 +1274,25 @@ class LiveLearning:
         self._dirty = True
         if len(current["windows"]) == 3:
             candidate["current"] = None
-            self._close_triplet(current["windows"])
+            self._close_triplet(current["windows"], current["order"])
 
-    def _close_triplet(self, windows: dict[str, dict[str, Any]]) -> None:
-        digests = {w["outputs_sha256"] for w in windows.values()}
-        correct = len(digests) == 1 and windows["B"]["failed"] == 0
-        self.candidate["triplets"].append({"a": windows["A"]["cost"], "b": windows["B"]["cost"],
-                                           "aa": windows["AA"]["cost"], "correct": correct,
-                                           "windows": windows})
-        verdict = judge(self.lib, self.candidate["triplets"])
+    def _check_triplet(self, windows, order, previous, *, gain_bp=None):
+        return live_watcher.check(windows, order, previous, requests=CONTRACT["qualification"]["trace_requests"],
+                                  weight=CONTRACT["reward"]["ttft_weight"],
+                                  gain_bp=self._requirements()["gain_bp"] if gain_bp is None else gain_bp)
+
+    def _close_triplet(self, windows: dict[str, dict[str, Any]], order: list[str]) -> None:
+        triplets = self.candidate["triplets"]
+        try:
+            if self.candidate.get("baseline", "reference") != (self.active["version"] if self.active else "reference"):
+                raise ValueError("changed serving version")
+            if self._revocation_path(self.candidate["version"]).exists():
+                raise ValueError("candidate version was withdrawn")
+            triplets.append(self._check_triplet(windows, order, triplets))
+            verdict = judge(self.lib, triplets, pairs=self._requirements()["pairs"])
+        except ValueError as exc:
+            verdict = {"status": "rejected", "reason": str(exc), "triplets": len(triplets)}
+        verdict["watcher"] = self._requirements()
         self.candidate["verdict"] = verdict
         if verdict["status"] == "incomplete":
             return
@@ -1029,9 +1301,8 @@ class LiveLearning:
         self.candidate["decided_unix"] = self.wall()
         self.history.append({k: self.candidate[k] for k in ("version", "state", "verdict", "decided_unix")})
         if verdict["status"] == "qualified":
-            self.active = {"version": self.candidate["version"], "policy": self.candidate["policy"],
-                           "verdict": verdict, "promoted_unix": self.wall()}
-            self._active_failed_windows = 0
+            self._promote(self.candidate["policy"], self.candidate["version"], verdict, triplets)
+        self.save(wait=False)
 
     def _compare_step(self, replay: Callable, preempted: Callable[[], bool]) -> None:
         job = self.compare
@@ -1090,7 +1361,8 @@ class LiveLearning:
                 "p95_ttft_s": statistics.fmean(r[arm]["p95_ttft_s"] or 0.0 for r in results),
                 "tok_s": statistics.fmean(r[arm]["tok_s"] for r in results),
                 "failed": sum(r[arm]["failed"] for r in results),
-                "outputs_match_reference": all(r[arm]["outputs_sha256"] == r["reference"]["outputs_sha256"]
+                "outputs_match_reference": all(r[arm]["outputs_sha256"] and
+                                               r[arm]["outputs_sha256"] == r["reference"]["outputs_sha256"]
                                                for r in results)}
         simple = [min(r["best_fixed"]["cost"], r["queue_rule"]["cost"]) for r in results]
         for arm in ("rl", "rl_dream"):
@@ -1192,6 +1464,41 @@ class LiveLearning:
                           "stopped_uncertain": native.stopped_uncertain}
         return {"arms": arms, "frozen_unix": self.wall(), "binding_sha256": self.binding_sha256}
 
+    def _activate(self, arm, evidence):
+        """Recompute the two gates locally. An operator's verdict alone cannot install a table."""
+        if (arm not in ("bandit", "rl", "rl_dream") or self.frozen is None or type(evidence) is not dict
+                or evidence.get("binding_sha256") != self.binding_sha256
+                or evidence.get("version") != self.frozen["arms"][arm]["version"]
+                or type(evidence.get("verdict")) is not dict or evidence["verdict"].get("status") != "qualified"
+                or evidence.get("baseline") != (self.active["version"] if self.active else "reference")
+                or self.trials_used >= CONTRACT["qualification"]["max_trials"]
+                or self.active and self.active.get("canary")
+                or self.candidate and self.candidate.get("state") == "qualifying"
+                or self.evaluating is not None):
+            raise ValueError("activation needs qualified evidence for a frozen arm and the current serving version")
+        rows = evidence.get("triplets")
+        required = self._requirements()
+        if type(rows) is not list or len(rows) != required["pairs"]:
+            raise ValueError("activation needs matched measurement triplets")
+        checked = []
+        for item in rows:
+            if type(item) is not dict or set(item) != {"windows", "order"}:
+                raise ValueError("invalid external qualification record")
+            checked.append(self._check_triplet(item["windows"], item["order"], checked))
+        verdict = judge(self.lib, checked, pairs=required["pairs"])
+        if verdict["status"] != "qualified":
+            raise ValueError("external measurements failed the native judge")
+        verdict["watcher"] = required
+        version = evidence["version"]
+        if self._revocation_path(version).exists() or any(
+                row["version"] == version for row in self.history if row["state"] in ("activated", "qualified")):
+            raise ValueError("this version has already served")
+        self.trials_used += 1
+        self._promote(self.frozen["arms"][arm]["policy"], version, verdict, checked,
+                      arm=arm, evidence_sha256=canonical_sha256(checked))
+        self.history.append({"version": version, "state": "activated", "arm": arm, "verdict": verdict,
+                             "decided_unix": self.wall()})
+
     def control(self, action: str, arm: str | None = None, evidence: dict[str, Any] | None = None) -> dict[str, Any]:
         if action not in ("pause", "resume", "rollback", "compare", "freeze", "evaluate", "activate"):
             raise ValueError("action must be pause, resume, rollback, compare, freeze, evaluate or activate")
@@ -1204,21 +1511,12 @@ class LiveLearning:
                 self.evaluating = arm
                 self._pending = None
             elif action == "activate":
-                # The existing activation path, fed by an external qualification (P3): only a frozen
-                # learned arm of this identity, named by the version the evidence qualified.
-                if (arm not in ("bandit", "rl", "rl_dream") or self.frozen is None or not isinstance(evidence, dict)
-                        or evidence.get("binding_sha256") != self.binding_sha256
-                        or evidence.get("version") != self.frozen["arms"][arm]["version"]
-                        or evidence.get("verdict", {}).get("status") != "qualified"):
-                    raise ValueError("activation needs a qualified verdict for a frozen arm of this identity")
-                self.active = {"version": evidence["version"], "policy": self.frozen["arms"][arm]["policy"],
-                               "verdict": evidence["verdict"], "arm": arm, "promoted_unix": self.wall(),
-                               "evidence_sha256": canonical_sha256(evidence)}
-                self._active_failed_windows = 0
-                self.history.append({"version": evidence["version"], "state": "activated", "arm": arm,
-                                     "decided_unix": self.wall()})
+                self._activate(arm, evidence)
             elif action == "rollback":
-                self._withdraw("operator rollback")
+                if arm not in (None, "reference"):
+                    raise ValueError("rollback target must be the previous stable version or reference")
+                self.evaluating = None
+                self._withdraw("operator rollback", reference=arm == "reference")
             elif action == "compare":
                 if self.compare is not None and self.compare.get("state") not in ("done", "failed"):
                     raise ValueError("a comparison is already running")
@@ -1236,8 +1534,7 @@ class LiveLearning:
             else:
                 self.mode = "active"
             self._dirty = True
-            if self.handle is not None:
-                self.save()
+        self.save()  # never wait on the journal with a live decision lock held
         return self.status()
 
     def summary(self) -> dict[str, Any]:
@@ -1254,14 +1551,17 @@ class LiveLearning:
                                    "actions": [{"width": w, "gather_ms": g} for w, g in self.actions]}
             if self.active:
                 out["strategy"] = {"active": "learned", "version": self.active["version"],
-                                   "verdict": self.active["verdict"], "reason": None}
+                                   "verdict": self.active["verdict"], "reason": None,
+                                   "canary": dict(self.active.get("canary", {})) or None}
             else:
                 out["strategy"] = {"active": "reference", "version": None, "reason": self._reference_reason()}
             c = self.candidate
             out["candidate"] = None if c is None else {
                 "version": c["version"], "state": c["state"], "verdict": c.get("verdict"), "waiting": c.get("waiting"),
                 "created_unix": c["created_unix"], "training": c["training"], "simulator": c["simulator"],
-                "triplets": len(c["triplets"]), "triplets_needed": CONTRACT["qualification"]["pairs"]}
+                "triplets": len(c["triplets"]), "triplets_needed": c.get("requirements", self._requirements())["pairs"]}
+            out["watcher"] = {**self._requirements(), "promotions": self.promotions,
+                              "previous": [entry["version"] for entry in self._stable]}
             out["compare"] = None if self.compare is None else {
                 k: self.compare.get(k) for k in ("state", "reason", "best_fixed", "report", "requested_unix")} | {
                 "holdout_traces_done": len(self.compare.get("results", []))}
@@ -1309,6 +1609,7 @@ class LiveLearning:
                 "frozen_unix": self.frozen["frozen_unix"],
                 "arms": {k: {kk: vv for kk, vv in v.items() if kk != "policy"} for k, v in self.frozen["arms"].items()}}
             out["persistence"] = {"restored": self.restored, "quarantined": self.quarantined,
+                                  "journal_id": self.journal_id, "journal_error": self.journal_error,
                                   "last_save_unix": self.last_save_unix, "save_error": self.save_error, "identity": self.binding_sha256[:16], "binding_sha256": self.binding_sha256,
                                   "binding": {k: self.binding.get(k) for k in (
                                       "model", "device", "plan", "runtime", "capacity", "library_sha256",

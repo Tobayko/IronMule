@@ -446,3 +446,67 @@ def test_the_registry_readback_candidate_is_not_the_measured_one():
     assert not any("readback_2" in arm for arm in measured), (
         "if N=2 is ever measured, this discrepancy is resolved and the test should say so"
     )
+
+
+def test_cuda_dream_readme_uses_the_stronger_a40_control_for_each_metric():
+    """Each run order has two independent controls. Keep the stopped search separate."""
+    summary = json.loads((ROOT / "lab/portable_gpu/results/a40-35b-columns-20261219.json").read_text())
+    section = document("README.md").split("\n## CUDA Dream\n", 1)[1].split("\n## ", 1)[0]
+    assert summary["hardware"]["gpu"] == "NVIDIA A40" and summary["model"] == "Qwen3.5-35B-A3B-Q4_K_M"
+    assert summary["controls"] == ["A", "AA"] and summary["candidate"] == "B"
+    assert [r["order"] for r in summary["orders"]] == [["A", "B", "AA"], ["B", "A", "AA"]]
+    for run in summary["orders"]:
+        results = run["aggregate"]
+        rate = max(results[key]["output_tps"] for key in summary["controls"])
+        wait = min(results[key]["ttft_p50_ms"] for key in summary["controls"])
+        candidate = results["B"]
+        gain = candidate["output_tps"] / rate - 1
+        row = (f"| {', '.join(run['order'])} | {rate:.2f} → {candidate['output_tps']:.2f} | "
+               f"{gain:+.2%} | {wait:.2f} → {candidate['ttft_p50_ms']:.2f} ms |")
+        assert row in section
+    assert summary["answers_checked"] == summary["answers_correct"] == 636 and "All 636 answers" in section
+    assert summary["mixed_answers_correct"] == 108 and "108 mixed-task answers" in section
+    assert summary["promotions"] == 1 and summary["qualified"] and "One generation qualified." in section
+    assert summary["next_screen"]["direct_trials"] == 17 and "17 preliminary probes" in section
+    assert summary["second_http_trial"] is False
+
+
+def test_rtx_a6000_generations_and_readme_match_both_orders():
+    """Recompute the aggregate columns and enforce separate approval per local parent."""
+    data = json.loads((ROOT / "lab/portable_gpu/results/rtx-a6000-35b-20261219.json").read_text())
+    section = document("README.md").split("\n### RTX A6000 with ", 1)[1].split("\n### ", 1)[0]
+    assert data["hardware"]["gpu"] == "NVIDIA RTX A6000" and data["model"] in section
+    assert data["controls"] == ["A", "AA"] and data["candidate"] == "B" and not data["import_authorized"]
+    comparisons = data["comparisons"]
+    assert 1 <= len(comparisons) <= 2
+    assert sum(c["qualified"] for c in comparisons) == data["promotions"]
+    assert 636 * len(comparisons) == data["answers_checked"]
+    assert f"All {data['answers_checked']:,} answers" in section
+    for i, stage in enumerate(comparisons):
+        assert stage["parent"] == ("G1" if i else "original")
+        assert stage["answers_correct"] == 636 and stage["mixed_answers_correct"] == 108
+        assert 0 < stage["max_perplexity_ratio_upper"] < 1.005
+        assert stage["output_floor"] >= (.02 if i else .01)
+        assert [o["order"] for o in stage["timings"]] == [["A", "B", "AA"], ["B", "A", "AA"]]
+        passed = True
+        for order in stage["timings"]:
+            arm = order["aggregate"]
+            tps = max(arm[k]["output_tps"] for k in ("A", "AA"))
+            ttft = min(arm[k]["ttft_p50_ms"] for k in ("A", "AA"))
+            b = arm["B"]
+            speed, latency = b["output_tps"] / tps - 1, b["ttft_p50_ms"] / ttft - 1
+            label = "G2 trial vs. G1" if i else "G1 vs. original"
+            row = (f"| {label} | {', '.join(order['order'])} | {tps:.2f} → {b['output_tps']:.2f} | {speed:+.2%} | "
+                   f"{ttft:.2f} → {b['ttft_p50_ms']:.2f} ms | {latency:+.2%} |")
+            assert section.count(row) == 1
+            by_load = order["relative_gains"]
+            assert set(by_load) == {"2", "4", "8", "16", "aggregate", "quality"}
+            assert by_load["aggregate"]["output_tps"] == pytest.approx(speed, abs=1e-12)
+            assert by_load["aggregate"]["ttft_p50_ms"] == pytest.approx(-latency, abs=1e-12)
+            passed &= speed > stage["output_floor"] and (not i or latency < -.01)
+            passed &= all(g >= 0 for group in by_load.values() for g in group.values())
+        assert stage["qualified"] is passed
+        if i:
+            assert comparisons[0]["qualified"] is True
+            assert ("G2 qualified against G1" in section) is passed
+            assert ("second trial received a veto" in section) is (not passed)

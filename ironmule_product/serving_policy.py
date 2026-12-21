@@ -1,26 +1,19 @@
-"""RSI4: how the service groups chats under load, learned from its own traffic.
+"""Fit a serving cost model and replay request arrivals offline.
 
-Three decisions shape serving under load, none of them hardware-specific: how many streams a group
-may hold (``max_width``), whether a chat that arrives while a group streams joins it at the next
-decode round (``join``, SERVE8), and how long the scheduler waits for company before it starts a
-group (``gather_ms``; 0 never waits). The service logs every completed request (arrival, dispatch,
-first token, end, token counts, group width); ``dream`` fits a cost model to that log — prefill
-seconds per prompt token and decode seconds per round at each width, as measured — replays the
-logged arrivals under every candidate policy in a discrete-event simulation, and keeps the one with
-the best 95th-percentile time to first token that holds aggregate throughput within 3 % of the
-current policy's. A dreamed policy changes scheduling only; every answer stays the request's own
-greedy answer (grouped batch-1 is exact, SERVE4/SERVE8). It serves after hardware qualification:
-the RSI4 run compares it with fixed SERVE8 on held-out traffic.
+Dream considers group size, admission during decode and queue waits. Its
+recommendations are advisory. A simulation cannot authorize a worker.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import hashlib
 import json
-from pathlib import Path
+import math
 import statistics
 import threading
-from typing import Any, Iterable
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
 
 POLICY_FILE = "serving-policy.json"
 LOG_FILE = "serving-log.jsonl"
@@ -61,8 +54,14 @@ def load_policy(root: Path) -> ServingPolicy:
         return ServingPolicy()
 
 
+def serving_policy(root: Path) -> ServingPolicy:
+    """Apply stored operator policies, excluding legacy simulator recommendations."""
+    policy = load_policy(root)
+    return ServingPolicy() if policy.source == "dream" else policy
+
+
 def stored_policy_exists(root: Path | None) -> bool:
-    return root is not None and (Path(root) / POLICY_FILE).exists()
+    return root is not None and (Path(root) / POLICY_FILE).exists() and load_policy(root).source != "dream"
 
 
 def qualified_schedule(binding: dict[str, Any], folder: Path | None = None) -> tuple[ServingPolicy, dict] | None:
@@ -121,7 +120,7 @@ class ServingLog:
         with self._lock:
             try:
                 if self.path.exists() and self.path.stat().st_size + len(line) > self.max_bytes:
-                    lines = self.path.read_text().splitlines(keepends=True)
+                    lines = self.path.read_text(errors="replace").splitlines(keepends=True)
                     tmp = self.path.with_suffix(".tmp")
                     tmp.write_text("".join(lines[len(lines) // 2:]))
                     tmp.replace(self.path)
@@ -132,18 +131,25 @@ class ServingLog:
 
     def read(self) -> list[dict[str, Any]]:
         try:
-            lines = self.path.read_text().splitlines()
+            lines = self.path.read_bytes().splitlines()
         except OSError:
             return []
         out = []
         for line in lines:
             try:
                 record = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
-            if all(isinstance(record.get(k), (int, float)) for k in ("arrive", "start", "first", "end",
-                                                                       "prompt_tokens", "new_tokens", "width")):
-                out.append(record)
+            if type(record) is not dict:
+                continue
+            times = [record.get(k) for k in ("arrive", "start", "first", "end")]
+            if (not all(type(t) in (float, int) and 0 <= t < 2**63 and math.isfinite(t) for t in times)
+                    or times != sorted(times)
+                    or not all(type(record.get(k)) is int and 0 <= record[k] <= 2**31 - 1
+                               for k in ("prompt_tokens", "new_tokens"))
+                    or type(record.get("width")) is not int or not 1 <= record["width"] <= 32):
+                continue
+            out.append(record)
         return out
 
 
@@ -220,7 +226,8 @@ def simulate(arrivals: list[tuple[float, int, int]], policy: ServingPolicy, cost
             now += prompt * cost.prefill_s_per_token
             ttft.append(now - arrive)
             total_tokens += new
-            active.append([new - 1])
+            if new > 1:
+                active.append([new - 1])
         while active:
             now += cost.step(len(active))
             for entry in active:
@@ -233,33 +240,40 @@ def simulate(arrivals: list[tuple[float, int, int]], policy: ServingPolicy, cost
                     now += prompt * cost.prefill_s_per_token
                     ttft.append(now - arrive)
                     total_tokens += new
-                    active.append([new - 1])
+                    if new > 1:
+                        active.append([new - 1])
     ttft.sort()
     span = max(now - first_arrival, 1e-9)
-    p95 = ttft[min(len(ttft) - 1, int(round(0.95 * (len(ttft) - 1))))] if ttft else 0.0
+    p95 = ttft[math.ceil(0.95 * len(ttft)) - 1] if ttft else 0.0
     return {"p95_ttft_s": p95, "max_ttft_s": ttft[-1] if ttft else 0.0, "tok_s": total_tokens / span,
             "requests": len(ttft)}
 
 
 def dream(records: list[dict[str, Any]], current: ServingPolicy, capacity: int = 8) -> tuple[ServingPolicy, dict]:
-    """Every candidate policy replayed on the logged arrivals; the best p95 TTFT among those that
-    keep simulated throughput within 3 % of the current policy's. Without enough log, the current
-    policy stays."""
+    """Rank distinct feasible schedules without sacrificing simulated throughput or TTFT."""
+    if type(capacity) is not int or not 1 <= capacity <= 32:
+        raise ValueError("capacity must be an integer in 1..32")
     cost = fit(records)
     if cost is None or len(records) < 8:
         return current, {"reason": "not enough log", "records": len(records)}
+    if any(type(r["arrive"]) not in (int, float) or not math.isfinite(r["arrive"]) for r in records):
+        raise ValueError("invalid serving arrival")
     t0 = min(r["arrive"] for r in records)
     arrivals = [(r["arrive"] - t0, int(r["prompt_tokens"]), int(r["new_tokens"])) for r in records]
     base = simulate(arrivals, current, cost, capacity)
     table = []
-    for width in WIDTHS:
-        for join in (True, False):
-            for gather in GATHERS_MS:
-                candidate = ServingPolicy(width, join, gather, "dream")
-                table.append((candidate, simulate(arrivals, candidate, cost, capacity)))
-    feasible = [(p, m) for p, m in table if m["tok_s"] >= 0.97 * base["tok_s"]]
+    for width in sorted({min(width, capacity) for width in WIDTHS}):
+        choices = [(False, 0)] if width == 1 else [(join, gather) for join in (True, False) for gather in GATHERS_MS]
+        for join, gather in choices:
+            candidate = ServingPolicy(width, join, gather, "dream")
+            table.append((candidate, simulate(arrivals, candidate, cost, capacity)))
+    feasible = [(p, m) for p, m in table if m["tok_s"] >= base["tok_s"]
+                and m["p95_ttft_s"] <= base["p95_ttft_s"] and m["max_ttft_s"] <= base["max_ttft_s"]
+                and m != base]
     best, metrics = min(feasible or [(current, base)], key=lambda pm: (pm[1]["p95_ttft_s"], -pm[1]["tok_s"]))
     evidence = {"records": len(records), "current": {**asdict(current), **base}, "chosen": metrics,
-                "cost": {"prefill_s_per_token": cost.prefill_s_per_token, "round_s": cost.round_s},
-                "candidates": len(table)}
+                "cost": {"prefill_s_per_token": cost.prefill_s_per_token, "round_s": {str(width): seconds for width, seconds in cost.round_s.items()}},
+                "candidates": len(table), "capacity": capacity}
+    if not feasible:
+        evidence["reason"] = "no simulated improvement"
     return best, evidence

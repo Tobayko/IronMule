@@ -8,7 +8,7 @@
   <p>IronMule can learn how to group and schedule requests on your CPU or GPU.<br>
   It tunes how the model runs and leaves the model weights unchanged.</p>
 
-  <p><a href="#quick-start">Start a local chat</a> · <a href="#what-changes-when-the-server-learns">Turn on learning</a> · <a href="#how-much-faster">See the benchmarks</a></p>
+  <p><a href="#quick-start">Start a local chat</a> · <a href="#what-changes-when-the-server-learns">Turn on learning</a> · <a href="#how-much-faster">See the benchmarks</a> · <a href="#cuda-dream">Explore CUDA Dream</a></p>
 
   <a href="https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/assets/ironmule-flow.mp4">
     <picture>
@@ -55,8 +55,11 @@ ironmule start --gguf /path/to/chat.gguf
 | Chat or serve an app | [Quick start](#quick-start) | A local server exposes the chat UI and API. A single GGUF worker starts with its scheduling agent off. |
 | Adapt scheduling | [`--agent on`](#what-changes-when-the-server-learns) | The CPU controller tests settings for the current model and machine. |
 | Learn from live traffic | [`--learning active`](docs/LIVE_LEARNING.md) | A separate, opt-in scheduler learns from recent requests. A candidate has to pass replay checks before serving. |
+| Experiment with GPU code | [CUDA Dream](#cuda-dream) | A dedicated process generates, compiles and tests CUDA variants. Starting a normal server never launches this search. |
 
 For example, a single chat may benefit from an immediate reply. When several clients arrive together, the scheduler can group their requests to use the hardware more efficiently. The [live dashboard](http://127.0.0.1:8080/live) shows the queue, first-token times and the controller's decisions.
+
+Choose one scheduling mode per worker. The [experience journal](docs/EXPERIENCE.md) keeps local observations across restarts. Imported results can suggest an experiment. A new machine needs its own successful comparison.
 
 ## How much faster?
 
@@ -379,6 +382,235 @@ print(trial, journal.verify()["entries"])
 ```
 
 `python -m ironmule.experience --help` lists the verification, import and backup commands. Imported records stay marked as imported and cannot change the active server. Treat exports as private because they include the original records and attached files. Keep the local key for restoring authenticated backups.
+
+## CUDA Dream
+
+**An opt-in experiment for a dedicated Linux GPU.** Dream uses measured timings to select and combine CUDA implementations for a pinned Qwen3.5-35B-A3B GGUF. The generator can change how the GPU selects tokens and processes groups of prompts within a defined set of operations. It builds each candidate in a private checkout and tests it in isolated workers.
+
+An independent watcher compares the candidate with two fresh runs of the last qualified worker. It checks answer quality, throughput and latency, including time to first token. A pass sets the starting point for the next trial. A veto keeps the current worker. Dream preserves the original and its successors for rollback.
+
+After a hardware switch, previous results can suggest a first candidate. The new GPU must qualify it locally. When both comparison orders show a repeatable first-token slowdown at the same load, Dream can generate another CUDA layout. The [generation guide](docs/GENERATIONS.md) explains how to inspect a run or reopen a verified predecessor after a failure.
+
+Watch completed comparisons and pending trials in the [local Dream dashboard](docs/GENERATIONS.md#watch-a-study-locally). Run `python -m lab.portable_gpu.dashboard "$WORK/generations"` and open the loopback address it prints.
+
+[Latest A6000 results, rejected configurations and the post-veto CUDA probe](docs/WIDTH_HANDOFF.md)
+
+### Odd prompt triples on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule tested a selective triple at the start of an odd run of equally long cold prompts. The same load-aware CUDA search kept the paired controls and a separate trial without burst dispatch. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.70% / +8.50% | -6.32% / -5.73% | +15.47% / +11.04% | -23.54% / -19.13% |
+| Trial 1 vs. G1 | +4.72% / +4.94% | -24.32% / -5.58% | -3.74% / +0.76% | +8.67% / -5.63% |
+| Trial 2 vs. G1 | +4.25% / +5.05% | -18.97% / -23.61% | -2.86% / +1.32% | +3.88% / +4.71% |
+| Trial 3 vs. G1 | +4.74% / +5.19% | -22.94% / -16.17% | -5.62% / +1.41% | +2.06% / +0.20% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-odd-20261221.json) · [Scheduling and checks](docs/GENERATIONS.md#selective-triples-for-odd-runs) · [Experiment log](docs/LAB.md)
+
+### Earlier FIFO joins on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule could send new requests after the first command reached the worker and before starting the output readers. Every verified early arrival had to match the queued request in FIFO order. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +10.29% / +9.54% | -28.15% / -22.34% | +24.09% / +15.44% | -25.84% / -22.09% |
+| Trial 1 vs. G1 | +4.17% / +4.87% | -23.81% / -0.26% | +5.31% / -5.74% | +3.23% / +27.81% |
+| Trial 2 vs. G1 | +4.01% / +5.00% | -6.16% / -11.13% | -5.66% / -5.43% | +11.90% / +10.33% |
+| Trial 3 vs. G1 | +5.42% / +5.53% | -23.41% / -9.88% | +4.19% / +0.55% | -7.23% / -0.65% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-early-20261221.json) · [Scheduling and checks](docs/GENERATIONS.md#earlier-fifo-joins-after-the-first-write) · [Experiment log](docs/LAB.md)
+
+### Protecting long waits on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule used the previous tail latency regressions to rank programs by the slowest first replies to mixed tasks and groups of four. It could also try the original four-column CUDA path while retaining the other columns. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.95% / +8.57% | -23.53% / -16.23% | +17.33% / +15.07% | -14.20% / -16.98% |
+| Trial 1 vs. G1 | +3.69% / +3.35% | -1.96% / -1.93% | -2.31% / +1.61% | +3.72% / -1.10% |
+| Trial 2 vs. G1 | +3.91% / +3.47% | -3.43% / -8.95% | +1.46% / +5.40% | -3.18% / -6.00% |
+| Trial 3 vs. G1 | +4.43% / +3.55% | -6.04% / -7.54% | -4.00% / +0.30% | +20.07% / +9.35% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-tail-20261221.json) · [Scheduling and checks](docs/GENERATIONS.md#protecting-long-waits-while-ranking-cuda-programs) · [Experiment log](docs/LAB.md)
+
+### Partial streaming on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule learned a cutoff for streaming short requests after a small initial group. The HTTP tests preserve natural arrival timing. Separate direct probes keep the same output checks on 2+14, 10+6 and 7+9. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.93% / +7.92% | -17.67% / -4.97% | +17.11% / +18.64% | -22.36% / -18.86% |
+| Trial 1 vs. G1 | +3.55% / +3.88% | +3.87% / -3.68% | +2.77% / -1.13% | -5.52% / +8.80% |
+| Trial 2 vs. G1 | +3.41% / +3.43% | +7.90% / -6.97% | -3.80% / -0.79% | +5.39% / +2.61% |
+| Trial 3 vs. G1 | +3.78% / +3.11% | -7.41% / -0.77% | +1.05% / +2.28% | -2.77% / -6.84% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-fifo-20261220.json) · [Scheduling and checks](docs/GENERATIONS.md#streaming-a-partial-fifo-group) · [Experiment log](docs/LAB.md)
+
+### Joint decode on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule can try decoding the next token together for early and late requests once each has received its first token. The live HTTP test keeps natural arrival timing. The separate 7+9 test releases nine requests after the first token of the initial seven. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.74% / +9.64% | -5.64% / -8.88% | +22.31% / +14.05% | -22.52% / -18.07% |
+| Trial 1 vs. G1 | +4.32% / +4.54% | -12.08% / -4.61% | -5.18% / -1.18% | +17.33% / +10.06% |
+| Trial 2 vs. G1 | +5.31% / +5.63% | -24.03% / -16.17% | +5.23% / +3.31% | -9.32% / +1.42% |
+| Trial 3 vs. G1 | +4.57% / +5.45% | -2.75% / -14.67% | -4.30% / -2.65% | +21.35% / +9.67% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each load must also pass the watcher checks. **vLLM** has no matching 35B measurement on this GPU. The archived A100 comparison covers Qwen3-32B.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-join-20261220.json) · [Scheduling and checks](docs/GENERATIONS.md#joint-decode-after-staggered-arrivals) · [Experiment log](docs/LAB.md)
+
+### Retained arrival split on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule retained the 7+9 direct probe from two studies and excluded a pairing change after twelve output mismatches. It can now test a different CUDA launch on one locally supported width while keeping the parent grid for other widths. In all three searches the best repeatable eight-column margin remained below 1%, so the isolated launch stayed out of the HTTP trials. The 7+9 direct timings improved, but every candidate lost mixed throughput in at least one HTTP order. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with AMD EPYC 7543 32-Core Processor. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +18.39% / +18.45% | -15.28% / -16.08% | +17.21% / +15.09% | -15.63% / -8.22% |
+| Trial 1 vs. G1 | +4.37% / +3.98% | -14.11% / -11.08% | -3.93% / -7.69% | +18.38% / +2.45% |
+| Trial 2 vs. G1 | +3.16% / +2.53% | -12.91% / +1.64% | +2.43% / -6.01% | -2.31% / +8.42% |
+| Trial 3 vs. G1 | +3.23% / +3.46% | -14.95% / -2.04% | -6.60% / +2.84% | +26.51% / -8.41% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each individual load must also pass the watcher checks.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-retained-20261220.json) · [Scheduling and checks](docs/GENERATIONS.md#retaining-a-verified-split-after-output-divergence) · [Experiment log](docs/LAB.md)
+
+### Staggered arrivals on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule identified a recurring arrival pattern in the previous study. Seven requests initially reached the worker, then nine more joined. This became an additional direct CUDA probe. In all 12 direct tests with additional pairing, the 7+9 output differed from the reference. IronMule excluded this option before the HTTP trials. The HTTP comparison follows the original workload. The new session tested Qwen3.5-35B-A3B-Q4_K_M on one RTX A6000 with Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz. The task checks accepted 2,544 of 2,544 HTTP answers.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.95% / +9.29% | -5.75% / -20.04% | +19.62% / +16.64% | -28.48% / -21.08% |
+| Trial 1 vs. G1 | +2.52% / +2.92% | -16.24% / -23.40% | -5.26% / +2.79% | +10.87% / -0.73% |
+| Trial 2 vs. G1 | +2.16% / +3.39% | -6.37% / -21.69% | -9.75% / +1.59% | +35.10% / +2.28% |
+| Trial 3 vs. G1 | +2.31% / +4.28% | -6.39% / -3.24% | -0.38% / -2.72% | -2.36% / -6.63% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. Each individual load must also pass the watcher checks.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-stagger-20261220.json) · [Scheduling and checks](docs/GENERATIONS.md#learning-an-arrival-split) · [Experiment log](docs/LAB.md)
+
+### Load-aware search on RTX A6000
+
+**G1 remains the local winner. No successor qualified as G2.** IronMule checked 2,544 HTTP answers on Qwen3.5-35B-A3B-Q4_K_M. The host used AMD EPYC 7763 64-Core Processor and one RTX A6000. The comparison covers concurrency 2, 4, 8 and 16 and a separate mixed workload. Both measurement orders must pass every panel.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +11.49% / +10.34% | -6.48% / -16.17% | +36.04% / +16.59% | -22.61% / -16.70% |
+| Trial 1 vs. G1 | +2.77% / +3.67% | -6.26% / +3.29% | -7.43% / -6.50% | +2.16% / +8.05% |
+| Trial 2 vs. G1 | +1.88% / +8.46% | -9.43% / -11.22% | -10.49% / +21.71% | +12.97% / -0.45% |
+| Trial 3 vs. G1 | +2.75% / +2.71% | -9.50% / -7.11% | -1.14% / -6.26% | +11.96% / +25.21% |
+
+Values show A/B/AA then B/A/AA relative to the better control in each order. Higher throughput and lower time to first token (TTFT) are better. The mixed column measures the quality task waves. All results are local to this workload and device.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-adaptive-20261220.json) · [Search and qualification](docs/GENERATIONS.md#load-aware-search) · [Experiment log](docs/LAB.md)
+
+### Paired dispatch on RTX A6000
+
+**One successor improved all seven metrics at concurrency two in both orders. It did not qualify as G2.** On an Intel Xeon Gold 6342 with one RTX A6000, IronMule qualified G1 from scratch against the original Qwen3.5-35B-A3B-Q4_K_M worker. The second successor reduced p95 time to first token at concurrency two by 6.98% and 4.97% versus G1. Its p95 increased at concurrency four, and mixed throughput fell 3.22% in the second order.
+
+Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger control for that metric. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +8.81% / +9.65% | -7.04% / -11.83% | +12.90% / +12.59% | -16.48% / -20.79% |
+| Trial 1 vs. G1 | +1.89% / +2.52% | -10.69% / -16.39% | -5.62% / +3.43% | +6.69% / -3.79% |
+| Trial 2 vs. G1 | +3.83% / +2.39% | -18.21% / -3.60% | +5.49% / -3.22% | -12.08% / +3.75% |
+| Trial 3 vs. G1 | +2.72% / +2.97% | -8.43% / -15.02% | +4.10% / -0.18% | -1.34% / +8.47% |
+
+The search ran 77 direct probes and nominated three distinct strategies that shared one generated two-slab CUDA header. All 2,544 HTTP answers passed the task checks. The watcher rejected all three successors. G1 remained the last qualified generation in this journal. These are measurements of whole strategies on this host.
+
+[Measurements](lab/portable_gpu/results/rtx-a6000-mixed-dual-20261219.json) · [Experiment details](docs/LAB.md) · [Verification](docs/GENERATIONS.md)
+
+### Worker admission on RTX A6000
+
+**G1 passed both comparisons on this host. All three successors were vetoed.** IronMule ran Qwen3.5-35B-A3B-Q4_K_M on an RTX A6000 with an AMD EPYC 7543. G1 picked up a late arrival in four of eleven worker waits. All 2,544 HTTP answers passed the task checks. The host changed since the preceding run. These figures measure the whole configuration against controls on this host.
+
+Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger control for that metric. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +12.97% / +15.45% | -5.79% / -27.87% | +21.02% / +20.54% | -21.88% / -25.47% |
+| Trial 1 vs. G1 | +3.52% / +2.80% | +3.96% / +2.48% | -0.45% / -7.87% | +5.38% / +13.04% |
+| Trial 2 vs. G1 | +2.58% / +3.00% | +9.25% / +3.63% | -4.13% / -2.19% | -1.04% / +8.66% |
+| Trial 3 vs. G1 | +3.70% / +3.90% | -1.72% / -1.49% | +4.59% / -1.32% | -0.75% / -3.13% |
+
+Dream generated three different CUDA layouts for short prompts. Device counters recorded the short path in all 12 mixed candidate waves. Trial 3 reduced median mixed TTFT in both orders, but mixed throughput fell in the second order. With two simultaneous requests its p95 time to first token regressed in both. G1 stayed in the local journal. The private experiment ended without changing a live server.
+
+[Paired results](lab/portable_gpu/results/rtx-a6000-mixed-pair-20261219.json) · [Generation checks](docs/GENERATIONS.md)
+
+### Native dispatch on RTX A6000
+
+**In the preceding study on the Intel host, the original worker stayed active in its separate journal.** Qwen3.5-35B-A3B-Q4_K_M answered all 636 requests correctly. In the first order at concurrency two, G1 increased p95 time to first token by 0.45% and p95 end-to-end latency by 2.26%. Either regression vetoes the proposal. Dream stopped before any successor or native-first dispatch comparison.
+
+The two numbers show A/B/AA and B/A/AA against the better control in each order. Negative time changes are faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.95% / +8.38% | -4.78% / -5.74% | +16.36% / +13.29% | -19.30% / -5.50% |
+
+[Paired results](lab/portable_gpu/results/rtx-a6000-mixed-queue-20261219.json) · The earlier qualified G1 below belongs to its own device history.
+
+### Mixed prompts on RTX A6000
+
+**G1 remains the last qualified worker.** With Qwen3.5-35B-A3B-Q4_K_M, Dream generated three CUDA variants for short prompts. Device counters confirmed that the compiled code ran in every mixed candidate wave. All 2,544 HTTP answers passed the task checks. Each proposed successor lost throughput on mixed tasks in at least one order, so the watcher kept G1.
+
+Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger control for that metric. A negative time change is faster.
+
+| Candidate | Regular tokens/s | Regular median TTFT | Mixed tokens/s | Mixed median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | +7.62% / +7.88% | -7.03% / -6.53% | +18.60% / +11.78% | -23.65% / -6.50% |
+| Trial 1 vs. G1 | +4.68% / +4.66% | -7.27% / -8.90% | -7.96% / -2.81% | +14.08% / +3.29% |
+| Trial 2 vs. G1 | +5.31% / +5.26% | -14.93% / -16.45% | -9.40% / -5.62% | +23.53% / +2.95% |
+| Trial 3 vs. G1 | +4.58% / +4.56% | -19.92% / -16.68% | -5.80% / +1.18% | +9.52% / +1.51% |
+
+[Measurements for this study](lab/portable_gpu/results/rtx-a6000-mixed-cuda-20261219.json) · [How Dream checks short prompts](docs/GENERATIONS.md#generating-and-checking-the-short-prompt-path) · [Study notes](docs/LAB.md)
+
+At the time of this earlier study, the small-queue admission change had CPU coverage only. The worker admission study above also screened it directly on the GPU. The following tables describe earlier, separate studies.
+
+### RTX A6000 with Qwen3.5-35B-A3B-Q4_K_M
+
+The RTX A6000 started with an empty local history. An earlier A40 result suggested a first candidate. The original worker ran twice as A and AA. Each comparison uses the stronger control separately for throughput and time to first token (TTFT).
+
+| Candidate vs. local control | Run order | Output tokens/s, control → B | Change | Median TTFT, control → B | Change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | A, B, AA | 373.08 → 403.15 | +8.06% | 223.37 → 204.21 ms | -8.58% |
+| G1 vs. original | B, A, AA | 371.79 → 404.03 | +8.67% | 226.70 → 198.36 ms | -12.50% |
+| G2 trial vs. G1 | A, B, AA | 405.65 → 423.36 | +4.36% | 196.05 → 169.25 ms | -13.67% |
+| G2 trial vs. G1 | B, A, AA | 403.13 → 424.05 | +5.19% | 202.74 → 167.37 ms | -17.45% |
+
+All 1,272 answers passed the task checks. G1 remains the last qualified worker. The second trial received a veto. With eight concurrent requests the median wait increased by 3.05% and 1.60%. Mixed tasks took 13.14% and 7.64% longer to produce the first token. The first order also had a 6.56% higher aggregate p95. These runs used the earlier FIFO recorder. The mixed-prompt study above uses the later recorder.
+
+[RTX A6000 measurements](lab/portable_gpu/results/rtx-a6000-35b-20261219.json) · [Experiment log](docs/LAB.md) · [Qualification rules](docs/GENERATIONS.md#how-a-trial-is-decided)
+
+### One measured example on an NVIDIA A40
+
+In the December 19 study, each order compared the first qualified generation (B) with the original worker (A) and a repeat of the original (AA). Each metric uses the stronger of its two controls.
+
+| Run order | Output tokens/s, control → B | Change | Median time to first token, control → B |
+| --- | ---: | ---: | ---: |
+| A, B, AA | 325.72 → 353.20 | +8.43% | 249.20 → 229.66 ms |
+| B, A, AA | 326.49 → 352.16 | +7.86% | 250.54 → 230.78 ms |
+
+All 636 answers across the six workers passed the task checks, including 108 mixed-task answers. The next candidate stopped after 17 preliminary probes. **One generation qualified.** At the time of this A40 study, the updated FIFO clock and adaptive layout search had CPU and build checks only. These results apply to the tested Q4_K_M build and workload.
+
+[Aggregate measurements](lab/portable_gpu/results/a40-35b-columns-20261219.json) · [Study notes](docs/LAB.md#2026-12-19--a40-one-requalified-35b-generation-and-one-stopped-search) · [Build requirements](docs/CUDA_DREAM.md#reproduce-the-experiment) · [Run, resume and roll back](docs/GENERATIONS.md)
+
+From a source checkout with the Python dependencies installed, inspect the available options without starting a GPU trial.
+
+```bash
+python -m lab.portable_gpu.cuda_dream --help
+```
 
 ## Where the speed comes from
 
