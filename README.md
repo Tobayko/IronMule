@@ -103,6 +103,19 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · A6000 requalification with Intel Xeon E5-2683 v4
+
+**The first generation failed on this host.** All 636 responses matched, including both controls and repeated tasks. The candidate improved regular throughput, but mixed throughput fell 9.18% in the first order. Median time to first token increased at two and four clients in both orders. IronMule kept the original and stopped before the new 2+14 and 7+9 scheduling candidate could run.
+
+| Original → attempted G1 | A, B, AA | B, A, AA |
+| --- | ---: | ---: |
+| Regular output tokens/s | 354.72 → 382.75 (+7.90%) | 355.97 → 379.07 (+6.49%) |
+| Mixed output tokens/s | 79.38 → 72.10 (−9.18%) | 76.38 → 77.34 (+1.26%) |
+| Four clients, median time to first token | 150.07 → 154.37 ms | 149.74 → 162.89 ms |
+| Mixed P95 time to first token | 538.14 → 486.20 ms | 542.31 → 461.88 ms |
+
+The separate eight-row CUDA reduction took 5.44% and 19.92% less time than the faster control. No G2 used it in the 35B service on this host. A matched 35B vLLM comparison remains unavailable.
+
 #### 21 December 2026 · Load-dependent CUDA reduction on A6000 with AMD EPYC 7543
 
 **G1 qualified again. All three G2 candidates were rejected.** IronMule checked 2,544 responses across four trials, including both controls and repeated tasks. All matched. Each column below uses the stronger original control for that metric. There is no matching 35B vLLM result.
