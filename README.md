@@ -103,6 +103,26 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · Earlier queue dispatch on A6000 with Intel Xeon Gold 6342
+
+**G1 remains qualified.** IronMule tried sending waiting requests to the worker before starting the output readers. Each figure uses the stronger of two controls in its own order. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
+
+| Original control → G1 | A, B, AA | B, A, AA |
+| --- | ---: | ---: |
+| Regular output tokens/s | 342.07 → 377.27 (+10.29%) | 342.94 → 375.66 (+9.54%) |
+| Four clients, output tokens/s | 268.18 → 295.78 (+10.29%) | 271.83 → 295.16 (+8.58%) |
+| 16 clients, output tokens/s | 484.07 → 552.01 (+14.04%) | 485.56 → 551.56 (+13.59%) |
+| Mixed output tokens/s | 82.09 → 101.86 (+24.09%) | 85.57 → 98.78 (+15.44%) |
+| Mixed P95 time to first token | 543.39 → 402.75 ms | 533.29 → 415.15 ms |
+
+| Successor vs. local G1 | Regular tokens/s | Mixed tokens/s | Four-client P95 TTFT | Mixed P95 TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | +4.17% / +4.87% | +5.31% / -5.74% | -1.97% / -2.63% | -0.21% / +9.52% |
+| 2 | +4.01% / +5.00% | -5.66% / -5.43% | +20.23% / -2.28% | +2.27% / +2.85% |
+| 3 | +5.42% / +5.53% | +4.19% / +0.55% | -3.03% / -3.10% | -6.41% / +5.78% |
+
+The pairs above follow A/B/AA and B/A/AA. Lower time to first token (TTFT) is better. The third successor improved four-client P95 and mixed throughput in both orders. It lost mixed P95 in the second order and two-client throughput in both. All 2,544 HTTP answers passed the task checks. None of the three successors qualified as G2.
+
 #### 21 December 2026 · First-token latency on A6000 with AMD EPYC 7543
 
 **G1 remains qualified.** The original control → G1 figures below use the better control in each order. Throughput is total output tokens per second. There is no matching 35B vLLM result on this GPU.
