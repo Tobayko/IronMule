@@ -64,7 +64,7 @@ def _family(name):
         return "MMQ"
     if "gemm" in name.lower():
         return "GEMM"
-    if "im_reduce" in name or "argmax" in name.lower():
+    if "im_compact_partial" in name or "im_compact_finish" in name or "argmax" in name.lower():
         return "argmax"
     return "other"
 

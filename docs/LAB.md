@@ -5283,3 +5283,12 @@ ranked search saved 0.75% of isolated time versus 1.06% for a uniform
 choice among eligible shapes. With two it saved 2.22% versus 1.58%.
 Every proposal rank also followed from historical mean log time.
 These observations do not establish an advantage at equal GPU cost.
+
+The [35B activity capture](KERNEL_PROFILE.md#measured-a6000-profile)
+recorded 369,399 kernels over 12 waves with two seeds on one A6000.
+All 224 traced and untraced responses passed. For staged 7+9 the fused
+Q4_K J=8 kernel accounted for 33.98% and 33.94% of summed prefill kernel
+time. Compact selection accounted for 0.023% in each. For copy width
+four the leading kernel used J=16. Neither of the new index treatments
+ran on this GPU. The next comparison needs device arithmetic and timing
+on representative shapes before any fresh G1 and G2 serving checks.

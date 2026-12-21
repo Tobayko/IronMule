@@ -1,0 +1,2264 @@
+{
+  "capture_sha256": "b5e8fa52f0e04d220d8cf865bebefadde38bbaa5d6b24286dc9781ad9ebab8ff",
+  "checked_responses": 224,
+  "hardware": {
+    "cc": "8.6",
+    "cpu": "Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz",
+    "driver": "595.112.07",
+    "gpu": "NVIDIA RTX A6000",
+    "vram_mib": 46068
+  },
+  "http_comparison": false,
+  "isolated_builds": {
+    "16": {
+      "device_code_sha256": {
+        "direct-writeback": "c7b47b8422bd75eec57ed8b80950a6ae6303281ae7b859707d98fd42b5f4c3dd",
+        "share-first-k": "24e5029369db95ff778cb36e5a4bd5600bc2c526604d79fe28194588d99eb29d",
+        "stock": "b7b3c5daea975d5d3039b57d412684af7f3b8b5b46b8212756ad1b7b25f70cb6"
+      },
+      "gpu_executed": false,
+      "host_values_per_arm": 3661824,
+      "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+      "serving_authorized": false,
+      "tile": 16
+    },
+    "8": {
+      "device_code_sha256": {
+        "direct-writeback": "1632956189bec69acbd023a3462255ce5efeb9a496de39411a35baf1a5ccb6cd",
+        "share-first-k": "d6cedd14f414e7f19b309be1b459de9029fbdb10343118b483763b84fa7e8778",
+        "stock": "8df0ba255416529d16f6906c0e8a180d993dbae31cdc6b85275f9c53e886d617"
+      },
+      "gpu_executed": false,
+      "host_values_per_arm": 761856,
+      "nvcc": "Build cuda_12.8.r12.8/compiler.35583870_0",
+      "serving_authorized": false,
+      "tile": 8
+    }
+  },
+  "kernel_speedup_measured": false,
+  "kernels": 369399,
+  "model": "Qwen3.5-35B-A3B-Q4_K_M",
+  "priority": 0.2272545310655564,
+  "profiled": 112,
+  "protocol": "Synchronized GGML CUDA activity. One untraced control and one profiled pass per load and seed. All responses graded. Durations in ns. No HTTP timing or kernel speed comparison.",
+  "seeds": [
+    44021,
+    44117
+  ],
+  "selected_width": 8,
+  "serving_authorized": false,
+  "supported_waves": [
+    "mixed16",
+    "2+14",
+    "7+9",
+    "tail2"
+  ],
+  "toolchain": {
+    "cuda": "12.8",
+    "torch": "2.8.0.dev20250319+cu128"
+  },
+  "traced_decode_limit": 8,
+  "unassigned_events": 0,
+  "untraced": 112,
+  "version": "direct-ggml-profile-v1",
+  "waves": {
+    "44021-2+14": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 6,
+          "compact_ns": 134144,
+          "families_ns": {
+            "MMQ": 15729777,
+            "MMVQ": 69418706,
+            "argmax": 134144,
+            "other": 56033508
+          },
+          "kernels": 22325,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 4, false, false, false>",
+          "leader_ns": 16977078,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 6382472
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 400,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 4654214
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 150,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 3094273
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 500,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2048616
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 300,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 797503
+            }
+          ],
+          "mmq_mmvq_ns": 85148483,
+          "sum_ns": 141316135,
+          "union_ns": 141274535
+        },
+        "prefill": {
+          "calls": 11,
+          "compact_ns": 78100,
+          "families_ns": {
+            "GEMM": 3321718,
+            "MMQ": 261021494,
+            "MMVQ": 7539930,
+            "argmax": 78100,
+            "other": 71208675
+          },
+          "kernels": 24573,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 116722651,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29559797
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                287,
+                8,
+                1
+              ],
+              "ns": 17245469
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12027918
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                316,
+                8,
+                1
+              ],
+              "ns": 11323879
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 10531561
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                308,
+                8,
+                1
+              ],
+              "ns": 10041767
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9222797
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8431311
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8338152
+            }
+          ],
+          "mmq_mmvq_ns": 268561424,
+          "sum_ns": 343169917,
+          "union_ns": 343169917
+        }
+      },
+      "prompt_tokens": 603,
+      "responses_per_pass": 16
+    },
+    "44021-7+9": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 6,
+          "compact_ns": 129472,
+          "families_ns": {
+            "MMQ": 16493873,
+            "MMVQ": 65389710,
+            "argmax": 129472,
+            "other": 52283897
+          },
+          "kernels": 20806,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 3, false, false, false>",
+          "leader_ns": 16456675,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 6301957
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 400,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 4468685
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 150,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 3094839
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 500,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 1877837
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 300,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 713357
+            }
+          ],
+          "mmq_mmvq_ns": 81883583,
+          "sum_ns": 134296952,
+          "union_ns": 134255579
+        },
+        "prefill": {
+          "calls": 12,
+          "compact_ns": 83938,
+          "families_ns": {
+            "GEMM": 3578449,
+            "MMQ": 274188154,
+            "MMVQ": 8185461,
+            "argmax": 83938,
+            "other": 73557504
+          },
+          "kernels": 26788,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 122202859,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29640965
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                287,
+                8,
+                1
+              ],
+              "ns": 17169361
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                282,
+                8,
+                1
+              ],
+              "ns": 15673776
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12028650
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                316,
+                8,
+                1
+              ],
+              "ns": 11312565
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 10384291
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9223154
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8436055
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8334042
+            }
+          ],
+          "mmq_mmvq_ns": 282373615,
+          "sum_ns": 359593506,
+          "union_ns": 359593506
+        }
+      },
+      "prompt_tokens": 603,
+      "responses_per_pass": 16
+    },
+    "44021-copy2": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 8,
+          "compact_ns": 61889,
+          "families_ns": {
+            "MMVQ": 44994148,
+            "argmax": 61889,
+            "other": 25585854
+          },
+          "kernels": 14056,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 2, false, false, false>",
+          "leader_ns": 25842984,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 320,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 9996611
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 640,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 6937058
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 4941508
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 800,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2857628
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 480,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 1110179
+            }
+          ],
+          "mmq_mmvq_ns": 44994148,
+          "sum_ns": 70641891,
+          "union_ns": 70342526
+        },
+        "prefill": {
+          "calls": 1,
+          "compact_ns": 8000,
+          "families_ns": {
+            "GEMM": 464291,
+            "MMQ": 49225902,
+            "MMVQ": 702275,
+            "argmax": 8000,
+            "other": 17447676
+          },
+          "kernels": 2241,
+          "leader": "void mul_mat_q<(ggml_type)12, 16, false, (ggml_prec)30, true, false>",
+          "leader_ns": 20381795,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                405,
+                8,
+                1
+              ],
+              "ns": 20381795
+            }
+          ],
+          "mmq_mmvq_ns": 49928177,
+          "sum_ns": 67848144,
+          "union_ns": 67848144
+        }
+      },
+      "prompt_tokens": 298,
+      "responses_per_pass": 2
+    },
+    "44021-copy4": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 8,
+          "compact_ns": 85663,
+          "families_ns": {
+            "MMQ": 5723387,
+            "MMVQ": 48468914,
+            "argmax": 85663,
+            "other": 37081597
+          },
+          "kernels": 14376,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 4, false, false, false>",
+          "leader_ns": 26380235,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 320,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 10164083
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 640,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 7193333
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 4876431
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 800,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2985976
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 480,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 1160412
+            }
+          ],
+          "mmq_mmvq_ns": 54192301,
+          "sum_ns": 91359561,
+          "union_ns": 91075644
+        },
+        "prefill": {
+          "calls": 2,
+          "compact_ns": 16000,
+          "families_ns": {
+            "GEMM": 942051,
+            "MMQ": 98539920,
+            "MMVQ": 1390820,
+            "argmax": 16000,
+            "other": 35067986
+          },
+          "kernels": 4482,
+          "leader": "void mul_mat_q<(ggml_type)12, 16, false, (ggml_prec)30, true, false>",
+          "leader_ns": 40708906,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                405,
+                8,
+                1
+              ],
+              "ns": 40708906
+            }
+          ],
+          "mmq_mmvq_ns": 99930740,
+          "sum_ns": 135956777,
+          "union_ns": 135956777
+        }
+      },
+      "prompt_tokens": 596,
+      "responses_per_pass": 4
+    },
+    "44021-mixed16": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 5,
+          "compact_ns": 119503,
+          "families_ns": {
+            "MMQ": 32792611,
+            "MMVQ": 39040014,
+            "argmax": 119503,
+            "other": 50310586
+          },
+          "kernels": 17253,
+          "leader": "void mul_mat_q_few<(ggml_type)8, 1, 1, false>",
+          "leader_ns": 17515621,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                512,
+                1,
+                1
+              ],
+              "ns": 6664611
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "ns": 4097777
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 150,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 3299492
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 500,
+              "grid": [
+                32,
+                1,
+                1
+              ],
+              "ns": 2337283
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 300,
+              "grid": [
+                2,
+                1,
+                1
+              ],
+              "ns": 1116458
+            }
+          ],
+          "mmq_mmvq_ns": 71832625,
+          "sum_ns": 122262714,
+          "union_ns": 122179984
+        },
+        "prefill": {
+          "calls": 10,
+          "compact_ns": 73017,
+          "families_ns": {
+            "GEMM": 3052702,
+            "MMQ": 245468005,
+            "MMVQ": 6888821,
+            "argmax": 73017,
+            "other": 68438758
+          },
+          "kernels": 22358,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 109912872,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29595419
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 21010860
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12020433
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                316,
+                8,
+                1
+              ],
+              "ns": 11310759
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                308,
+                8,
+                1
+              ],
+              "ns": 10006498
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9233511
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8436291
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8299101
+            }
+          ],
+          "mmq_mmvq_ns": 252356826,
+          "sum_ns": 323921303,
+          "union_ns": 323921303
+        }
+      },
+      "prompt_tokens": 603,
+      "responses_per_pass": 16
+    },
+    "44021-tail2": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 5,
+          "compact_ns": 35871,
+          "families_ns": {
+            "MMVQ": 27071788,
+            "argmax": 35871,
+            "other": 14456984
+          },
+          "kernels": 8188,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 2, false, false, false>",
+          "leader_ns": 6540265,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 80,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 2499852
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 160,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 1762852
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 60,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 1243395
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 745914
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 120,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 288252
+            }
+          ],
+          "mmq_mmvq_ns": 27071788,
+          "sum_ns": 41564643,
+          "union_ns": 41450062
+        },
+        "prefill": {
+          "calls": 2,
+          "compact_ns": 13504,
+          "families_ns": {
+            "GEMM": 569156,
+            "MMQ": 44856016,
+            "MMVQ": 1352580,
+            "argmax": 13504,
+            "other": 11281325
+          },
+          "kernels": 4456,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 20138834,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12196285
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                282,
+                8,
+                1
+              ],
+              "ns": 7942549
+            }
+          ],
+          "mmq_mmvq_ns": 46208596,
+          "sum_ns": 58072581,
+          "union_ns": 58072581
+        }
+      },
+      "prompt_tokens": 81,
+      "responses_per_pass": 2
+    },
+    "44117-2+14": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 6,
+          "compact_ns": 139551,
+          "families_ns": {
+            "MMQ": 15174599,
+            "MMVQ": 74648949,
+            "argmax": 139551,
+            "other": 57717742
+          },
+          "kernels": 23644,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 4, false, false, false>",
+          "leader_ns": 13632823,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 160,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 5115626
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 320,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 3734426
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 120,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 2481175
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 400,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 1654059
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 647537
+            }
+          ],
+          "mmq_mmvq_ns": 89823548,
+          "sum_ns": 147680841,
+          "union_ns": 147638865
+        },
+        "prefill": {
+          "calls": 11,
+          "compact_ns": 78528,
+          "families_ns": {
+            "GEMM": 3332152,
+            "MMQ": 260719812,
+            "MMVQ": 7545931,
+            "argmax": 78528,
+            "other": 71381409
+          },
+          "kernels": 24573,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 116394901,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29891236
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 21029224
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                287,
+                8,
+                1
+              ],
+              "ns": 17173473
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12007688
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                308,
+                8,
+                1
+              ],
+              "ns": 10040446
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9238510
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8669197
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8345127
+            }
+          ],
+          "mmq_mmvq_ns": 268265743,
+          "sum_ns": 343057832,
+          "union_ns": 343057832
+        }
+      },
+      "prompt_tokens": 605,
+      "responses_per_pass": 16
+    },
+    "44117-7+9": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 6,
+          "compact_ns": 134536,
+          "families_ns": {
+            "MMQ": 16419541,
+            "MMVQ": 69369456,
+            "argmax": 134536,
+            "other": 53919420
+          },
+          "kernels": 22165,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 3, false, false, false>",
+          "leader_ns": 16416899,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 6292980
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 400,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 4457649
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 150,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 3090010
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 500,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 1868425
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 300,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 707835
+            }
+          ],
+          "mmq_mmvq_ns": 85788997,
+          "sum_ns": 139842953,
+          "union_ns": 139801711
+        },
+        "prefill": {
+          "calls": 12,
+          "compact_ns": 83461,
+          "families_ns": {
+            "GEMM": 3561542,
+            "MMQ": 272860033,
+            "MMVQ": 8180159,
+            "argmax": 83461,
+            "other": 73216082
+          },
+          "kernels": 26788,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 121469651,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29765672
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 20637932
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                287,
+                8,
+                1
+              ],
+              "ns": 17295902
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                282,
+                8,
+                1
+              ],
+              "ns": 15643496
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 11944781
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9215351
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8650679
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8315838
+            }
+          ],
+          "mmq_mmvq_ns": 281040192,
+          "sum_ns": 357901277,
+          "union_ns": 357901277
+        }
+      },
+      "prompt_tokens": 605,
+      "responses_per_pass": 16
+    },
+    "44117-copy2": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 8,
+          "compact_ns": 61760,
+          "families_ns": {
+            "MMVQ": 44611887,
+            "argmax": 61760,
+            "other": 25470583
+          },
+          "kernels": 14056,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 2, false, false, false>",
+          "leader_ns": 25817022,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 320,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 9994386
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 640,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 6931033
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 4936258
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 800,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2849029
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 480,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 1106316
+            }
+          ],
+          "mmq_mmvq_ns": 44611887,
+          "sum_ns": 70144230,
+          "union_ns": 69831457
+        },
+        "prefill": {
+          "calls": 1,
+          "compact_ns": 8000,
+          "families_ns": {
+            "GEMM": 468003,
+            "MMQ": 49219383,
+            "MMVQ": 701186,
+            "argmax": 8000,
+            "other": 17513671
+          },
+          "kernels": 2241,
+          "leader": "void mul_mat_q<(ggml_type)12, 16, false, (ggml_prec)30, true, false>",
+          "leader_ns": 20348386,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                405,
+                8,
+                1
+              ],
+              "ns": 20348386
+            }
+          ],
+          "mmq_mmvq_ns": 49920569,
+          "sum_ns": 67910243,
+          "union_ns": 67910243
+        }
+      },
+      "prompt_tokens": 298,
+      "responses_per_pass": 2
+    },
+    "44117-copy4": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 8,
+          "compact_ns": 85757,
+          "families_ns": {
+            "MMQ": 5731934,
+            "MMVQ": 48973918,
+            "argmax": 85757,
+            "other": 37200586
+          },
+          "kernels": 14376,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 4, false, false, false>",
+          "leader_ns": 26407457,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 320,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 10166127
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 640,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 7197221
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 4883527
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 800,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2997433
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 480,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 1163149
+            }
+          ],
+          "mmq_mmvq_ns": 54705852,
+          "sum_ns": 91992195,
+          "union_ns": 91703556
+        },
+        "prefill": {
+          "calls": 2,
+          "compact_ns": 16032,
+          "families_ns": {
+            "GEMM": 947617,
+            "MMQ": 99528340,
+            "MMVQ": 1402499,
+            "argmax": 16032,
+            "other": 35198546
+          },
+          "kernels": 4482,
+          "leader": "void mul_mat_q<(ggml_type)12, 16, false, (ggml_prec)30, true, false>",
+          "leader_ns": 41204454,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                405,
+                8,
+                1
+              ],
+              "ns": 41204454
+            }
+          ],
+          "mmq_mmvq_ns": 100930839,
+          "sum_ns": 137093034,
+          "union_ns": 137093034
+        }
+      },
+      "prompt_tokens": 596,
+      "responses_per_pass": 4
+    },
+    "44117-mixed16": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 5,
+          "compact_ns": 130259,
+          "families_ns": {
+            "MMQ": 29590021,
+            "MMVQ": 51157672,
+            "argmax": 130259,
+            "other": 54268257
+          },
+          "kernels": 20170,
+          "leader": "void mul_mat_q_few<(ggml_type)8, 1, 1, false>",
+          "leader_ns": 14096769,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 160,
+              "grid": [
+                512,
+                1,
+                1
+              ],
+              "ns": 5345523
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 160,
+              "grid": [
+                128,
+                1,
+                1
+              ],
+              "ns": 3289604
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 120,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 2654434
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 400,
+              "grid": [
+                32,
+                1,
+                1
+              ],
+              "ns": 1896742
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 240,
+              "grid": [
+                2,
+                1,
+                1
+              ],
+              "ns": 910466
+            }
+          ],
+          "mmq_mmvq_ns": 80747693,
+          "sum_ns": 135146209,
+          "union_ns": 135061498
+        },
+        "prefill": {
+          "calls": 10,
+          "compact_ns": 73206,
+          "families_ns": {
+            "GEMM": 3067924,
+            "MMQ": 245732831,
+            "MMVQ": 6892390,
+            "argmax": 73206,
+            "other": 68912754
+          },
+          "kernels": 22358,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 109760712,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 117,
+              "grid": [
+                318,
+                8,
+                1
+              ],
+              "ns": 31681357
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 78,
+              "grid": [
+                366,
+                8,
+                1
+              ],
+              "ns": 29854087
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 11961708
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                308,
+                8,
+                1
+              ],
+              "ns": 10020642
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                291,
+                8,
+                1
+              ],
+              "ns": 9243583
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                286,
+                8,
+                1
+              ],
+              "ns": 8683495
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                283,
+                8,
+                1
+              ],
+              "ns": 8315840
+            }
+          ],
+          "mmq_mmvq_ns": 252625221,
+          "sum_ns": 324679105,
+          "union_ns": 324679105
+        }
+      },
+      "prompt_tokens": 605,
+      "responses_per_pass": 16
+    },
+    "44117-tail2": {
+      "outside": {
+        "count": 0,
+        "duration_ns": 0
+      },
+      "phases": {
+        "decode": {
+          "calls": 5,
+          "compact_ns": 34847,
+          "families_ns": {
+            "MMVQ": 26824507,
+            "argmax": 34847,
+            "other": 13788661
+          },
+          "kernels": 8188,
+          "leader": "void mul_mat_vec_q<(ggml_type)8, 2, false, false, false>",
+          "leader_ns": 6473427,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 80,
+              "grid": [
+                4096,
+                1,
+                1
+              ],
+              "ns": 2493130
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 160,
+              "grid": [
+                1024,
+                1,
+                1
+              ],
+              "ns": 1742213
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 60,
+              "grid": [
+                2048,
+                1,
+                1
+              ],
+              "ns": 1235873
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 200,
+              "grid": [
+                256,
+                1,
+                1
+              ],
+              "ns": 725437
+            },
+            {
+              "block": [
+                32,
+                4,
+                1
+              ],
+              "count": 120,
+              "grid": [
+                16,
+                1,
+                1
+              ],
+              "ns": 276774
+            }
+          ],
+          "mmq_mmvq_ns": 26824507,
+          "sum_ns": 40648015,
+          "union_ns": 40529222
+        },
+        "prefill": {
+          "calls": 2,
+          "compact_ns": 13152,
+          "families_ns": {
+            "GEMM": 556771,
+            "MMQ": 44249217,
+            "MMVQ": 1348197,
+            "argmax": 13152,
+            "other": 10796676
+          },
+          "kernels": 4456,
+          "leader": "void mul_mat_q<(ggml_type)12, 8, false, (ggml_prec)30, true, false>",
+          "leader_ns": 20017630,
+          "leading_shapes": [
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                311,
+                8,
+                1
+              ],
+              "ns": 12120228
+            },
+            {
+              "block": [
+                32,
+                8,
+                1
+              ],
+              "count": 39,
+              "grid": [
+                282,
+                8,
+                1
+              ],
+              "ns": 7897402
+            }
+          ],
+          "mmq_mmvq_ns": 45597414,
+          "sum_ns": 56964013,
+          "union_ns": 56964013
+        }
+      },
+      "prompt_tokens": 81,
+      "responses_per_pass": 2
+    }
+  }
+}

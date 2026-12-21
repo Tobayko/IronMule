@@ -23,6 +23,39 @@ across streams and records activity outside the markers. Copy events, API
 calls and CPU time are excluded. Profiling adds overhead. No latency or
 throughput comparison can be inferred from these durations.
 
+## Measured A6000 profile
+
+The [aggregated capture](../lab/portable_gpu/results/rtx-a6000-cupti-20261221.json)
+on 21 December 2026 used one RTX A6000, driver 595.112.07 and a Xeon Gold
+6342 host. Each cell below shows the two seeds in order, 44021 then 44117.
+Percentages use summed CUDA kernel time within the prompt phase only.
+The leading kernel was the fused Q4_K matrix multiplication with Q8 inputs.
+
+| Requests | Columns per tile | Leading kernel share | Compact token selection share |
+| --- | ---: | ---: | ---: |
+| Two copy tasks | 16 | 30.04% / 29.96% | 0.012% / 0.012% |
+| Four copy tasks | 16 | 29.94% / 30.06% | 0.012% / 0.012% |
+| Sixteen mixed | 8 | 33.93% / 33.81% | 0.023% / 0.023% |
+| Mixed 2+14 | 8 | 34.01% / 33.93% | 0.023% / 0.023% |
+| Mixed 7+9 | 8 | 33.98% / 33.94% | 0.023% / 0.023% |
+| Last two mixed | 8 | 34.68% / 35.14% | 0.023% / 0.023% |
+
+The 369,399 kernel events covered all 12 traced waves. No kernel event
+fell outside the marked batches. The 112 traced answers matched their 112
+untraced counterparts. All 224 passed the task-specific grading. Each
+mixed panel reused the same 16 tasks under three release patterns.
+
+For 7+9, the 110-row shape accounted for 29.64 and 29.77 ms of the
+leading kernel's 122.20 and 121.47 ms. The current isolated harness tests
+the 62-row shape that also occurred in both waves. On early decoding the
+leading kernel changed with load. For four copy requests it was a Q8_0
+matrix-vector kernel, at 28.88% and 28.71% of decode kernel time.
+
+The eight-column proposal was regenerated from the replayed capture.
+Its two device code sections matched independent builds. The variants
+have no measured GPU performance. The shares above do not establish how
+much HTTP latency can be removed or support a comparison with vLLM.
+
 ## Private workflow
 
 Use the model, bindings, CUDA toolchain and environment in the

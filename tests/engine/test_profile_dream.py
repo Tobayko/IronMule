@@ -40,7 +40,7 @@ def _archive():
                 "outside": {"count": 1, "duration_ns": 2000000},
                 "symbols": [["void mul_mat_q<12,16>", [405, 8, 1], [32, 4, 1]],
                             ["void mul_mat_q<12,16>", [4, 8, 1], [32, 4, 1]],
-                            ["im_reduce", [2, 1, 1], [256, 1, 1]]],
+                            ["void im_compact_partial<256, 64>(float const*, int, im_key*)", [2, 1, 1], [256, 1, 1]]],
                 "batches": [dict(s, span_ns=5000, events=([[0, 1000, 0], [500, 1000, 1], [1650, 1500, 2]]
                              if not s["decode"] else [[0, 4000, 2]])) for s in shapes],
             }
@@ -67,6 +67,15 @@ def test_rank_by_symbol_with_independent_union_time_and_no_joint_leakage():
     assert phases["prefill"]["sum_ns"] == 3500 and phases["prefill"]["union_ns"] == 3000
     assert phases["prefill"]["families_ns"] == {"MMQ": 2000, "argmax": 1500}
     assert phases["joint"]["sum_ns"] == phases["decode"]["sum_ns"] == 4000
+
+
+def test_both_generated_argmax_passes_are_recognized_from_the_pinned_source():
+    from ironmule import reduce_codegen
+
+    source = reduce_codegen.generate([(256, 64)], default=(256, 64)).decode()
+    for symbol in ("im_compact_partial", "im_compact_finish"):
+        assert "void " + symbol in source and dream._family("void " + symbol + "(...)") == "argmax"
+    assert dream._family("im_compact_unrelated") == "other"
 
 
 def test_disagreement_and_ties_abstain_without_falling_back_to_scheduling():
