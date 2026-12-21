@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>IronMule · Lokaler Messstand</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172b30;--muted:#55696e;--line:#dde5e4;--green:#00694f;--amber:#9a470b}
+body{margin:0;background:#f3f6f5;color:var(--ink);font:14px/1.45 Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:0 auto 24px}
+header,.row,.brand,.sync,.badges,.quality,.legend,.budget-head{display:flex;align-items:center;gap:12px}
+header,.row,.budget-head{justify-content:space-between}
+header{min-height:74px}
+.brand{font-size:23px;font-weight:800;letter-spacing:-.8px;gap:9px}
+.sync,.note,.stamp,.legend,.quality{font-size:13px;color:var(--muted)}
+button{cursor:pointer;background:white;border:1px solid #c9d6d4;color:var(--ink);border-radius:9px;padding:8px;display:flex}
+button:hover{background:#e5efeb}
+button:focus-visible{outline:3px solid #008569;outline-offset:3px}
+#warning{padding:10px 15px;border-radius:8px;background:#ffedcf;color:#733900;margin-bottom:12px}
+.hero{background:#122f34;color:white;padding:22px 26px;border-radius:16px;gap:26px}
+.hero-info{min-width:0;overflow-wrap:anywhere}
+.tag{display:inline-flex;align-items:center;gap:7px;letter-spacing:.08em;text-transform:uppercase;font-size:11px;font-weight:bold}
+.tag:before,.key:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor}
+.tag{color:#c6d9d9}.tag.on{color:#72ebbf}
+h1,h2,p{margin:0}
+h1{font-size:clamp(21px,2.1vw,28px);line-height:1.2;letter-spacing:-.5px;margin:6px 0 11px}
+.stamp{color:#c2d6d6;display:flex;gap:7px 18px;flex-wrap:wrap}
+.champion{border-left:1px solid #416064;padding:0 12px 0 30px;white-space:nowrap;display:grid;gap:3px;color:#c2d6d6;font-size:13px}
+#champion{color:#81ecc6;font-size:32px;font-weight:bold;line-height:1.15;letter-spacing:-.6px}
+#trials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px auto 10px}
+article,.budget{background:white;border:1px solid var(--line);border-radius:15px;padding:20px 22px}
+article{display:flex;flex-direction:column;overflow-wrap:anywhere}
+h2{font-size:19px;letter-spacing:-.3px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:bold;border-radius:16px;line-height:1.25;padding:6px 11px;color:#476064;background:#eef2f3}
+.pass{color:var(--green);background:#dcf6ec}
+.veto,.error{color:var(--amber);background:#fff0de}
+.active{color:#175b88;background:#e6f4ff}
+table{width:100%;margin:12px 0 0;table-layout:fixed;border-collapse:collapse}
+th,td{text-align:right;padding:8px 0;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left;width:31%}
+thead{color:var(--muted);font-size:12px}
+thead th{font-weight:normal}
+thead th+th{font-family:ui-monospace,monospace;font-weight:bold;letter-spacing:.06em}
+td strong{display:block;font-size:21px;line-height:1.25;letter-spacing:-.4px}
+small,.none{font-size:12px;color:var(--muted);font-weight:normal;display:block}
+.none{line-height:43.65px}.better{color:var(--green)}.worse{color:var(--amber)}
+.quality{flex-wrap:wrap;justify-content:space-between;gap:4px;padding-top:12px}
+.quality b{color:var(--ink)}
+.detail{margin:12px 0 0;padding-top:11px;border-top:1px solid var(--line);line-height:1.4}
+.detail b{margin-right:6px}
+.loads{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.loads summary{color:#235565;font-weight:bold;cursor:pointer}
+.loads summary:focus-visible{outline:2px solid #008569;outline-offset:3px}
+.loads p{margin:6px 0}
+.loads table{margin:0;font-size:13px}
+.loads th,.loads td{padding:5px 0}
+.loads th:first-child{width:29%}
+.loads thead th:nth-child(2){width:19%;text-align:left;font-family:inherit;letter-spacing:normal;font-weight:normal}
+.loads tbody th[scope="row"]{text-align:left;font-weight:normal;color:var(--muted)}
+.loads tbody tr:first-child :not([rowspan]){border-bottom:0;padding-bottom:0}
+.loads tbody tr+tr>*{padding-top:0}
+.loads td{font-weight:bold}
+@media(max-width:375px){.loads table,.loads thead{font-size:11px}}
+#key{text-align:center;margin:10px auto 15px;max-width:94%}
+.budget{padding:16px 22px}
+#trials article:only-child{grid-column:1/-1}
+.budget-head{flex-wrap:wrap;gap:6px 14px}
+.budget-head h2{font-size:16px}
+.budget-head strong{font-size:19px}
+#bar{display:flex;border-radius:5px;height:8px;overflow:hidden;background:#e5eceb;margin:10px 0}
+#bar[hidden]{display:none}
+.legend{gap:6px 22px;flex-wrap:wrap}
+.key{display:inline-flex;align-items:center;gap:7px}
+.key:before{border-radius:2px}
+#spent-bar,.spent:before{background:#386473}
+#held-bar,.reserved:before{background:#f0a74a}
+#rate{margin-left:auto}
+footer{margin-top:11px;text-align:right}
+@media(max-width:940px){
+  #trials{grid-template-columns:1fr}
+  main{max-width:700px}
+  .hero{padding:18px 20px;gap:12px}
+  .champion{padding-left:16px}
+  #rate{margin-left:0}
+}
+@media(max-width:560px){
+  main{width:94%}
+  header{min-height:62px}
+  .brand{font-size:20px;gap:6px}
+  .brand svg{width:32px}
+  .wide{display:none}
+  .sync{font-size:12px;gap:6px}
+  .hero{display:block;padding:16px}
+  .stamp{display:grid;gap:4px}
+  .champion{display:flex;justify-content:space-between;align-items:center;border:0;border-top:1px solid #416064;margin-top:12px;padding:10px 0 0}
+  #champion{font-size:21px}
+  article,.budget{padding:14px}
+  h2{font-size:17px}
+  #trials{gap:12px;margin-top:12px}
+  th{font-size:12px}
+  .none{line-height:37.2px}
+  td strong{font-size:17px}
+  small,.none{font-size:11px}
+  #key{text-align:left}
+  .legend{display:grid}
+  footer{text-align:left}
+}
+@media(max-width:375px){
+  td small{font-size:10px}
+  th:first-child{width:29%}
+  .pill{font-size:12px;padding:5px 8px}
+  article{padding:11px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="11" fill="#122f34"/>
+      <path d="M7 6l7 3 3 6h6l3-6 7-3-3 10-3 2 1 4-5 11h-6l-5-11 1-4-3-2z" fill="#81ecc6"/>
+      <path d="M12 19l5 2v3l-5-3zm16 0l-5 2v3l5-3zm-11 9h6v2h-6z" fill="#122f34"/>
+    </svg>
+    IronMule
+  </div>
+  <div class="sync" id="sync"><span>Lokal<span class="wide">er Messstand</span> · alle 5 s</span>
+    <button id="refresh" type="button" aria-label="Jetzt aktualisieren" title="Jetzt aktualisieren">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 7"/></svg>
+    </button>
+  </div>
+</header>
+<div id="warning" role="alert" hidden></div>
+<noscript>Für die lokale Anzeige der Messwerte muss JavaScript aktiviert sein.</noscript>
+<section class="hero row" aria-label="Messlauf">
+  <div class="hero-info">
+    <div id="state" class="tag">Lokale Daten</div>
+    <h1 id="stage" aria-live="polite">Messstand wird geladen …</h1>
+    <div class="stamp"><span id="device"></span><span id="model"></span><span id="observed"></span></div>
+  </div>
+  <div class="champion"><span>Bester Laborstand</span><strong id="champion">–</strong></div>
+</section>
+<div id="trials"></div>
+<p class="note" id="key">B ist der Kandidat. Für jeden Messwert zählt die bessere Gegenprobe aus A und AA. ↑ Mehr Durchsatz und ↓ kürzere Wartezeiten sind besser.</p>
+<section class="budget" id="budget" aria-labelledby="budget-title" hidden>
+  <div class="budget-head">
+    <h2 id="budget-title">RunPod <span class="note">· konservativer Ansatz</span></h2>
+    <div>Verfügbar <strong id="remaining">–</strong> <span class="note" id="limit"></span></div>
+  </div>
+  <div id="bar" aria-hidden="true"><div id="spent-bar"></div><div id="held-bar"></div></div>
+  <div class="legend">
+    <span class="key spent" id="spent"></span>
+    <span class="key reserved" id="reserved"></span>
+    <span id="rate"></span>
+  </div>
+</section>
+<footer class="note" id="updated"></footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const set = (id, value) => {
+  const node = byId(id);
+  if (node.textContent !== value) node.textContent = value;
+};
+const finite = Number.isFinite;
+const number = (v, n=2) => finite(v) ? v.toLocaleString('de-DE',{minimumFractionDigits:n,maximumFractionDigits:n}) : 'offen';
+const money = v => finite(v) ? number(v)+' USD' : 'offen';
+const time = new Intl.DateTimeFormat('de-AT', {
+  timeZone:'Europe/Vienna', day:'2-digit', month:'2-digit', year:'numeric',
+  hour:'2-digit', minute:'2-digit', second:'2-digit'
+});
+const stamp = v => v && finite(Date.parse(v)) ? time.format(new Date(v)) : 'offen';
+function node(tag, value='', cls='') {
+  const el = document.createElement(tag);
+  el.textContent = value;
+  el.className = cls;
+  return el;
+}
+const metrics = [
+  ['throughput','Durchsatz ↑','Token/s',1],
+  ['ttft','Erstes Token ↓','Median · ms',-1],
+  ['p95','Erstes Token ↓','P95 · ms',-1]
+];
+const labels = {pass:'✓ Qualifiziert',veto:'✕ Abgelehnt',pending:'Offen',active:'In Prüfung',error:'Fehler'};
+function cell(pair, direction) {
+  const td = node('td');
+  if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n=>finite(n) && n>0)) {
+    td.append(node('span','offen','none'));
+    return td;
+  }
+  const [base, next] = pair;
+  const delta = Number(((next/base-1)*100).toFixed(2)) || 0;
+  const sign = delta < 0 ? '−' : delta > 0 ? '+' : '';
+  const trend = delta*direction;
+  td.append(node('strong',sign + number(Math.abs(delta)) + ' %',trend>0?'better':trend<0?'worse':''),
+            node('small',number(base)+' → '+number(next)));
+  return td;
+}
+function loadComparison(t, orders) {
+  const panel = node('details','','loads');
+  panel.append(node('summary','Zeit bis zum ersten Token nach Last'),
+               node('p','Plus bedeutet längere Wartezeit, Minus kürzere.','note'));
+  const table = node('table');
+  table.setAttribute('aria-label',t.id+' · Änderung der Wartezeit nach Last und Messfolge');
+  const head = table.createTHead().insertRow();
+  for (const h of ['Last','Wert',...orders]) head.append(node('th',h));
+  for (const load of t.loads) {
+    const group = table.createTBody();
+    const label = node('th',load.label);
+    label.scope = 'rowgroup';
+    label.rowSpan = 2;
+    for (const [key, name] of [['median','Median'],['tail','P95']]) {
+      const row = group.insertRow();
+      if (key==='median') row.append(label);
+      const metric = node('th',name);
+      metric.scope = 'row';
+      row.append(metric);
+      for (const i of orders.keys()) {
+        const value = load[key]?.[i];
+        if (!finite(value)) {
+          row.append(node('td','offen'));
+          continue;
+        }
+        const delta = Number(value.toFixed(2));
+        const sign = delta < 0 ? '−' : delta > 0 ? '+' : '';
+        row.append(node('td',sign+number(Math.abs(delta))+' %',delta>0?'worse':delta<0?'better':''));
+      }
+    }
+  }
+  panel.append(table);
+  return panel;
+}
+function trial(t) {
+  const card = node('article');
+  const top = node('div','','row');
+  const title = node('div');
+  title.append(node('h2',String(t.id)),node('span','Basis '+t.parent,'note'));
+  const status = Object.hasOwn(labels,t.status) ? t.status : 'pending';
+  top.append(title,node('span',labels[status],'pill '+status));
+  const table = node('table');
+  table.setAttribute('aria-label',t.id+' nach Messreihenfolge, stärkere Gegenprobe und Kandidat');
+  const orders = ['A/B/AA','B/A/AA'];
+  const head = table.createTHead().insertRow();
+  for (const h of ['Messfolge',...orders]) head.append(node('th',h));
+  const body = table.createTBody();
+  for (const [k,name,unit,direction] of metrics) {
+    const row = body.insertRow();
+    const label = node('th',name);
+    label.scope = 'row';
+    label.append(node('small',unit));
+    row.append(label);
+    for(const order of orders) {
+      const match = t.rows?.find(r => r.order.replace(/\s/g,'')===order);
+      row.append(cell(match?.[k], direction));
+    }
+  }
+  const quality = node('div','','quality');
+  const answers = node('span','Antworten ');
+  answers.append(node('b',finite(t.matched)&&finite(t.total)? t.matched+' / '+t.total+' korrekt':'offen'));
+  const ppl = node('span','PPL-Obergrenze ');
+  ppl.append(node('b',number(t.ppl,5)));
+  quality.append(answers);
+  if (finite(t.ppl)) quality.append(ppl);
+  const detail = node('p','','detail');
+  detail.append(node('b','Watcher'),document.createTextNode(t.detail || 'Entscheidung offen.'));
+  card.append(top,table,quality,detail);
+  if (Array.isArray(t.loads) && t.loads.length) card.append(loadComparison(t, orders));
+  return card;
+}
+function budget(b) {
+  byId('budget').hidden = !b;
+  if (!b) return;
+  set('remaining',money(b.remaining));
+  set('limit','von '+money(b.limit));
+  set('spent','Angesetzt '+money(b.spent));
+  set('reserved','Reserviert '+money(b.reserved));
+  set('rate',b.verified===true && finite(b.rate) ? 'Bestätigte Rate '+number(b.rate,3)+' USD/h' : 'Aktuelle Rate unbestätigt');
+  const valid = [b.limit,b.spent,b.reserved,b.remaining].every(v=>finite(v)&&v>=0)
+             && b.limit>0 && Math.abs(b.limit-b.spent-b.reserved-b.remaining)<0.011;
+  byId('bar').hidden = !valid;
+  if (valid) {
+    byId('spent-bar').style.width = (100*b.spent/b.limit)+'%';
+    byId('held-bar').style.width = (100*b.reserved/b.limit)+'%';
+  }
+}
+let previous, loaded=false, busy=false;
+function render(data) {
+  if (!data || !Array.isArray(data.trials) ||
+      !finite(Date.parse(data.updated)) || ![true,false,null].includes(data.running)) throw Error();
+  const key = JSON.stringify(data.trials);
+  if (key !== previous) {
+    byId('trials').replaceChildren(...data.trials.map(trial));
+    previous = key;
+  }
+  byId('state').classList.toggle('on',data.running===true);
+  set('state',data.running===null?'Archiv':data.running?'Messlauf aktiv':'Messlauf beendet');
+  set('stage',data.stage || 'Phase offen');
+  set('device',data.device || 'Hardware offen');
+  set('model',data.model || 'Modell offen');
+  set('observed','Letztes Ereignis '+stamp(data.observed));
+  set('champion',data.champion || 'offen');
+  set('updated','Datenstand '+stamp(data.updated)+' · Wiener Zeit');
+  budget(data.budget);
+  loaded=true;
+  const stale = data.running && Date.now()-Date.parse(data.updated)>60000;
+  warning(stale?'Seit über einer Minute kein neuer Datenstand. Angezeigt wird der letzte bekannte Stand.':'');
+}
+function warning(message) {
+  byId('warning').hidden = !message;
+  set('warning',message);
+  if (message && loaded) {
+    byId('state').classList.remove('on');
+    set('state','Letzter Datenstand');
+    set('rate','Aktuelle Rate unbestätigt');
+  }
+}
+async function read() {
+  const t = Date.now();
+  if (window.IRONMULE_EMBEDDED) return window.IRONMULE_EMBEDDED;
+  if (location.protocol==='file:') {
+    return new Promise((resolve,reject)=>{
+      const script = document.createElement('script');
+      const finish = ok => {
+        clearTimeout(timer);
+        script.remove();
+        if (ok) resolve(window.IRONMULE_SNAPSHOT);
+        else reject(Error());
+      };
+      const timer = setTimeout(()=>finish(false),4000);
+      window.IRONMULE_SNAPSHOT = null;
+      script.src = './snapshot.js?'+t;
+      script.onload = ()=>finish(true);
+      script.onerror = ()=>finish(false);
+      document.head.append(script);
+    });
+  }
+  const response = await fetch('./status.json?'+t,{cache:'no-store',credentials:'omit',
+                               redirect:'error',signal:AbortSignal.timeout(90000)});
+  if (!response.ok) throw Error();
+  return response.json();
+}
+async function refresh() {
+  if (busy) return;
+  busy = true;
+  try {render(await read())}
+  catch {
+    if (!loaded) set('stage','Warte auf lokale Messdaten');
+    warning(loaded?'Aktualisierung fehlgeschlagen. Die letzten Werte bleiben sichtbar.':
+      'Die lokalen Daten sind noch nicht verfügbar. Die Anzeige versucht es automatisch erneut.');
+  } finally {busy=false}
+}
+byId('refresh').addEventListener('click',refresh);
+refresh();
+if (window.IRONMULE_EMBEDDED) {
+  byId('sync').replaceChildren(node('span','Lokale Momentaufnahme'));
+} else setInterval(refresh,5000);
+</script>
+</body>
+</html>

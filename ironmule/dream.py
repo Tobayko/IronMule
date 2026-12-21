@@ -35,6 +35,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -93,9 +94,22 @@ def _key(knobs: Mapping[str, Any]) -> str:
 
 def _write(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, indent=1, sort_keys=True, default=str) + "\n")
-    temporary.replace(path)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(value, handle, indent=1, sort_keys=True, default=str)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            handle.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 # -- the Rust core -------------------------------------------------------------------------
@@ -145,8 +159,13 @@ def _lib():
 class Planner:
     """A handle on the Rust planner; one per device class."""
 
-    def __init__(self, config: Mapping[str, float], state: bytes | None = None):
+    def __init__(self, config: Mapping[str, float], state: bytes | None = None, *,
+                 arms: Sequence[str] | None = None):
         self.handle = None
+        self.arms = tuple(ARMS if arms is None else arms)
+        if (not 1 <= len(self.arms) <= 256 or not all(isinstance(a, str) and a for a in self.arms)
+                or len(set(self.arms)) != len(self.arms)):
+            raise ValueError("expected 1 to 256 unique planner arms")
         lib = _lib()
         if lib is None:
             raise RuntimeError("the experiment planner library is not built")
@@ -169,16 +188,18 @@ class Planner:
         self.close()
 
     def observe(self, arm: str, log_effect: float, seconds: float) -> None:
-        if self.lib.iep_observe(self.handle, ARMS.index(arm), log_effect, seconds) != 0:
+        if self.lib.iep_observe(self.handle, self.arms.index(arm), log_effect, seconds) != 0:
             raise ValueError("planner rejected an observation")
 
     def fail(self, arm: str, seconds: float) -> None:
-        if self.lib.iep_fail(self.handle, ARMS.index(arm), seconds) != 0:
+        if self.lib.iep_fail(self.handle, self.arms.index(arm), seconds) != 0:
             raise ValueError("planner rejected a failure")
 
     def choose(self, arms: Sequence[str], parent_logs: Sequence[float], best_log: float) -> tuple[int, float]:
         count = len(arms)
-        ids = (C.c_uint32 * max(1, count))(*(ARMS.index(a) for a in arms))
+        if len(parent_logs) != count:
+            raise ValueError("each arm needs one parent")
+        ids = (C.c_uint32 * max(1, count))(*(self.arms.index(a) for a in arms))
         parents = (C.c_double * max(1, count))(*parent_logs)
         index, score = C.c_int64(), C.c_double()
         if self.lib.iep_choose(self.handle, count, ids, parents, best_log, C.byref(index), C.byref(score)) != 0:
@@ -187,7 +208,7 @@ class Planner:
 
     def status(self, arm: str) -> dict[str, float]:
         out = _ArmStatus()
-        if self.lib.iep_status(self.handle, ARMS.index(arm), C.byref(out)) != 0:
+        if self.lib.iep_status(self.handle, self.arms.index(arm), C.byref(out)) != 0:
             raise ValueError("planner rejected a status query")
         return {f: getattr(out, f) for f, _ in _ArmStatus._fields_}
 
@@ -210,12 +231,12 @@ def load_config(device_class: str | None) -> dict[str, Any]:
     return {"schema": SCHEMA_CONFIG, "config": dict(DEFAULT_CONFIG), "enabled": True, "source": "default"}
 
 
-def load_planner(device_class: str | None, config: Mapping[str, float]) -> tuple[Planner, dict[str, Any]]:
-    """The persisted planner for this class; a missing, corrupt or foreign state starts fresh."""
-    envelope: dict[str, Any] = {"schema": SCHEMA_STATE, "device_class": device_class, "arms": ARMS,
-                                "observations": 0, "log": []}
+def _restore(path, device_class, config):
     try:
-        stored = json.loads(state_path(device_class).read_text())
+        stored = json.loads(path.read_text())
+        if (not isinstance(stored, dict) or type(stored.get("observations")) is not int
+                or stored["observations"] < 0 or not isinstance(stored.get("log"), list)):
+            return None
         state = bytes.fromhex(stored["state_hex"])
         if (stored.get("schema") == SCHEMA_STATE and stored.get("arms") == ARMS
                 and stored.get("device_class") == device_class
@@ -223,14 +244,33 @@ def load_planner(device_class: str | None, config: Mapping[str, float]) -> tuple
             return Planner(config, state), stored
     except (OSError, ValueError, KeyError, TypeError):
         pass
+    return None
+
+
+def load_planner(device_class: str | None, config: Mapping[str, float]) -> tuple[Planner, dict[str, Any]]:
+    """Try the current checkpoint, then its independently validated predecessor."""
+    path = state_path(device_class)
+    for candidate in (path, path.with_suffix(".previous.json")):
+        if restored := _restore(candidate, device_class, config):
+            return restored
+    envelope: dict[str, Any] = {"schema": SCHEMA_STATE, "device_class": device_class, "arms": ARMS,
+                                "observations": 0, "log": []}
     return Planner(config), envelope
 
 
 def save_planner(planner: Planner, envelope: dict[str, Any]) -> None:
+    if planner.arms != tuple(ARMS) or envelope.get("arms") != ARMS:
+        raise ValueError("wrong planner namespace")
     state = planner.checkpoint()
     envelope.update(state_hex=state.hex(), state_sha256=hashlib.sha256(state).hexdigest(),
                     learned={arm: planner.status(arm) for arm in ARMS}, saved_at=time.time())
-    _write(state_path(envelope["device_class"]), envelope)
+    device = envelope["device_class"]
+    path = state_path(device)
+    # A bad primary must never overwrite the last recoverable state.
+    if previous := _restore(path, device, planner.config):
+        previous[0].close()
+        _write(path.with_suffix(".previous.json"), previous[1])
+    _write(path, envelope)
 
 
 # -- the discovery tree --------------------------------------------------------------------
@@ -429,9 +469,18 @@ def explore(model_id: str, prompt: str, max_tokens: int, repeats: int, compute_d
     Returns what ``tune._screen`` returns, so the paired confirmation and the profile are unchanged.
     """
     from .runtime import BASELINE, Engine, Knobs
-    from .tune import (_check_compute_dtype, _close_engine, _eos_ids, _is_unsupported_candidate,
-                       _release_device_memory, load_engine, measure, probe_too_slow, prompt_ids,
-                       resolve_local_model)
+    from .tune import (
+        _check_compute_dtype,
+        _close_engine,
+        _eos_ids,
+        _is_unsupported_candidate,
+        _release_device_memory,
+        load_engine,
+        measure,
+        probe_too_slow,
+        prompt_ids,
+        resolve_local_model,
+    )
 
     started = time.monotonic()
     checkpoint = os.environ.get(CHECKPOINT_ENV)
@@ -611,6 +660,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.import_gpu_report is not None:
         from ironmule_product.errors import StateError
         from ironmule_product.state import ProductStore
+
         from .gpu_experience import import_report
         try:
             print(json.dumps(import_report(args.import_gpu_report, ProductStore(args.state_dir).root)))

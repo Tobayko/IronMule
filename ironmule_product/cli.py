@@ -781,6 +781,11 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None,
             service = ProductService(store, backend=backend, spec=spec)
             if spec is not None:
                 service.make_backend = make_backend  # STAB1: a lost worker is replaced, within bounds
+        if args.schedule == "reference":
+            from .serving_policy import ServingPolicy
+
+            for shard in getattr(service, "shards", [service]):
+                shard.policy = ServingPolicy()
         if spec is not None and args.learning != "off":
             service.learning = _live_learning(store, service, spec, args)
         if spec is not None and args.agent == "on" and agent_setup is not None:
@@ -1163,7 +1168,12 @@ def optimize(argv: list[str]) -> int:
 
 def dream_cmd(argv: list[str]) -> int:
     """RSI4: learn the serving policy from this state's request log (see serving_policy)."""
-    from .serving_policy import ServingLog, dream, load_policy, save_policy
+    from dataclasses import asdict
+
+    from ironmule import experience
+    from ironmule._experience_store import encode, sha
+
+    from .serving_policy import ServingLog, dream, serving_policy
 
     parser = _parser("dream", "Learn group width, joining and gather wait from logged traffic (RSI4)")
     parser.add_argument("--capacity", type=int, default=8, help="the backend's group capacity to dream within")
@@ -1171,12 +1181,17 @@ def dream_cmd(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     store = ProductStore(args.state_dir)
     records = ServingLog(store.root).read()
-    policy, evidence = dream(records, load_policy(store.root), capacity=args.capacity)
+    if not 1 <= args.capacity <= 32:
+        parser.error("--capacity must be in 1..32")
+    policy, evidence = dream(records, serving_policy(store.root), capacity=args.capacity)
+    proposal = None
     if not args.dry_run and evidence.get("reason") is None:
-        save_policy(store.root, policy, evidence)
-    _print({"policy": {"max_width": policy.max_width, "join": policy.join, "gather_ms": policy.gather_ms,
-                       "source": policy.source}, "stored": not args.dry_run and evidence.get("reason") is None,
-            "evidence": evidence})
+        proposal = experience.Memory(experience.directory(store.root)).append(
+            "serving.dream.proposal", {"capacity": args.capacity, "trace_sha256": sha(encode(records))},
+            {"policy": asdict(policy), "evidence": evidence, "simulation": True, "activation_allowed": False},
+        )
+    _print({"policy": asdict(policy), "stored": proposal is not None, "proposal_id": proposal,
+            "simulation": True, "activation_allowed": False, "evidence": evidence})
     return 0
 
 

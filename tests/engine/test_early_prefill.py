@@ -207,3 +207,17 @@ def test_native_packed_early_emission_matches_full_logits(monkeypatch):
         assert e.early_tokens and e.free_slots() == 4
     finally:
         e.close()
+
+
+def test_recurrent_trial_refuses_partial_compact_dispatch_even_with_correct_answers(monkeypatch):
+    engine, lib, _, calls = packed(monkeypatch)
+    engine.recurrent = True
+    engine.pack = False
+    monkeypatch.setenv("IRONMULE_GGML_REDUCTION_TRIAL", "1")
+    assert engine._check_argmax()
+    assert [seq for _, _, seq in calls[-1]] == [2] * 35 + [0] * 13
+    # Row 8 goes through the full logits path. Token 7 remains correct but this
+    # cannot qualify an experiment measuring exclusively compact outputs.
+    lib.ironmule_get_argmax_token = Function(lambda ctx, row: -1 if row == 8 else lib.outputs[row])
+    assert engine._check_argmax() is None
+    assert engine.full_fallback_rows == 1

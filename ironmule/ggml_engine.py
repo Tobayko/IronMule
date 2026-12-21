@@ -554,7 +554,122 @@ class SharedPool:
                 "kept": len(self.kept), "shared_tokens": self.shared_tokens}
 
 
+def _recurrent_model(lib, model):
+    """Hybrid attention also has sequence state that cannot be trimmed like KV."""
+    return any(probe(model) for name in ("llama_model_is_hybrid", "llama_model_is_recurrent")
+               if callable(probe := getattr(lib, name, None)))
+
+
+def _attention_params(lib, params, enabled):
+    # ctypes permits assigning unknown attributes. Writing the old bool on a
+    # modern context silently leaves native attention set to AUTO.
+    if hasattr(params, "flash_attn_type"):
+        params.flash_attn_type = (lib.LLAMA_FLASH_ATTN_TYPE_ENABLED if enabled
+                                  else lib.LLAMA_FLASH_ATTN_TYPE_DISABLED)
+    else:
+        params.flash_attn = bool(enabled)
+
+
+def _short_limit() -> int:
+    value = os.environ.get("IRONMULE_MOE_SHORT", "0")
+    if value not in ("0", "3", "4") or (value != "0" and os.environ.get("IRONMULE_MOE_TRIPLE") == "1"):
+        raise ValueError("invalid or conflicting recurrent prefill widths")
+    return int(value)
+
+
+def _lead_trial() -> int:
+    value = os.environ.get("IRONMULE_MOE_LEAD", "0")
+    if (value not in ("0", "1", "2", "3")
+            or (value != "0" and (_short_limit() or os.environ.get("IRONMULE_MOE_TRIPLE") == "1"))):
+        raise ValueError("invalid or conflicting recurrent lead trial")
+    if value == "3":
+        from .mixed_policy import SPLIT
+
+        if os.environ.get("IRONMULE_MOE_LEAD_PROTOCOL") != SPLIT:
+            raise ValueError("unbound shallow recurrent lead trial")
+    return int(value)
+
+
+def _bin_trial() -> bool:
+    value = os.environ.get("IRONMULE_MOE_BINS")
+    if value is None:
+        return False
+    if (value != "late-bins-v1" or _lead_trial() or _short_limit()
+            or os.environ.get("IRONMULE_MOE_TRIPLE", "0") != "0"):
+        raise ValueError("invalid or conflicting recurrent late-bin trial")
+    return True
+
+
+def _cohort_trial() -> int:
+    value = os.environ.get("IRONMULE_MOE_COHORT")
+    if value is None:
+        return 0
+    if (value not in ("5", "6", "7", "8") or _bin_trial() or _lead_trial() or _short_limit()
+            or os.environ.get("IRONMULE_MOE_TRIPLE", "0") != "0"):
+        raise ValueError("invalid or conflicting recurrent cohort trial")
+    return int(value)
+
+
+def _join_trial() -> bool:
+    value = os.environ.get("IRONMULE_MOE_JOIN")
+    if value is None:
+        return False
+    if (value != "1" or _cohort_trial() or _bin_trial() or _lead_trial() or _short_limit()
+            or os.environ.get("IRONMULE_MOE_TRIPLE", "0") != "0"):
+        raise ValueError("invalid or conflicting recurrent join trial")
+    return True
+
+
+def _odd_trial() -> bool:
+    value = os.environ.get("IRONMULE_MOE_ODD")
+    if value is None:
+        return False
+    if (value != "1" or _join_trial() or _cohort_trial() or _bin_trial() or _lead_trial() or _short_limit()
+            or os.environ.get("IRONMULE_MOE_TRIPLE", "0") != "0"
+            or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1"
+            or os.environ.get("IRONMULE_GGML_PREFILL_BATCH") != "1"):
+        raise ValueError("invalid or conflicting recurrent odd triple trial")
+    return True
+
+
+def _late_pair_trial() -> bool:
+    value = os.environ.get("IRONMULE_MOE_LATE_PAIR")
+    if value is None:
+        return False
+
+    from . import wave_policy
+
+    if (value != wave_policy.LATE_PAIR
+            or any(os.environ.get(key) != expected for key, expected in {
+                "IRONMULE_ARGMAX": "1", "IRONMULE_GGML_REDUCTION_TRIAL": "1",
+                "IRONMULE_GGML_PREFILL_BATCH": "1", "IRONMULE_MOE_BURST": "1",
+                "IRONMULE_MOE_GATHER": "0", "IRONMULE_MOE_TRIPLE": "0",
+            }.items())
+            or os.environ.get("IRONMULE_MOE_ORDERED", "0") != "0"
+            or _lead_trial() or _short_limit()
+            or any(key in os.environ for key in ("IRONMULE_MOE_COHORT", "IRONMULE_MOE_JOIN", "IRONMULE_MOE_ODD"))):
+        raise ValueError("invalid or unbound recurrent late pair trial")
+    return True
+
+
+def _handoff_trial() -> bool:
+    value = os.environ.get("IRONMULE_MOE_HANDOFF")
+    if value is None:
+        return False
+    if (value != "cold-regroup-v1" or any(os.environ.get(key) != expected for key, expected in {
+            "IRONMULE_ARGMAX": "1", "IRONMULE_GGML_REDUCTION_TRIAL": "1",
+            "IRONMULE_GGML_PREFILL_BATCH": "1", "IRONMULE_MOE_BURST": "1",
+            "IRONMULE_MOE_GATHER": "0", "IRONMULE_MOE_TRIPLE": "0",
+            "IRONMULE_MOE_ORDERED": "0",
+    }.items()) or _lead_trial() or _short_limit()
+            or any("IRONMULE_MOE_" + key in os.environ
+                   for key in ("LATE_PAIR", "ODD", "JOIN", "COHORT", "BINS"))):
+        raise ValueError("invalid or unbound recurrent cold handoff trial")
+    return True
+
+
 class GgmlEngine:
+    recurrent = False
     observer: Callable[[int, int, int, float], None] | None = None  # AG10: (rows, prompt, kv, seconds) of each step
     prefill_batch = False
     prefill_batch_long = False
@@ -566,6 +681,27 @@ class GgmlEngine:
     early_tokens = compact_rows = full_fallback_rows = 0
     _early_prefill = False
     _prompt_batch = None
+    _moe_prompt_batch = None
+    _moe_ordered = False
+    _moe_burst = _moe_triple = False
+    _moe_lead = 0
+    moe_leads = 0
+    _moe_bins = False
+    moe_bin_moves = 0
+    _moe_cohort = 0
+    moe_cohort_deferrals = 0
+    _moe_join = False
+    moe_join_steps = moe_join_early = moe_join_late = 0
+    _moe_odd = _moe_late_pair = False
+    moe_late_pair_checks = moe_late_pairs = 0
+    _moe_handoff = False
+    moe_handoff_checks = moe_handoff_initial = moe_handoff_early = 0
+    moe_handoff_arrived = moe_handoff_joint = 0
+    moe_handoff_events: list[dict[str, Any]] | None = None
+    _moe_short = 0
+    moe_short_triples = moe_short_quads = 0
+    moe_column_calls = moe_ordered_steps = 0
+    moe_triples = moe_bursts = 0
     gpu_layers = 0
     kg4_scope = None
     pool: "SharedPool | None" = None
@@ -602,8 +738,16 @@ class GgmlEngine:
         self.model = model or L.llama_model_load_from_file(str(gguf).encode(), mparams)
         if not self.model:
             raise ValueError(f"llama.cpp could not load {gguf}")
-        self.threads, self.max_rows, self.speculate = threads, max_rows, speculate
-        self.prefix_reuse = PREFIX_REUSE
+        self.recurrent = _recurrent_model(L, self.model)
+        if self.recurrent and (shared or draft_gguf):
+            if self._owns_model:
+                L.llama_model_free(self.model)
+            raise ValueError("recurrent GGUF models require independent sequences without a draft model")
+        self.threads, self.max_rows = threads, max_rows
+        # The default recurrent state has no historical snapshots. Never rewind
+        # an accepted prefix or roll back rejected speculative tokens.
+        self.speculate = speculate and not self.recurrent
+        self.prefix_reuse = PREFIX_REUSE and not self.recurrent
         self.prompt_tokens = self.reused_tokens = 0
         self._lock = threading.Lock()
         self.shared = bool(shared)  # SP1: one pool, prefixes shared; `seqs * seq_ctx` cells, up to `cap` running
@@ -677,8 +821,13 @@ class GgmlEngine:
         early = (self.pack and self.seqs >= 2 and fn.subscribe is not None
                  and os.environ.get("IRONMULE_EARLY_PREFILL") == "1")
         lengths = (35, 13) if early else (48,)
+        sequences = list(enumerate(lengths))
+        trial = os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
+        if trial and self.recurrent and self.seqs >= 3:
+            # Exercise gaps, sparse outputs and native reordering before trusting compact IDs.
+            sequences = [(2, 35), (0, 13)]
         rows = [((bos + (j + seq) % 7) % self.n_vocab, j, seq, j % 9 == 8 or j + 1 == length)
-                for seq, length in enumerate(lengths) for j in range(length)]
+                for seq, length in sequences for j in range(length)]
         notified = []
         before = self.compact_rows
         try:
@@ -693,6 +842,8 @@ class GgmlEngine:
             self._argmax_only = None
             self._clear()
         if full != fast or self.compact_rows == before:
+            return None
+        if trial and self.compact_rows - before != len(full):
             return None
         if early:
             expected = list(zip((i for i, row in enumerate(rows) if row[3]), full, strict=True))
@@ -937,13 +1088,27 @@ class GgmlEngine:
                                     and seqs == 32 and seq_ctx == 2048 and not shared and not kv_unified and flash_attn):
             raise ValueError("larger physical batches require the isolated split-KV long-prompt study")
         self.pack = PACK and bool(self.gpu_layers) and not shared and not kv_unified
+        moe_trial = (self.recurrent and bool(self.gpu_layers) and not shared and not kv_unified
+                     and os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1")
+        paired_trial = moe_trial and not self.pack and not self.prefill_batch_long
+        self._moe_short = _short_limit() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
+        self._moe_lead = _lead_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
+        self._moe_bins = paired_trial and self.prefill_batch and not self.prefix_reuse and _bin_trial()
+        self._moe_cohort = _cohort_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
+        self._moe_join = paired_trial and self.prefill_batch and not self.prefix_reuse and _join_trial()
+        self._moe_odd = _odd_trial() and paired_trial and self.prefill_batch and not self.prefix_reuse
+        self._moe_late_pair = (_late_pair_trial() and paired_trial and seqs == 16
+                               and self.prefill_batch and not self.prefix_reuse and not self.speculate)
+        self._moe_handoff = (_handoff_trial() and paired_trial and seqs == 16
+                             and self.prefill_batch and not self.prefix_reuse and not self.speculate)
         logical = seq_ctx
         if self.pack:  # PK1: one call carries a step's prompts; its micro-batch as set (or llama.cpp's 512)
             logical = max(seq_ctx, PACK_TOKENS)
             physical = min(logical, UBATCH or physical)
         params.n_ctx, params.n_batch, params.n_ubatch = seqs * seq_ctx, logical, physical
         params.n_seq_max, params.n_threads, params.n_threads_batch = ids, threads, threads
-        params.flash_attn, params.kv_unified = bool(flash_attn), bool(kv_unified)  # GG1: measured at the first start
+        _attention_params(L, params, flash_attn)
+        params.kv_unified = bool(kv_unified)
         if DEFRAG > 0:  # KVD1: llama.cpp compacts the cache when holes reach this share of its attended range
             params.defrag_thold = DEFRAG
         if kv_f32:  # GG1, second amendment: the KV cache in full precision (GGML_TYPE_F32) instead of f16
@@ -968,9 +1133,19 @@ class GgmlEngine:
         self.admission_ubatch = physical
         self.batch_cap = max(logical, self.max_rows)
         self.batch = L.llama_batch_init(self.batch_cap, 0, seqs)
-        if self.pack:
+        self._moe_ordered = moe_trial and os.environ.get("IRONMULE_MOE_ORDERED") == "1"
+        self._moe_burst = paired_trial and os.environ.get("IRONMULE_MOE_BURST") == "1"
+        self._moe_triple = paired_trial and os.environ.get("IRONMULE_MOE_TRIPLE") == "1"
+        moe_packed = moe_trial and not TRACE and os.environ.get("IRONMULE_MOE_PACKED") == "1"
+        self._moe_prompt_batch = None
+        if self.pack or moe_packed:
             from .ggml_batch import PromptBatch
-            self._prompt_batch = PromptBatch.create(type(self.batch), self.batch_cap)
+
+            writer = PromptBatch.create(type(self.batch), self.batch_cap)
+            if self.pack:
+                self._prompt_batch = writer
+            if moe_packed:
+                self._moe_prompt_batch = writer
         self.policy = StepPolicy(self.max_rows) if self.speculate else None
         if self.speculate and COLLECTIVE and getattr(self, "collective", None) is None:
             from .speculation import CollectiveIndex
@@ -1206,13 +1381,89 @@ class GgmlEngine:
             first = picks[-1] if picks else first
         return first
 
+    def _short_width(self, fresh: list[tuple[int, Job, int]], start: int, length: int) -> int:
+        """Bound a cold rectangle and avoid leaving one prompt after a full group."""
+        cap = min(self._moe_short, min(512, self.admission_ubatch, self.seq_ctx) // length)
+        if cap <= 1:
+            return 1
+        # Only the next two neighbours beyond the cap can affect this decision.
+        first = fresh[start][0]
+        run = 1
+        for seq, job, keep in fresh[start + 1:start + cap + 2]:
+            if keep or seq != first + run or len(job.ids) != length:
+                break
+            run += 1
+        return cap - 1 if cap > 2 and run == cap + 1 else min(cap, run)
+
+    def _odd_starts(self, fresh: list[tuple[int, Job, int]]) -> set[int]:
+        """One triple at the head of each cold odd run crossing 128 prompt rows."""
+        if (self._moe_odd is not True or len(fresh) < 3 or self._moe_short or self._moe_triple
+                or self._moe_join or self._moe_bins or self._moe_cohort or self._moe_lead
+                or not self.recurrent or not self.gpu_layers or not self.prefill_batch or self.prefill_batch_long
+                or self.settings.get("kv_unified") is not False or self.pack or self.prefix_reuse or self._kept
+                or self.pool is not None or self.policy is not None or self.pilot is not None or self.drafter is not None
+                or getattr(self, "_argmax_only", None) is None or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+                or any(not 0 <= seq < self.seqs or seq != fresh[0][0] + i or keep or job.reused or job.hardware_probe
+                       or job.tokens or job.first_ns or job.passed_over or job.reason is not None
+                       for i, (seq, job, keep) in enumerate(fresh))):
+            return set()
+        starts = set()
+        limit = min(512, self.seq_ctx, self.admission_ubatch)
+        i = 0
+        while i < len(fresh):
+            length = len(fresh[i][1].ids)
+            end = i + 1
+            while end < len(fresh) and len(fresh[end][1].ids) == length:
+                end += 1
+            if 43 <= length <= 64 and 3 * length <= limit and end - i >= 3 and (end - i) % 2:
+                starts.add(i)
+            i = end
+        return starts
+
+    @staticmethod
+    def _cold_late_pair_job(job: Job) -> bool:
+        return (not job.hardware_probe and not job.tokens and not job.reused and not job.passed_over
+                and not job.first_ns and job.early_token is None and job.reason is None
+                and (job.cancelled is None or not job.cancelled()))
+
+    def _late_pair_ready(self, fresh: list[tuple[int, Job, int]]) -> bool:
+        """Only extend one cold, rectangular three-stream prompt wave."""
+        if (self._moe_late_pair is not True or len(fresh) != 3 or self.seqs != 16
+                or not self.recurrent or not self.gpu_layers or not self.prefill_batch or not self._moe_burst
+                or self.prefill_batch_long or self.pack or self._moe_ordered or self._moe_short
+                or self._moe_lead or self._moe_triple or self._moe_cohort or self._moe_join or self._moe_odd
+                or self.settings.get("kv_unified") is not False or self.prefix_reuse or self._kept
+                or self.pool is not None or self.policy is not None or self.pilot is not None or self.drafter is not None
+                or getattr(self, "_argmax_only", None) is None or PROMPT_BUDGET or getattr(self, "admission_budgets", None)):
+            return False
+        start, first, _ = fresh[0]
+        length = len(first.ids)
+        return (0 <= start <= 12 and 64 < length <= min(512, self.seq_ctx, self.admission_ubatch) // 2
+                and all(seq == start + i and keep == 0 and len(job.ids) == length and job.limit == first.limit
+                        and self._cold_late_pair_job(job) for i, (seq, job, keep) in enumerate(fresh)))
+
     def _prefill_groups(self, fresh: list[tuple[int, Job, int]]):
         """Adjacent KV stream IDs with equally long uncached suffixes can share rectangular native batches."""
+        # On the 35B recurrent fixture larger rectangles changed a greedy
+        # continuation. Only the explicit reduction trial uses this cap.
+        pairs = self.recurrent and os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
+        odd = self._odd_starts(fresh) if pairs and self._moe_odd else ()
         start = 0
         while start < len(fresh):
+            if start in odd:
+                yield fresh[start:start + 3]
+                start += 3
+                continue
             seq, job, keep = fresh[start]
             length = len(job.ids) - keep
+            if pairs and self._moe_short and not keep and 1 < length <= 64:
+                end = start + self._short_width(fresh, start, length)
+                yield fresh[start:end]
+                start = end
+                continue
             end = start + 1
+            pair_cap = (3 if self._moe_triple and not keep and 128 <= length <= 170
+                        and 3 * length <= min(512, self.admission_ubatch) else 2)
             widths = (self.prefill_long_shapes or {}).get(length, ()) if self.prefill_batch_long else ()
             if self.prefill_batch_long:
                 # The machine's receipt names the cold rectangles its holdout and measured workload exercised.
@@ -1222,10 +1473,14 @@ class GgmlEngine:
                     continue
             while length > 1 and end < len(fresh) and (end - start + 1) * length <= self.seq_ctx:
                 next_seq, other, kept = fresh[end]
+                if pairs and (end - start >= pair_cap or (end - start == 2 and kept)):
+                    break
                 if self.prefill_batch_long and (kept or end - start >= max(widths)):
                     break
                 if next_seq != seq + end - start or len(other.ids) - kept != length:
                     break
+                if kept:
+                    pair_cap = 2
                 end += 1
             if self.prefill_batch_long:
                 end = start + max((width for width in widths if width <= end - start), default=1)
@@ -1233,14 +1488,28 @@ class GgmlEngine:
             start = end
 
     def _group_prefill(self, group: list[tuple[int, Job, int]]) -> list[int]:
-        rows = [(job.ids[pos], pos, seq, pos + 1 == len(job.ids))
-                for seq, job, keep in group for pos in range(keep, len(job.ids))]
+        if self._moe_odd and len(group) > 2 and (len(group) != 3 or self._odd_starts(group) != {0}):
+            raise ValueError("invalid odd triple rectangle")
+        columns = (len(group) == 2 or ((self._moe_triple or self._moe_odd) and len(group) == 3)
+                   or 3 <= len(group) <= self._moe_short)
+        writer = self._moe_prompt_batch if columns else None
+        if writer is None:
+            rows = [(job.ids[pos], pos, seq, pos + 1 == len(job.ids))
+                    for seq, job, keep in group for pos in range(keep, len(job.ids))]
+            row_count = len(rows)
+        else:
+            batch, outputs = writer.fill(group)
+            row_count = batch.n_tokens
         observer = self.observer
         if observer is not None:
             started = time.perf_counter()
-        picks = self._decode(rows)
+        if writer is None:
+            picks = self._decode(rows)
+        else:
+            picks = self._decode_batch(batch, outputs)
+            self.moe_column_calls += 1
         if observer is not None:
-            observer(0, len(rows), sum(keep for _, _, keep in group), time.perf_counter() - started)
+            observer(0, row_count, sum(keep for _, _, keep in group), time.perf_counter() - started)
         if self.prefill_batch_long:
             if len(group) == 2:
                 self.prefill_long_pairs += 1
@@ -1248,7 +1517,12 @@ class GgmlEngine:
                 self.prefill_long_quads += 1
         self.prefill_batch_calls += 1
         self.prefill_batch_prompts += len(group)
-        self.prefill_batch_rows += len(rows)
+        self.prefill_batch_rows += row_count
+        if self._moe_triple and len(group) == 3:
+            self.moe_triples += 1
+        if self._moe_short or self._moe_odd:
+            self.moe_short_triples += int(len(group) == 3)
+            self.moe_short_quads += int(len(group) == 4)
         return picks
 
     def _pack_prefill(self, group: list[tuple[int, Job, int]]) -> list[int]:
@@ -1322,28 +1596,86 @@ class GgmlEngine:
         self.pack_rows += total
         return picks
 
-    def check_prefill_batch(self, ids: list[int]) -> dict[str, Any]:
-        """Compare the same real greedy requests with grouping disabled and enabled on this context."""
+    def check_prefill_batch(self, ids: list[int], *, report: bool = False) -> dict[str, Any]:
+        """Compare the same real greedy requests with grouping disabled and enabled.
+
+        The explicit odd trial can report its first failing shape and reason.
+        The report never includes prompts, completions, token IDs, or stop text.
+        """
+        if type(report) is not bool or report and (
+                self._moe_odd is not True or self._moe_short or self._moe_triple):
+            raise ValueError("prefill diagnosis requires the explicit odd trial")
+
+        def failure(reason, length, width, calls=0):
+            result = {"matches": False, "calls": calls}
+            if report:
+                result["diagnosis"] = {"reason": reason, "length": length, "width": width}
+            return result
+
         limit = 8
         width = min(self.seqs, 8)
         length = min(33, self.seq_ctx // 2, self.seq_ctx - limit)
         if width < 2 or length < 2:
-            return {"matches": False, "calls": 0}
+            return failure("unsupported_shape", length, width)
         prompts = [ids[i * length:(i + 1) * length] for i in range(width)]
         if any(len(p) != length for p in prompts):
+            if report:
+                return failure("missing_input", length, width)
             raise ValueError("insufficient tokens for the grouped prefill gate")
         enabled = self.prefill_batch
         outputs = []
         calls = self.prefill_batch_calls
+        triples = self.moe_triples
         try:
-            for mode in (False, True):
-                self._clear()
-                self.prefill_batch = mode
-                jobs = [Job(prompt, limit) for prompt in prompts]
-                self.run(jobs)
-                outputs.append([(job.tokens, job.reason) for job in jobs])
-            valid = all(tokens and stop in ("length", "eos") for tokens, stop in outputs[0])
-            return {"matches": valid and outputs[0] == outputs[1], "calls": self.prefill_batch_calls - calls}
+            groups = [prompts]
+            if self._moe_triple:
+                if self.seqs < 3 or self.seq_ctx < 149 + limit:
+                    return {"matches": False, "calls": 0}
+                long_ids = (ids * ((447 + len(ids) - 1) // len(ids)))[:447]
+                groups.append([long_ids[i:i + 149] for i in range(0, 447, 149)])
+            if self._moe_short:
+                if width < self._moe_short:
+                    return {"matches": False, "calls": 0}
+                groups.extend(prompts[:count] for count in range(3, self._moe_short + 1) if count != width)
+            if self._moe_odd:
+                # Preserve the original 33-token gate. Exercise the new native
+                # rectangle separately at both boundaries and on the observed shape.
+                offset = width * length
+                for size in (43, 55, 64):
+                    if width < 3 or self.seq_ctx < size + limit:
+                        return failure("unsupported_shape", size, 3)
+                    if offset + 3 * size > len(ids):
+                        return failure("missing_input", size, 3)
+                    groups.append([ids[offset + i * size:offset + (i + 1) * size] for i in range(3)])
+                    offset += 3 * size
+            for group in groups:
+                outputs.clear()
+                before = self.moe_short_triples, self.moe_short_quads
+                for mode in (False, True):
+                    self._clear()
+                    self.prefill_batch = mode
+                    jobs = [Job(prompt, limit) for prompt in group]
+                    self.run(jobs)
+                    outputs.append([(job.tokens, job.reason) for job in jobs])
+                if self._moe_short and 3 <= len(group) <= self._moe_short:
+                    hits = (self.moe_short_triples - before[0], self.moe_short_quads - before[1])
+                    if hits != ((1, 0) if len(group) == 3 else (0, 1)):
+                        return {"matches": False, "calls": self.prefill_batch_calls - calls}
+                if self._moe_odd and (self.moe_short_triples - before[0], self.moe_short_quads - before[1]) != (
+                        int(len(group) == 3 and len(group[0]) >= 43), 0):
+                    return failure("dispatch", len(group[0]), len(group), self.prefill_batch_calls - calls)
+                if (outputs[0] != outputs[1]
+                        or not all(tokens and stop in ("length", "eos") for tokens, stop in outputs[0])):
+                    if not report:
+                        return {"matches": False, "calls": self.prefill_batch_calls - calls}
+                    reason = "tokens" if (any(not tokens for arm in outputs for tokens, _ in arm)
+                                          or any(a[0] != b[0] for a, b in zip(*outputs, strict=True))) else "stop"
+                    return failure(reason, len(group[0]), len(group), self.prefill_batch_calls - calls)
+            result = {"matches": not self._moe_triple or self.moe_triples > triples,
+                      "calls": self.prefill_batch_calls - calls}
+            if report:
+                result["diagnosis"] = None
+            return result
         finally:
             self.prefill_batch = enabled
             self._clear()
@@ -1354,6 +1686,157 @@ class GgmlEngine:
 
     def _slots(self) -> int:
         return self.pool.slots() if self.pool is not None else len(self._free)
+
+    def _lead_size(self, count: int) -> bool:
+        # Recheck after cancellation. Modes 2 and 3 select deep and shallow queues.
+        return (1 < count < self._slots()
+                and (self._moe_lead == 1 or (self._moe_lead == 2 and 4 * count > self.seqs)
+                     or (self._moe_lead == 3 and count <= 4 and 4 * count <= self.seqs)))
+
+    def _lead_width(self, queue: list[Job], budget: int) -> int:
+        """One short native call before admitting arrivals, only on a partial cold wave."""
+        if (not self._lead_size(len(queue)) or self._moe_short or self._moe_triple
+                or not self.recurrent or not self.prefill_batch or self.prefix_reuse or self._kept
+                or self.pool is not None or self.policy is not None or self.drafter is not None
+                or self.pilot is not None or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+                or any(j.hardware_probe or not 2 <= len(j.ids) <= 64 or len(j.ids) + j.limit > self.seq_ctx
+                       for j in queue)):
+            return 0
+        lengths = [len(j.ids) for j in queue]
+        if len(set(lengths)) == 1:
+            return 0
+        width = 2 if lengths[0] == lengths[1] else 1
+        # A lead must defer work that would otherwise start now.
+        if sum(lengths[:width + 1]) > budget or width * lengths[0] > min(self.seq_ctx, self.admission_ubatch):
+            return 0
+        return width
+
+    def _late_bins(self, active: dict[int, Job],
+                   fresh: list[tuple[int, Job, int]]) -> list[tuple[int, Job, int]]:
+        """Give late arrivals' longest bin the free slots next to the first wave's longest bin."""
+        n = len(active)
+        if (not self._moe_bins or n < 2 or len(fresh) < 2 or n + len(fresh) > self.seqs
+                or self.settings.get("kv_unified") is not False or self._moe_lead or self._moe_short or self._moe_triple
+                or not self.recurrent or not self.gpu_layers or not self.prefill_batch or self.prefill_batch_long
+                or self.pack or self.prefix_reuse or self._kept or self.pool is not None or self.policy is not None
+                or self.drafter is not None or self.pilot is not None or getattr(self, "_argmax_only", None) is None
+                or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+                or sorted(active) != list(range(n)) or self._free != list(range(n + len(fresh), self.seqs))
+                or any(seq != n + i or keep or job.tokens or job.first_ns
+                       for i, (seq, job, keep) in enumerate(fresh))
+                or any(len(job.tokens) != 1 or not job.first_ns for job in active.values())):
+            return fresh
+        first = [active[seq] for seq in range(n)]
+        late = [job for _, job, _ in fresh]
+        if any(job.hardware_probe or job.reused or job.passed_over or job.reason is not None
+               or not 2 <= len(job.ids) <= 64 for job in first + late):
+            return fresh
+        head = [len(job.ids) for job in first]
+        tail = [len(job.ids) for job in late]
+        if head != sorted(head) or tail != sorted(tail) or head[-1] != tail[-1] or tail[0] == tail[-1]:
+            return fresh
+        # All of these slots have been claimed, none has received its first row. Never move a live state.
+        if any(self.L.llama_memory_seq_pos_max(self.memory, seq) != -1 for seq, _, _ in fresh):
+            raise RuntimeError("claimed recurrent stream still holds state")
+        # split_equal needs consecutive live IDs. Keep admission and prefill order, and assign each equal-length
+        # bin an ascending run of IDs so every original pair is still a pair. Only the order of the bins changes.
+        moved = fresh.copy()
+        for seq, i in enumerate(sorted(range(len(tail)), key=tail.__getitem__, reverse=True), n):
+            moved[i] = (seq, late[i], 0)
+        self.moe_bin_moves += 1
+        return moved
+
+    def _handoff_start(self, queue: list[Job], budget: int) -> list[Job]:
+        """Issue one short cold prefill while retaining the rest for the next admission."""
+        if (self._moe_handoff is not True or self.seqs != 16 or not 2 <= len(queue) < 16
+                or not self._moe_burst or self._moe_ordered or self._moe_bins or self._moe_join
+                or self._moe_lead or self._moe_cohort or self._moe_short or self._moe_triple
+                or self._moe_late_pair or self._moe_odd or not self.recurrent or not self.gpu_layers
+                or self.settings.get("kv_unified") is not False or not self.prefill_batch
+                or self.prefill_batch_long or self.prefix_reuse or self._kept or self.pack
+                or self.pool is not None or self.pilot is not None or self.policy is not None
+                or self.drafter is not None or self.collective is not None or self.kg4_scope is not None
+                or getattr(self, "pad_to", None) or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+                or getattr(self, "_argmax_only", None) is None or self.full_fallback_rows
+                or self._free != list(range(16)) or len({id(j) for j in queue}) != len(queue)
+                or any(not 2 <= len(j.ids) <= 64 or type(j.limit) is not int or not 2 <= j.limit <= 64
+                       or len(j.ids) + j.limit > self.seq_ctx or j.finished_ns
+                       or not self._cold_late_pair_job(j) for j in queue)):
+            return []
+        lengths = [len(j.ids) for j in queue]
+        if (lengths != sorted(lengths) or lengths[0] == lengths[-1] or sum(lengths) > budget
+                or 2 * lengths[-1] > min(self.seq_ctx, self.batch_cap, self.admission_ubatch)):
+            return []
+        if len(queue) == 2:
+            return queue[:1]
+        if lengths[::2] == lengths[1::2]:  # every job already has a partner
+            return []
+        for i in range(len(queue) - 1):
+            if lengths[i] == lengths[i + 1]:
+                return queue[i:i + 2]
+        return []
+
+    def _record_handoff(self, event, slots):
+        """Retain bounded anonymous slot evidence only after the second admission."""
+        self.moe_handoff_checks += 1
+        self.moe_handoff_initial += len(event["initial"])
+        self.moe_handoff_early += len(event["early"])
+        self.moe_handoff_arrived += len(event["arrived"])
+        self.moe_handoff_joint += len(slots)
+        self.moe_handoff_events = (self.moe_handoff_events or [])[-63:] + [dict(event, joint=len(slots), slots=slots)]
+
+    def _join_ready(self, order: list[int], fresh: list[tuple[int, Job, int]], active: dict[int, Job],
+                    *, handoff=False) -> bool:
+        """Only extend the first decode after all the new prompts have delivered their first token."""
+        early, total = len(order), len(active)
+        if handoff:
+            if self._moe_handoff is not True or early not in (1, 2) or not fresh:
+                return False
+        elif self._moe_join is not True or not 3 <= early <= 15 or len(fresh) < 2:
+            return False
+        if (total != early + len(fresh) or total > min(16, self.seqs, self.batch_cap, self.admission_ubatch)
+                or self._moe_lead or self._moe_bins or self._moe_cohort or self._moe_short or self._moe_triple
+                or not self.recurrent or not self.gpu_layers or self.settings.get("kv_unified") is not False
+                or not self.prefill_batch or self.prefill_batch_long or self.pack or self.prefix_reuse or self._kept
+                or self.pool is not None or self.policy is not None or self.drafter is not None or self.pilot is not None
+                or self.collective is not None or getattr(self, "pad_to", None) or PROMPT_BUDGET
+                or getattr(self, "admission_budgets", None) or getattr(self, "_argmax_only", None) is None
+                or self.full_fallback_rows or order != list(range(early))
+                or self._free != list(range(total, self.seqs))
+                or any(keep or seq != i or active.get(seq) is not job
+                       for i, (seq, job, keep) in enumerate(fresh, early))):
+            return False
+        return all(not j.hardware_probe and not j.reused and not j.passed_over and j.reason is None
+                   and j.first_ns and not j.finished_ns and j.early_token is None and len(j.tokens) == 1
+                   and 2 <= len(j.ids) <= 64 and type(j.limit) is int and 2 <= j.limit <= 64
+                   and (j.cancelled is None or not j.cancelled()) for j in active.values())
+
+    def _cohort_pairs(self, queue: list[Job], budget: int) -> list[Job]:
+        """Return the complete pairs to run now, leaving each odd tail for one normal admission."""
+        if (type(self._moe_cohort) is not int or not 5 <= self._moe_cohort <= 8
+                or abs(len(queue) - self._moe_cohort) > 1 or len(queue) >= self.seqs
+                or self._moe_lead or self._moe_bins or self._moe_short or self._moe_triple
+                or not self.recurrent or not self.gpu_layers or self.settings.get("kv_unified") is not False
+                or not self.prefill_batch or self.prefill_batch_long or self.pack or self.prefix_reuse or self._kept
+                or self.pool is not None or self.policy is not None or self.drafter is not None or self.pilot is not None
+                or getattr(self, "_argmax_only", None) is None or self._free != list(range(self.seqs))
+                or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+                or any(j.hardware_probe or j.passed_over or j.reused or j.tokens or j.first_ns or j.reason is not None
+                       or not 2 <= len(j.ids) <= 64 or len(j.ids) + j.limit > self.seq_ctx for j in queue)):
+            return []
+        lengths = [len(j.ids) for j in queue]
+        if (lengths != sorted(lengths) or lengths[0] == lengths[-1] or sum(lengths) > budget
+                or 2 * lengths[-1] > min(self.admission_ubatch, self.seq_ctx)):
+            return []
+        ready = []
+        unmatched = None
+        for job in queue:
+            if unmatched is None or len(unmatched.ids) != len(job.ids):
+                unmatched = job
+            else:
+                ready.extend((unmatched, job))
+                unmatched = None
+        return ready if len(ready) < len(queue) else []
 
     # --- serving ------------------------------------------------------------------------------------------------------
     def run(self, jobs: list[Job], admit: Callable[[int], list[Job]] | None = None) -> list[Job]:
@@ -1398,7 +1881,9 @@ class GgmlEngine:
                     and self.L.llama_memory_seq_rm(self.memory, seq, held, -1)):
                 kept = (job.ids + job.tokens)[:held]
             else:
-                self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+                cleared = self.L.llama_memory_seq_rm(self.memory, seq, -1, -1)
+                if self.recurrent and not cleared:
+                    raise RuntimeError("could not release recurrent sequence state")
                 kept = None
             active.pop(seq, None)
             with self._lock:
@@ -1439,6 +1924,19 @@ class GgmlEngine:
         fresh: list[tuple[int, Job, int]] = []
         decision = {"cap": 1 << 30, "budget": 1 << 30, "draft": True}
         arrived = 0
+        try_lead = self._moe_lead and streams and admit is not None
+        try_bins = self._moe_bins and streams and admit is not None and not self._kept
+        try_cohort = self._moe_cohort and streams and admit is not None
+        try_join = self._moe_join and streams and admit is not None and not self._kept
+        try_handoff = self._moe_handoff and streams and admit is not None
+        next_handoff = None
+        deferred = False
+
+        def admission_room() -> int:
+            # The waiting suffix already belongs to this run and needs its own slots.
+            reserved = len(pending) if deferred else 0
+            return max(0, min(self._slots(), decision["cap"] - len(active)) - reserved)
+
         scope = self.kg4_scope
         if scope is not None:
             scope.begin()
@@ -1448,11 +1946,16 @@ class GgmlEngine:
                     ctx = (sum(len(j.ids) + len(j.tokens) for j in active.values()) / len(active)) if active else 0.0
                     decision = self.pilot.decide(len(active), len(pending), sum(len(j.ids) for j in pending), ctx)
 
-                def room() -> int:
-                    return max(0, min(self._slots(), decision["cap"] - len(active)))
-
-                if admit is not None and room():
-                    more = admit(room())
+                # Only a new cohort arriving after the first token can change its slot assignment.
+                late_wave = try_bins and len(active) >= 2 and len(active) == len(served)
+                handoff, next_handoff = next_handoff, None
+                if admit is not None and admission_room():
+                    room = admission_room()
+                    more = admit(room)
+                    if handoff is not None:
+                        if len(more) > room or len({id(j) for j in served + more}) != len(served) + len(more):
+                            raise RuntimeError("invalid cold handoff admission")
+                        handoff["arrived"] = sorted(len(j.ids) for j in more)
                     served.extend(more)
                     pending.extend(more)
                     arrived += len(more)
@@ -1464,8 +1967,8 @@ class GgmlEngine:
                         if len(pending) > 1:  # PK1-B: the window opened on a burst
                             limit, quiet = max(limit, GATHER_BURST_S), max(quiet, GATHER_BURST_QUIET_S)
                         # SV2 (2026-11-23): a burst that already fills every free sequence has nothing to wait for
-                        while time.monotonic() - started_wait < limit and room() and len(pending) < self._slots():
-                            got = admit(room())
+                        while time.monotonic() - started_wait < limit and admission_room() and len(pending) < self._slots():
+                            got = admit(admission_room())
                             now = time.monotonic()
                             if got:
                                 served.extend(got)
@@ -1498,6 +2001,7 @@ class GgmlEngine:
                         budget = self.batch_cap
                 proposed = withheld = 0
                 limited = False
+                normal_budget = budget
                 if not active and len(pending) > 1 and getattr(self, "admission_budgets", None):
                     from .compare_learning import shape
 
@@ -1507,13 +2011,53 @@ class GgmlEngine:
                         if local is not None and local < budget and sum(len(j.ids) for j in pending) > local:
                             withheld = budget - local
                             budget = proposed = local
+                # Requests arriving during the very first prefill can still belong to the
+                # same burst. Never widen the prompt budget once a stream is decoding.
+                burst = (self._moe_burst and self.prefill_batch and len(pending) > 1
+                         and all(len(job.tokens) <= 1 for job in active.values())
+                         and self.pilot is None and not PROMPT_BUDGET and not proposed
+                         and all(len(job.ids) <= min(512, self.admission_ubatch) // 2 for job in pending))
+                if burst:
+                    budget = self.seqs * self.seq_ctx
                 observed = None
                 if (admission_observer is not None and cohort is None and not active and 2 <= len(pending) <= 64
                         and all(not j.hardware_probe and j.limit == pending[0].limit for j in pending)):
                     # The same actual admission boundary the runtime rule can influence.
                     observed = (time.monotonic_ns(), tuple(pending))
-                for job in sorted(pending, key=lambda j: (j.passed_over < PASSED_OVER, len(j.ids))):
-                    if job.cancelled is not None and job.cancelled():
+                queue = sorted(pending, key=lambda j: (j.passed_over < PASSED_OVER, len(j.ids)))
+                lead = 0
+                if try_handoff:
+                    try_handoff = False
+                    # The next ordinary poll can see work received during this one
+                    # prefill. Keep untouched jobs pending, with their slots reserved.
+                    start = self._handoff_start(queue, budget) if burst and not active else []
+                    if start:
+                        next_handoff = {"initial": [len(j.ids) for j in queue],
+                                        "early": [len(j.ids) for j in start], "arrived": []}
+                        queue = start
+                check_lead = try_lead and not active and self._lead_size(len(queue))
+                check_cohort = try_cohort and not active and abs(len(queue) - self._moe_cohort) <= 1
+                try_lead = try_cohort = False
+                defer_odd = False
+                if check_lead or check_cohort:
+                    # Check cancellation once before counting ready pairs or reserving any slots.
+                    live = []
+                    for job in queue:
+                        if job.cancelled is not None and job.cancelled():
+                            job.reason, job.finished_ns = "cancelled", time.monotonic_ns()
+                            pending.remove(job)
+                        else:
+                            live.append(job)
+                    if check_lead:
+                        lead = self._lead_width(live, budget)
+                        queue = live[:lead] if lead else live
+                    else:
+                        ready = self._cohort_pairs(live, budget)
+                        defer_odd = bool(ready)
+                        queue = ready or live
+                deferred = bool(lead or defer_odd or next_handoff)
+                for job in queue:
+                    if not (check_lead or check_cohort) and job.cancelled is not None and job.cancelled():
                         job.reason, job.finished_ns = "cancelled", time.monotonic_ns()
                         pending.remove(job)
                         continue
@@ -1554,6 +2098,11 @@ class GgmlEngine:
                     self.prompt_tokens += len(job.ids)
                     self.reused_tokens += keep
                     fresh.append((seq, job, keep))
+                if late_wave and not pending and len(served) == len(active) + len(fresh):
+                    try_bins = False
+                    fresh = self._late_bins(active, fresh)
+                if burst and budget < self.seqs * self.seq_ctx - normal_budget:
+                    self.moe_bursts += 1
                 # Count a rule only if it delayed a prompt the original budget could fit.
                 # A Pilot cap, a full KV pool or prefix reuse can leave the rule inert.
                 if limited:
@@ -1563,10 +2112,12 @@ class GgmlEngine:
                 if fresh and learning is not None and decision["threads"] != self.threads:
                     self.set_threads(decision["threads"])  # includes separate prefills issued before the main decode
                 if not active and not fresh:
+                    if handoff is not None:
+                        self._record_handoff(handoff, [])
                     if pending:
                         raise RuntimeError("no request fits the idle engine")
                     if admit is not None:
-                        more = admit(room())
+                        more = admit(admission_room())
                         if more:
                             served.extend(more)
                             pending.extend(more)
@@ -1722,8 +2273,11 @@ class GgmlEngine:
                             active.update((sq, other) for sq, other, _ in fresh if other.reason is None)
                             raise
 
+                    late_pair = (admit is not None and not order and not pending and len(served) == 3
+                                 and self._late_pair_ready(fresh))
+                    compact_before = self.compact_rows
                     singles = []
-                    delayed_groups = {} if self.prefill_batch_long else None
+                    delayed_groups = {} if self.prefill_batch_long or self._moe_ordered else None
                     for group in self._prefill_groups(fresh):
                         if len(group) == 1:
                             singles.extend(group)
@@ -1734,12 +2288,58 @@ class GgmlEngine:
                             # Dispatch the rectangle when the incumbent would have reached its first member.
                             singles.append(group[0])
                             delayed_groups[group[0][0]] = group
+                    # The first pair has already delivered. Sample ingress once before the singleton
+                    # starts. Only one compatible newcomer may take the next physical stream here.
+                    if (late_pair and len(singles) == 1 and self.compact_rows == compact_before + 2
+                            and all(len(job.tokens) == 1 and job.first_ns and job.reason != "cancelled"
+                                    for _, job, _ in fresh[:2])):
+                        seq, waiting, _ = singles[0]
+                        next_seq = seq + 1
+                        room_to_admit = admission_room()
+                        if (room_to_admit and next_seq in self._free and self._cold_late_pair_job(waiting)
+                                and self._argmax_only is not None):
+                            self.moe_late_pair_checks += 1
+                            more = admit(room_to_admit)
+                            served.extend(more)
+                            pending.extend(more)
+                            arrived += len(more)
+                            if waiting.cancelled is not None and waiting.cancelled():
+                                finish(seq, waiting, "cancelled", keep=False)
+                                singles = []
+                            elif len(more) == 1:
+                                other = more[0]
+                                if (len(other.ids) == len(waiting.ids) and other.limit == waiting.limit
+                                        and self._cold_late_pair_job(waiting) and self._cold_late_pair_job(other)):
+                                    with self._lock:
+                                        self._claim(next_seq, 0)
+                                    added = (next_seq, other, 0)
+                                    fresh.append(added)
+                                    pending.pop()
+                                    self.prompt_tokens += len(other.ids)
+                                    deliver_group([singles[0], added])
+                                    singles = []
+                                    if self.compact_rows != compact_before + 4:
+                                        raise RuntimeError("late pair requires compact argmax for both prompts")
+                                    self.moe_late_pairs += 1
+                    if late_pair and len(singles) == 1:
+                        # The first delivery itself can cancel the waiting job
+                        # and make the poll ineligible. Release its claimed slot.
+                        seq, waiting, _ = singles[0]
+                        if waiting.cancelled is not None and waiting.cancelled():
+                            finish(seq, waiting, "cancelled", keep=False)
+                            singles = []
                 # With independent multi-token stream calls there is nothing to batch
                 # beside the first prompt. Holding it for the final decode makes the
                 # shortest request wait for all the longer ones. Keep single-row joins.
                 separate = (streams and not order and (not self.prefill_batch or self.prefill_batch_long)
                             and len(singles) > 1
                             and all(len(job.ids) - keep > 1 for _, job, keep in singles))
+                # Preserve the scheduler's fresh order, including unmatched prompts
+                # at the front of a paired wave. Active one-token joins stay intact.
+                if self._moe_ordered and delayed_groups is not None:
+                    if delayed_groups and len(singles) > len(delayed_groups):
+                        self.moe_ordered_steps += 1
+                    separate |= not order
                 for seq, job, keep in singles:
                     if delayed_groups and seq in delayed_groups:
                         deliver_group(delayed_groups[seq])
@@ -1753,9 +2353,31 @@ class GgmlEngine:
                     else:  # too long to share this call: its own prefill first
                         active[seq] = job
                         take(seq, job, self._prefill(job.ids, seq, keep))
+                # The ordinary admission poll and every prefill above stay in their original order.
+                # While those prompts ran the early streams' first tokens were waiting in rows.
+                # Append the late streams' first tokens once, in place, before that same native call.
+                joined = 0
+                joint_slots = []
+                if (try_join or handoff is not None) and order:
+                    try_join = False
+                    if (fresh and not pending and not batched and len(active) == len(served)
+                            and len(order) == decode_rows == len(rows)
+                            and (handoff is None or len(order) == len(handoff["early"]))
+                            and self._join_ready(order, fresh, active, handoff=handoff is not None)):
+                        joined = len(fresh)
+                        for seq, job, _ in fresh:
+                            rows.append((job.tokens[0], len(job.ids), seq, True))
+                            order.append(seq)
+                            offers.append(([], 0))
+                            ks.append(0)
+                            real.append(0)
+                        decode_rows = len(rows)
+                        if handoff is not None:
+                            joint_slots = [len(active[seq].ids) for seq in order]
                 prompt_rows = len(rows) - decode_rows
                 fillers: list[tuple[int, int]] = []
-                if streams and order and not batched and max(order) - min(order) + 1 > len(order):
+                # A recurrent stream cannot rewind the placeholder rows below.
+                if streams and not self.recurrent and order and not batched and max(order) - min(order) + 1 > len(order):
                     # KG3: llama.cpp splits a call over KV streams into a pass per run of consecutive sequence ids; a
                     # free id between running ones gets placeholder rows (the BOS token past what its stream holds,
                     # no logits), removed again after the step, so the step stays one pass. Computed after this
@@ -1833,6 +2455,16 @@ class GgmlEngine:
                     active[seq] = job
                     take(seq, job, picks[at])
                     at += 1
+                if lead and len(fresh) == lead and all(job.first_ns for _, job, _ in fresh):
+                    self.moe_leads += 1
+                if defer_odd and len(fresh) == len(queue) and all(job.first_ns for _, job, _ in fresh):
+                    self.moe_cohort_deferrals += 1
+                if handoff is not None:
+                    self._record_handoff(handoff, joint_slots if not self.full_fallback_rows else [])
+                elif joined:
+                    self.moe_join_steps += 1
+                    self.moe_join_early += len(order) - joined
+                    self.moe_join_late += joined
                 if self.pool is not None:  # SP1: what every running sequence's cells hold now
                     with self._lock:
                         for seq, job in active.items():
@@ -1884,10 +2516,31 @@ class GgmlEngine:
                 "threadpool_poll": POLL if self._threadpool else None,
                 "threads": self.threads, "sequences": self.seqs,
                 "sequence_tokens": self.seq_ctx, "steps": self.steps,
+                "recurrent": self.recurrent,
                 "prefill_batch": {"enabled": self.prefill_batch, "calls": self.prefill_batch_calls,
                                   "mode": ("long-444" if self.prefill_batch_long else "all") if self.prefill_batch else "off",
                                   **({"long_shape_hits": {"2": self.prefill_long_pairs, "4": self.prefill_long_quads}}
                                      if self.prefill_batch_long else {}),
+                                  **({"moe_column_calls": self.moe_column_calls}
+                                     if self._moe_prompt_batch is not None else {}),
+                                  **({"moe_ordered_steps": self.moe_ordered_steps} if self._moe_ordered else {}),
+                                  **({"moe_triples": self.moe_triples} if self._moe_triple else {}),
+                                  **({"moe_leads": self.moe_leads} if self._moe_lead else {}),
+                                  **({"moe_bin_moves": self.moe_bin_moves} if self._moe_bins else {}),
+                                  **({"moe_cohort_deferrals": self.moe_cohort_deferrals} if self._moe_cohort else {}),
+                                  **({"moe_join_steps": self.moe_join_steps, "moe_join_early": self.moe_join_early,
+                                      "moe_join_late": self.moe_join_late} if self._moe_join else {}),
+                                  **({"moe_short_triples": self.moe_short_triples,
+                                      "moe_short_quads": self.moe_short_quads} if self._moe_short or self._moe_odd else {}),
+                                  **({"moe_bursts": self.moe_bursts} if self._moe_burst else {}),
+                                  **({"moe_late_pair_checks": self.moe_late_pair_checks,
+                                      "moe_late_pairs": self.moe_late_pairs} if self._moe_late_pair else {}),
+                                  **({"moe_handoff_checks": self.moe_handoff_checks,
+                                      "moe_handoff_initial": self.moe_handoff_initial,
+                                      "moe_handoff_early": self.moe_handoff_early,
+                                      "moe_handoff_arrived": self.moe_handoff_arrived,
+                                      "moe_handoff_joint": self.moe_handoff_joint,
+                                      "moe_handoff_events": self.moe_handoff_events or []} if self._moe_handoff else {}),
                                   "prompts": self.prefill_batch_prompts, "rows": self.prefill_batch_rows},
                 **({"pack": {"calls": self.pack_calls, "prompts": self.pack_prompts, "rows": self.pack_rows,
                              "ubatch": self.admission_ubatch, "batch": self.batch_cap,
@@ -1939,8 +2592,8 @@ class GgmlEngine:
             self.L.llama_free(self.ctx)
             self.ctx = None
 
-    def kv_cell_bytes(self) -> int:
-        """Bytes one KV cell (one token of one sequence) takes in every layer: K and V of every KV head, f16 or f32."""
+    def kv_cell_bytes(self, context: int | None = None) -> int:
+        """Effective bytes per token, including fixed recurrent state at this context length."""
         def meta(key: str) -> str | None:
             buf = __import__("ctypes").create_string_buffer(256)
             n = self.L.llama_model_meta_val_str(self.model, key.encode(), buf, len(buf))
@@ -1952,8 +2605,23 @@ class GgmlEngine:
         k_len = int(meta(f"{arch}.attention.key_length") or fallback)
         v_len = int(meta(f"{arch}.attention.value_length") or k_len)
         if self.settings.get("kv_q8"):  # Q8_0: 34 bytes per 32 values
-            return layers * kv_heads * ((k_len + 31) // 32 + (v_len + 31) // 32) * 34
-        return layers * kv_heads * (k_len + v_len) * (4 if self.settings.get("kv_f32") else 2)
+            unit = kv_heads * ((k_len + 31) // 32 + (v_len + 31) // 32) * 34
+        else:
+            unit = kv_heads * (k_len + v_len) * (4 if self.settings.get("kv_f32") else 2)
+        if self.recurrent and arch in ("qwen35", "qwen35moe"):
+            from .ggml_memory import qwen35_memory
+
+            context = self.seq_ctx if context is None else context
+            inner, state, groups, conv = (
+                int(meta(f"{arch}.ssm.{name}") or 0)
+                for name in ("inner_size", "state_size", "group_count", "conv_kernel")
+            )
+            # The native metadata API omits layer masks. Use an upper bound
+            # that also covers models whose masks override the default layout.
+            per_sequence = qwen35_memory(layers, unit, context, inner=inner,
+                                         state=state, groups=groups, conv=conv)
+            return -(-per_sequence // context)
+        return layers * unit
 
 
 SETTINGS = tuple({"flash_attn": fa, "kv_unified": unified, "kv_f32": f32}
@@ -2010,7 +2678,9 @@ def autotune(gguf: str, steps: int = 24, repeats: int = 3) -> dict[str, Any]:
                     times.append(time.perf_counter() - started)
                 rates[str(width)] = width * steps / statistics.median(times)
             rows.append({**setting, "tokens_per_s": rates, "score": math.sqrt(rates[str(wide)] * rates["1"])})
-            if not reuse:
+            # Reopen only the context for a recurrent model. Loading all MoE
+            # experts for every layout can dominate the actual measurements.
+            if not reuse and not getattr(engine, "recurrent", False):
                 current, engine = engine, None
                 current.close()
     finally:
@@ -2168,8 +2838,17 @@ def measure_widths(gguf: str, settings: dict[str, bool], seq_ctx: int, widths: S
                 out["rates"][str(width)] = width * steps / statistics.median(times)
                 out["step_s"][str(width)] = statistics.median(times) / steps
                 ones = []  # AG10: one row on the same context, the agent's world model's other end
-                for _ in range(repeats):
-                    engine.L.llama_memory_seq_rm(engine.memory, 0, len(prompt) + steps, -1)
+                for repeat in range(repeats):
+                    if getattr(engine, "recurrent", False):
+                        if repeat:
+                            # Recreate the same predecessor state outside the
+                            # timer. A recurrent memory cannot rewind a suffix.
+                            engine._clear()
+                            prefix = prompt + [prompt[k % len(prompt)] for k in range(steps)]
+                            for seq in range(width):
+                                engine._decode([(t, j, seq, j == len(prefix) - 1) for j, t in enumerate(prefix)])
+                    else:
+                        engine.L.llama_memory_seq_rm(engine.memory, 0, len(prompt) + steps, -1)
                     started = time.perf_counter()
                     for k in range(steps):
                         engine._decode([(prompt[k % len(prompt)], len(prompt) + steps + k, 0, True)])
@@ -2249,7 +2928,7 @@ os.environ["IRONMULE_PK2"] = "0"
 from ironmule.ggml_engine import GgmlEngine
 data = json.loads(sys.stdin.read())
 engine = GgmlEngine(sys.argv[1], seqs=1, seq_ctx=256, speculate=False, kernel_mask=False, **data["settings"])
-print(json.dumps({"cell_bytes": engine.kv_cell_bytes()}))
+print(json.dumps({"cell_bytes": engine.kv_cell_bytes(data.get("seq_ctx"))}))
 engine.close()
 """
 
@@ -2341,7 +3020,7 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
         except (OSError, ValueError, IndexError, subprocess.SubprocessError):
             return None
 
-    cell = child(CELL_CHILD, {"settings": settings})
+    cell = child(CELL_CHILD, {"settings": settings, "seq_ctx": seq_ctx})
     record: dict[str, Any] = {"seq_ctx": seq_ctx, "memory_available": available, "memory_total": total,
                               "memory": "gpu" if on_gpu else "host",
                               "model_bytes": model_bytes, "gain_rule": WIDTH_GAIN, "machine": machine_key(),
@@ -2442,6 +3121,8 @@ def machine_key() -> str:
     trial = trial_identity()
     if trial:
         binding["prefill_trial"] = trial
+    if os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1":
+        binding["reduction_trial"] = "fixed_streams_recurrent_pairs_v2"
     if "IRONMULE_PK6" in os.environ:
         binding["pk6"] = os.environ["IRONMULE_PK6"]
     if DRAFT_GROUP:
@@ -2530,7 +3211,7 @@ if data.get("check_prefill_batch"):
         grouped = engine.check_prefill_batch(ids)
 engine.close()
 print(json.dumps({"nll": rows, "facts": facts, "repeat": repeat, "kg5_launches": dispatched,
-                  "prefill_batch": grouped, "prefill_calls": prefill_calls}))
+                  "prefill_batch": grouped, "prefill_calls": prefill_calls, "recurrent": engine.recurrent}))
 """
 
 
@@ -2593,6 +3274,23 @@ def gate_key(snapshot: str, gguf: str) -> str:
                                      _kernel_digest()]
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "1":
         shape_key.append("grouped-split-kv-prefill-v1")
+        if os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1":
+            shape_key.extend(name for name in ("IRONMULE_MOE_TRIPLE", "IRONMULE_MOE_BURST")
+                             if os.environ.get(name) == "1")
+            if short := _short_limit():
+                shape_key.append(["cold-short-v1", short])
+            if lead := _lead_trial():
+                shape_key.append(f"mixed-lead-v{lead}")
+            if _bin_trial():
+                shape_key.append("late-bins-v1")
+            if target := _cohort_trial():
+                shape_key.append(["mixed-cohort-v1", target])
+            if _join_trial():
+                shape_key.append("joined-decode-v1")
+            if _odd_trial():
+                shape_key.append("odd-short-triples-v1")
+            if _handoff_trial():
+                shape_key.append("cold-regroup-v1")
     if os.environ.get("IRONMULE_GGML_PREFILL_BATCH") == "long-444":
         shape_key.append(["long-prefill.v1", file_sha256(str(Path(__file__).with_name("long_prefill_gate.py"))),
                           file_sha256(str(Path(__file__).with_name("long_prefill_study.py")))])
@@ -2628,11 +3326,14 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     stored = cache / f"{key}.json"
     # A fresh worker in the opposite benchmark order may reuse its own content-matched gate.
     experimental = os.environ.get("IRONMULE_KG5") == "1"
+    reduction_trial = os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
     batch_mode = os.environ.get("IRONMULE_GGML_PREFILL_BATCH")
     prefill_batch = (batch_mode == "1" or (batch_mode == "long-444" and cuda_kernel_device())) and gpu_layers() > 0
     shape = os.environ.get("IRONMULE_KG5_SHAPE") == KG5_SHAPE
     cacheable = _kernel_digest() is not None and (not experimental or bool(_kg5_files()))
-    if cacheable and stored.exists():
+    # Recompute trial acceptance from digest-checked per-child checkpoints.
+    # A cached aggregate "passes" field alone cannot qualify this experiment.
+    if cacheable and not reduction_trial and stored.exists():
         try:
             kept = json.loads(stored.read_text())
             optional_failed = any("error" in (kept.get(k) or {}) for k in ("streams", "shared"))
@@ -2661,6 +3362,14 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
                       "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "0", "IRONMULE_GGML_UBATCH": "0",
                       "IRONMULE_CUBLAS_MIN_ROWS": "0", "IRONMULE_ROTATE": "0",
                       "IRONMULE_LT_PLAN": "", "IRONMULE_LT_LIB": ""} if stock else env)
+        if stock:
+            # The reference explicitly disables batching. It cannot inherit
+            # a candidate flag that requires the grouped prefill path.
+            child_env.pop("IRONMULE_MOE_ODD", None)
+            child_env.pop("IRONMULE_MOE_LATE_PAIR", None)
+            child_env.pop("IRONMULE_MOE_HANDOFF", None)
+        if stock and reduction_trial:
+            child_env["IRONMULE_ARGMAX"] = "0"
         # GR3 (2026-11-22): the gate's children run with llama.cpp's one-row CUDA graphs. Multi-row graphs
         # (IRONMULE_CUDA_GRAPHS_ROWS) leave the tokens unchanged (A100, Qwen3-32B: the same greedy tokens with and
         # without) but ran the tuning child, which opens several contexts in one process, out of an A100's 80 GB.
@@ -2740,9 +3449,13 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         # reference can serve. A generated or explicit experimental kernel still needs its own gate.
         skipped = diag.sanitize({**diag.make("acceptance", "skipped_uninformative_reference"),
                                  "reference_factual": tallies})
-        if experimental or trial or prefill_batch or os.environ.get("IRONMULE_KG_LIB"):
+        if reduction_trial or experimental or trial or prefill_batch or os.environ.get("IRONMULE_KG_LIB"):
             return failure(skipped, ran=True, tried=[])
         tune = {"order": [DEFAULT_SETTINGS], "measured": []}
+    elif reduction_trial:
+        # Keep the attention and KV plan fixed across independently qualified
+        # controls and generated reductions. Every arm still runs check().
+        tune = {"order": [{**DEFAULT_SETTINGS, "flash_attn": True}], "measured": []}
     else:
         tune, error = checkpoint.stage(folder, {"role": "tuning"}, lambda: child(TUNE_CHILD, gguf), completed, valid_tune)
         if tune is None:
@@ -2813,14 +3526,15 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
             diag.candidate(row, OPTION_BOUND, experimental, role)]})}
 
     shared = None
-    if fa1_version() >= 3 or gpu_layers() > 0:
+    recurrent = reference.get("recurrent", False)
+    if not recurrent and (fa1_version() >= 3 or gpu_layers() > 0):
         shared = probe({**chosen["settings"], "flash_attn": True, "kv_unified": True}, "shared")
     streams = None
     if gpu_layers() > 0:
         streams = probe({**chosen["settings"], "flash_attn": True, "kv_unified": False}, "streams")
     if model_identity() != original:
         return failure(diag.make("model_changed", "model_changed"))
-    result = {"ran": True, "shared": shared, "streams": streams,
+    result = {"ran": True, "shared": shared, "streams": streams, "recurrent": recurrent,
               **{k: chosen[k] for k in ("ratio", "interval", "chunks", "passes")},
               "settings": chosen["settings"], "tried": tried, "tuning": tune["measured"], "machine": machine_key(),
               "reference": "llama.cpp's default setting on the same GGUF", "bound": OPTION_BOUND,

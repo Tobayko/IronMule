@@ -4,9 +4,23 @@ from __future__ import annotations
 
 import json
 
-from ironmule_product.serving_policy import (CostModel, ServingLog, ServingPolicy, dream, fit, load_policy,
-                                             save_policy, simulate)
-from tests.engine.test_product_group_scheduler import _Session, _StreamingTransport, _request, _service, _watch
+from ironmule_product.serving_policy import (
+    CostModel,
+    ServingLog,
+    ServingPolicy,
+    dream,
+    fit,
+    load_policy,
+    save_policy,
+    simulate,
+)
+from tests.engine.test_product_group_scheduler import (
+    _request,
+    _service,
+    _Session,
+    _StreamingTransport,
+    _watch,
+)
 
 COST = CostModel(prefill_s_per_token=0.002, round_s={1: 0.010, 2: 0.012, 4: 0.016, 8: 0.024})
 
@@ -52,8 +66,9 @@ def test_dream_keeps_the_policy_without_enough_log_and_never_picks_a_worse_p95()
         records.append({"arrive": t, "start": t, "first": t + 0.1, "end": t + 1.5, "prompt_tokens": 50,
                         "new_tokens": 128, "width": 1 + i % 4})
     policy, evidence = dream(records, current)
+    assert policy.max_width <= 8 or policy == current
     assert evidence["chosen"]["p95_ttft_s"] <= evidence["current"]["p95_ttft_s"]
-    assert evidence["chosen"]["tok_s"] >= 0.97 * evidence["current"]["tok_s"]
+    assert evidence["chosen"]["tok_s"] >= evidence["current"]["tok_s"]
 
 
 def test_the_log_skips_bad_lines(tmp_path):
@@ -100,3 +115,81 @@ def test_a_completed_request_is_logged_with_its_group_width(tmp_path):
     rows = ServingLog(tmp_path).read()
     assert len(rows) == 2 and {r["width"] for r in rows} == {2}
     assert all(r["arrive"] <= r["start"] <= r["first"] <= r["end"] for r in rows)
+
+
+def test_dream_is_advisory_and_ignores_legacy_file_when_serving(tmp_path, capsys, monkeypatch):
+    from ironmule import experience
+    from ironmule_product import cli
+    from ironmule_product.serving_policy import serving_policy, stored_policy_exists
+
+    monkeypatch.delenv("IRONMULE_EXPERIENCE_DIR", raising=False)
+    legacy = ServingPolicy(2, True, 400, "dream")
+    path = save_policy(tmp_path, legacy)
+    original = path.read_bytes()
+    assert load_policy(tmp_path) == legacy
+    assert serving_policy(tmp_path) == ServingPolicy()
+    assert not stored_policy_exists(tmp_path)
+    log = ServingLog(tmp_path)
+    for i in range(12):
+        t = i * .5
+        log.append({"arrive": t, "start": t, "first": t + .1, "end": t + 1,
+                    "prompt_tokens": 40, "new_tokens": 10, "width": 1})
+    recommended = ServingPolicy(3, False, 50, "dream")
+    monkeypatch.setattr("ironmule_product.serving_policy.dream", lambda *args, **kwargs: (recommended, {}))
+    args = ["--state-dir", str(tmp_path), "--capacity", "3"]
+    assert cli.dream_cmd([*args, "--dry-run"]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert not preview["stored"] and preview["proposal_id"] is None
+    assert not experience.directory(tmp_path).exists()
+    assert cli.dream_cmd(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["stored"] and not result["activation_allowed"]
+    memory = experience.Memory(experience.directory(tmp_path))
+    row, = memory.entries(kind="serving.dream.proposal")
+    assert row["id"] == result["proposal_id"]
+    assert row["payload"]["simulation"] and not row["payload"]["activation_allowed"]
+    memory.verify()
+    assert path.read_bytes() == original
+    manual = ServingPolicy(2, False, 50, "manual")
+    save_policy(tmp_path, manual)
+    assert serving_policy(tmp_path) == manual
+
+
+def test_dream_deduplicates_effective_widths_and_vetoes_tradeoffs(monkeypatch):
+    calls = []
+
+    def predicted(arrivals, policy, cost, capacity):
+        calls.append((policy.max_width, policy.join, policy.gather_ms))
+        if policy.source == "default":
+            return {"tok_s": 100, "p95_ttft_s": 2, "max_ttft_s": 3}
+        if policy.gather_ms == 50:
+            return {"tok_s": 99, "p95_ttft_s": 1, "max_ttft_s": 2}
+        if policy.gather_ms == 150:
+            return {"tok_s": 120, "p95_ttft_s": 1, "max_ttft_s": 4}
+        return {"tok_s": 120, "p95_ttft_s": 3, "max_ttft_s": 3}
+
+    monkeypatch.setattr("ironmule_product.serving_policy.simulate", predicted)
+    records = [{"arrive": i, "start": i, "first": i + .1, "end": i + 1,
+                "prompt_tokens": 40, "new_tokens": 10, "width": 1} for i in range(8)]
+    current = ServingPolicy()
+    policy, evidence = dream(records, current, capacity=3)
+    assert policy == current
+    assert evidence["reason"] == "no simulated improvement"
+    assert len(set(calls[1:])) == len(calls[1:]) == evidence["candidates"] == 17
+    assert {width for width, *_ in calls[1:]} == {1, 2, 3}
+
+
+def test_log_rejects_nonfinite_times_and_invalid_utf8_before_dream(tmp_path):
+    log = ServingLog(tmp_path)
+    row = {"arrive": 1, "start": 2, "first": 3, "end": 4, "prompt_tokens": 2, "new_tokens": 2, "width": 2}
+    for defect in ({"arrive": float("nan")}, {"first": 5}, {"new_tokens": True}, {"width": 0}):
+        log.append({**row, **defect})
+    with log.path.open("ab") as stream:
+        stream.write(b"null\n[]\n\xff\n")
+    log.append(row)
+    assert log.read() == [row]
+
+
+def test_simulation_does_not_decode_an_already_completed_single_token():
+    stats = simulate([(0., 10, 1)], ServingPolicy(1), COST)
+    assert stats["tok_s"] == 50 and stats["max_ttft_s"] == .02
