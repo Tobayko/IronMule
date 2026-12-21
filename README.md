@@ -103,6 +103,21 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · Load-dependent CUDA reduction on A6000 with AMD EPYC 7543
+
+**G1 qualified again. All three G2 candidates were rejected.** IronMule checked 2,544 responses across four trials, including both controls and repeated tasks. All matched. Each column below uses the stronger original control for that metric. There is no matching 35B vLLM result.
+
+| Original → local G1 | A, B, AA | B, A, AA |
+| --- | ---: | ---: |
+| Regular output tokens/s | 348.77 → 410.56 (+17.71%) | 343.40 → 407.31 (+18.61%) |
+| Four clients, output tokens/s | 278.10 → 320.13 | 271.57 → 318.94 |
+| Mixed output tokens/s | 88.85 → 110.30 (+24.15%) | 93.60 → 107.56 (+14.92%) |
+| Mixed P95 time to first token | 488.32 → 378.86 ms | 484.27 → 369.48 ms |
+
+The first candidate improved mixed throughput by 5.86% and 3.77% against its own G1 controls. It regressed at two and eight clients and cut the overall median time to first token by only 0.59% in one order. The other candidates lost mixed throughput in both orders. All three cut four-client P95 time to first token by 2.06% to 3.06%.
+
+The isolated CUDA reduction took 6.16% and 6.00% less time at exactly eight output rows. The new path ran during eight-client copy requests and never fired in the mixed workload. The mixed gains cannot be attributed to that kernel.
+
 #### 21 December 2026 · Selective prompt triples on A6000 with Intel Xeon Gold 6342
 
 **G1 remains qualified.** IronMule tested whether grouping three short prompts could reduce the wait for the last first token. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
