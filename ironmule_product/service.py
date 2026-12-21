@@ -846,7 +846,9 @@ class ProductService:
         learned dispatch's width (LD1)."""
         self._group_refused, self._gather_waited_ns = False, 0
         self._strategy_gather_last_ms = 0
-        fixed_schedule = gather_ms is None and width is None and first.replay is None
+        # Lightweight policy sessions can omit replay metadata. Only an explicit
+        # idle replay state admits the private worker's fixed-schedule options.
+        fixed_schedule = gather_ms is None and width is None and getattr(first, "replay", ...) is None
         dispatch, decide = self.dispatch, self._shortest_first()
         if decide is not None:
             with self._lock:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import deque
 import queue
 import threading
+from types import SimpleNamespace
 
 from ironmule_product.service import ProductService, _Session
 from ironmule_product.serving_policy import ServingPolicy
@@ -535,3 +536,22 @@ def test_attested_trial_gather_only_waits_to_complete_an_odd_pair(monkeypatch):
     first.deadline = 0.
     assert service._group_for(first) == [first]
     assert len(waited) == 1
+
+
+def test_private_schedule_requires_explicit_idle_replay_state(monkeypatch):
+    service = _service(_Transport())
+    seen = []
+
+    def choice(depth, capacity):
+        seen.append((depth, capacity))
+        return None, False
+
+    monkeypatch.setattr(service, "_strategy_choice", choice)
+    first = SimpleNamespace(request=_request("unknown"))
+    assert service._group_for(first) == [first]
+    first.replay = {"phase": "control"}
+    assert service._group_for(first) == [first]
+    assert not seen
+    first.replay = None
+    assert service._group_for(first) == [first]
+    assert len(seen) == 1
