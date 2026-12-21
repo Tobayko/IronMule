@@ -103,6 +103,20 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · First-token latency on A6000 with AMD EPYC 7543
+
+**G1 remains qualified.** The original control → G1 figures below use the better control in each order. Throughput is total output tokens per second. There is no matching 35B vLLM result on this GPU.
+
+| HTTP workload | Order 1 (A, B, AA) | Order 2 (B, A, AA) |
+| --- | ---: | ---: |
+| Regular, all loads combined | 380.29 → 414.32 (+8.95%) | 378.81 → 411.29 (+8.57%) |
+| Four concurrent requests | 301.37 → 322.34 (+6.96%) | 300.65 → 320.02 (+6.44%) |
+| 16 concurrent requests | 543.15 → 615.51 | 538.31 → 608.66 |
+| Mixed tasks | 92.90 → 109.00 (+17.33%) | 94.69 → 108.96 (+15.07%) |
+| Mixed median time to first token | 220.37 → 189.08 ms | 218.54 → 181.43 ms |
+
+The search gave more weight to slow first replies. All three successors reduced four-client P95 time to first token in both orders, by 1.56% to 4.10% against G1. The second successor improved mixed throughput by 1.46% and 5.40%, but mixed P95 rose by 0.97% in the second order. Regular throughput gains of 3.91% and 3.47% also missed the 5.57% minimum set by the watcher after the controls varied. All 2,544 HTTP answers passed the task checks. No successor qualified as G2.
+
 #### 20 December 2026 · Partial streaming on A6000 with AMD EPYC 7543
 
 **G1 remains qualified.** IronMule retested the original and G1 on this host. Each cell shows the better original control → G1. Rates are total output tokens per second. These gains are relative to IronMule’s original configuration. A 35B comparison with vLLM is still open.
