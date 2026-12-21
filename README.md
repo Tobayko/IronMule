@@ -103,6 +103,26 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · Selective prompt triples on A6000 with Intel Xeon Gold 6342
+
+**G1 remains qualified.** IronMule tested whether grouping three short prompts could reduce the wait for the last first token. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
+
+| Original control → G1 | A, B, AA | B, A, AA |
+| --- | ---: | ---: |
+| Regular output tokens/s | 344.31 → 374.28 (+8.70%) | 344.66 → 373.96 (+8.50%) |
+| Four clients, output tokens/s | 271.40 → 295.06 (+8.72%) | 273.30 → 294.20 (+7.65%) |
+| 16 clients, output tokens/s | 490.14 → 547.86 (+11.78%) | 487.95 → 549.06 (+12.52%) |
+| Mixed output tokens/s | 83.97 → 96.96 (+15.47%) | 85.33 → 94.75 (+11.04%) |
+| Mixed P95 time to first token | 540.75 → 402.89 ms | 535.77 → 401.74 ms |
+
+| Successor vs. local G1 | Regular tokens/s | Mixed tokens/s | Four-client P95 TTFT | Mixed P95 TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | +4.72% / +4.94% | -3.74% / +0.76% | -2.73% / -2.39% | +7.04% / -7.44% |
+| 2 | +4.25% / +5.05% | -2.86% / +1.32% | -0.32% / +17.22% | +8.13% / +5.58% |
+| 3 | +4.74% / +5.19% | -5.62% / +1.41% | -2.57% / -2.93% | +1.78% / -3.81% |
+
+Each pair follows A/B/AA and B/A/AA relative to the better control in each order. Lower time to first token (TTFT) is better. All 12 direct triple probes failed a separate greedy check, so the three HTTP nominees used pairs. All 2,544 HTTP answers passed. Each nominee lost mixed throughput in the first order. The third also lost 0.88% throughput at four clients in that order. None qualified as G2.
+
 #### 21 December 2026 · Earlier queue dispatch on A6000 with Intel Xeon Gold 6342
 
 **G1 remains qualified.** IronMule tried sending waiting requests to the worker before starting the output readers. Each figure uses the stronger of two controls in its own order. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
