@@ -106,6 +106,12 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 21 December 2026 · Where the A6000 spends time on a prompt
+
+The [35B CUDA profile](docs/KERNEL_PROFILE.md#measured-a6000-profile) found that one fused Q4_K matrix multiplication took **33.98% and 33.94%** of summed prefill kernel time for staged 7+9 requests. The two token-selection kernels together took **0.023%** in each pass. With four parallel copy requests the leading multiplication used a different tile size and took **29.94% and 30.06%**. All 224 responses passed the task checks across the profiled and untraced runs.
+
+Dream nominated the eight-column kernel for isolated tests. Two proposed variants compiled for the A6000. Their GPU speed and correctness remain unmeasured. These are shares of GPU work. There is no new HTTP speedup, G2 qualification or matched 35B vLLM result.
+
 #### 21 December 2026 · A6000 requalification with Intel Xeon E5-2683 v4
 
 **The first generation failed on this host.** All 636 responses matched, including both controls and repeated tasks. The candidate improved regular throughput, but mixed throughput fell 9.18% in the first order. Median time to first token increased at two and four clients in both orders. IronMule kept the original and stopped before the new 2+14 and 7+9 scheduling candidate could run.
@@ -390,6 +396,8 @@ print(trial, journal.verify()["entries"])
 An independent watcher compares the candidate with two fresh runs of the last qualified worker. It checks answer quality, throughput and latency, including time to first token. A pass sets the starting point for the next trial. A veto keeps the current worker. Dream preserves the original and its successors for rollback.
 
 After a hardware switch, previous results can suggest a first candidate. The new GPU must qualify it locally. When both comparison orders show a repeatable first-token slowdown at the same load, Dream can generate another CUDA layout. The [generation guide](docs/GENERATIONS.md) explains how to inspect a run or reopen a verified predecessor after a failure.
+
+The [GPU kernel profiler](docs/KERNEL_PROFILE.md) separates prompt processing from early decoding. It can nominate a repeated bottleneck for isolated CUDA experiments. An [offline comparison with random search](docs/KERNEL_PROFILE.md#does-the-trained-ranking-beat-random-search) found no consistent advantage for the existing reduction ranking. Neither measurement changes serving.
 
 Watch completed comparisons and pending trials in the [local Dream dashboard](docs/GENERATIONS.md#watch-a-study-locally). Run `python -m lab.portable_gpu.dashboard "$WORK/generations"` and open the loopback address it prints.
 

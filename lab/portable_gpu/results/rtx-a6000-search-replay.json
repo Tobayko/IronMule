@@ -1,0 +1,189 @@
+{
+  "curve": [
+    {
+      "all": {
+        "random": {
+          "ratio": 0.9943611106563375,
+          "regression_probability": 0.13725490196078433,
+          "strict_gain_probability": 0.29411764705882354
+        },
+        "ranked": {
+          "ratio": 0.9925042757668339,
+          "regressions": 0,
+          "strict_gains": 2
+        }
+      },
+      "alternatives": 1,
+      "cells_per_host": 40,
+      "eligible": {
+        "random": {
+          "ratio": 0.9893754639958703,
+          "regression_probability": 0.25925925925925924,
+          "strict_gain_probability": 0.5555555555555556
+        },
+        "ranked": {
+          "ratio": 0.9925042757668339,
+          "regressions": 0,
+          "strict_gains": 2
+        }
+      },
+      "oracle_fallback_batches_per_host": 24,
+      "oracle_rows_per_host": 320,
+      "timed_samples_per_host": 840,
+      "warmups_per_host": 40
+    },
+    {
+      "all": {
+        "random": {
+          "ratio": 0.9901712141921158,
+          "regression_probability": 0.22549019607843135,
+          "strict_gain_probability": 0.45588235294117646
+        },
+        "ranked": {
+          "ratio": 0.9777890751253958,
+          "regressions": 0,
+          "strict_gains": 3
+        }
+      },
+      "alternatives": 2,
+      "cells_per_host": 60,
+      "eligible": {
+        "random": {
+          "ratio": 0.9841746669659447,
+          "regression_probability": 0.3333333333333333,
+          "strict_gain_probability": 0.6111111111111112
+        },
+        "ranked": {
+          "ratio": 0.9777890751253958,
+          "regressions": 0,
+          "strict_gains": 3
+        }
+      },
+      "oracle_fallback_batches_per_host": 36,
+      "oracle_rows_per_host": 480,
+      "timed_samples_per_host": 1260,
+      "warmups_per_host": 60
+    },
+    {
+      "all": {
+        "random": {
+          "ratio": 0.9848105889757607,
+          "regression_probability": 0.31484593837535013,
+          "strict_gain_probability": 0.588375350140056
+        },
+        "ranked": {
+          "ratio": 0.9777890751253958,
+          "regressions": 0,
+          "strict_gains": 3
+        }
+      },
+      "alternatives": 4,
+      "cells_per_host": 100,
+      "eligible": {
+        "random": {
+          "ratio": 0.9803363416471463,
+          "regression_probability": 0.35978835978835977,
+          "strict_gain_probability": 0.6375661375661376
+        },
+        "ranked": {
+          "ratio": 0.9777720698764035,
+          "regressions": 0,
+          "strict_gains": 3
+        }
+      },
+      "oracle_fallback_batches_per_host": 60,
+      "oracle_rows_per_host": 800,
+      "timed_samples_per_host": 2100,
+      "warmups_per_host": 100
+    },
+    {
+      "all": {
+        "random": {
+          "ratio": 0.9804481610375846,
+          "regression_probability": 0.35624571506924446,
+          "strict_gain_probability": 0.6368298368298368
+        },
+        "ranked": {
+          "ratio": 0.9798759307143107,
+          "regressions": 1,
+          "strict_gains": 2
+        }
+      },
+      "alternatives": 8,
+      "cells_per_host": 180,
+      "eligible": {
+        "random": {
+          "ratio": 0.9788409173755998,
+          "regression_probability": 0.3333333333333333,
+          "strict_gain_probability": 0.6666666666666666
+        },
+        "ranked": {
+          "ratio": 0.9788310119419732,
+          "regressions": 1,
+          "strict_gains": 2
+        }
+      },
+      "oracle_fallback_batches_per_host": 108,
+      "oracle_rows_per_host": 1440,
+      "timed_samples_per_host": 3780,
+      "warmups_per_host": 180
+    },
+    {
+      "all": {
+        "random": {
+          "ratio": 0.9788310119419732,
+          "regression_probability": 0.3333333333333333,
+          "strict_gain_probability": 0.6666666666666666
+        },
+        "ranked": {
+          "ratio": 0.9788310119419732,
+          "regressions": 1,
+          "strict_gains": 2
+        }
+      },
+      "alternatives": 17,
+      "cells_per_host": 360,
+      "oracle_fallback_batches_per_host": 216,
+      "oracle_rows_per_host": 2880,
+      "timed_samples_per_host": 7560,
+      "warmups_per_host": 360
+    }
+  ],
+  "eligible_count": 9,
+  "equal_gpu_time_verified": false,
+  "held_out": [
+    "tail",
+    "early",
+    "odd"
+  ],
+  "model": "Qwen3.5-35B-A3B-Q4_K_M",
+  "new_gpu_runs": 0,
+  "performance_evidence": false,
+  "primary_alternatives": 1,
+  "ratio_reference": [
+    256,
+    64
+  ],
+  "same_order_as_historical_mean": true,
+  "scope": "retrospective-a6000-reduction-search-v1",
+  "serving_authorized": false,
+  "source": "Independent device split. Equal counts of isolated calibration cells on the original archives. Metric ratios are relative to the 256x64 parent.",
+  "training": [
+    "cuda",
+    "pair",
+    "dual",
+    "adaptive",
+    "stagger-retry",
+    "retained",
+    "join",
+    "fifo"
+  ],
+  "training_cells": 2880,
+  "widths": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ]
+}
