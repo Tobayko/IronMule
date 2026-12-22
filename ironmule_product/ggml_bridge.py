@@ -159,40 +159,55 @@ def _short_counter(engine, strategy) -> Callable[[], int] | None:
     return read
 
 
-def _profile_mmq_counter(engine, strategy) -> Callable[[], tuple[str, str, int]] | None:
-    """Read the selected MMQ header marker and monotonically increasing host submissions."""
+def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]] | None:
+    """Bind the combined private image to both device panels and track host submissions."""
     import ctypes
     import re
 
     panel = os.environ.get("IRONMULE_PROFILE_MMQ")
+    paired = os.environ.get("IRONMULE_PROFILE_PAIR")
     image, mapped = _cuda_image(engine)
     digest = getattr(image, "ironmule_profile_mmq_sha256", None)
     calls = getattr(image, "ironmule_profile_mmq_calls", None)
-    if calls is None and digest is None and (panel is None or strategy is None):
+    copies = getattr(image, "ironmule_profile_pair_calls", None)
+    if calls is None and digest is None and copies is None and (strategy is None or panel is paired is None):
         return None
-    if (not mapped or calls is None or digest is None or not re.fullmatch("[a-f0-9]{64}", panel or "")
+    if (not mapped or calls is None or digest is None or copies is None or panel == paired
+            or not all(re.fullmatch("[a-f0-9]{64}", s or "") for s in (panel, paired))
             or type(strategy) is not dict or any(type(strategy.get(k)) is not int or strategy[k] for k in ("triple", "tile"))
             or "layout" in strategy or getattr(image, "ironmule_width8_calls", None) is not None
             or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1" or getattr(engine, "_argmax_only", None) is None):
         raise ValueError("unbound MMQ profile counter")
     digest.argtypes, digest.restype = [], ctypes.c_char_p
-    calls.argtypes, calls.restype = [], ctypes.c_uint64
-    expected = b"d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f"
+    for counter in (calls, copies):
+        counter.argtypes, counter.restype = [], ctypes.c_uint64
+    expected = b"98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
     lock = threading.Lock()
-    previous = 0
+    from ironmule.ttft_policy import profile_regroup
+
+    regroup = profile_regroup(strategy)
+    previous = (0, 0, 0)
 
     def read():
         nonlocal previous
         with lock:
             if digest() != expected:
                 raise ValueError("MMQ profile header differs from the device-tested header")
-            count = calls()
-            if type(count) is not int or not previous <= count < 2**63:
+            counts = calls(), copies(), engine.profile_regroups if regroup else 0
+            if any(type(n) is not int or not old <= n < 2**63 for n, old in zip(counts, previous, strict=True)):
                 raise ValueError("invalid or decreasing MMQ profile counter")
-            previous = count
-            return expected.decode("ascii"), panel, count
+            previous = counts
+            values = {"profile_mmq_sha256": expected.decode("ascii"), "profile_mmq_panel": panel,
+                      "profile_pair_panel": paired, "profile_mmq_calls": counts[0], "profile_pair_calls": counts[1]}
+            if regroup:
+                values["profile_pair_regroups"] = counts[2]
+            return values
 
-    read()
+    initial = read()
+    if regroup:
+        if initial["profile_pair_regroups"]:
+            raise ValueError("unexpected MMQ regroup history")
+        engine.enable_profile_regroup()
     return read
 
 
@@ -549,10 +564,7 @@ class GgmlBridge:
             summary = dict(summary, prefill_batch={**summary["prefill_batch"], "stripe_calls": striped()})
         profiled = getattr(self, "_profile_mmq_counter", None)
         if profiled is not None:
-            digest, panel, count = profiled()
-            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}),
-                                                   "profile_mmq_panel": panel, "profile_mmq_calls": count,
-                                                   "profile_mmq_sha256": digest})
+            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}), **profiled()})
         width8 = getattr(self, "_width8_counter", None)
         if width8 is not None:
             summary = dict(summary, prefill_batch={**summary["prefill_batch"], "width8_calls": width8()})

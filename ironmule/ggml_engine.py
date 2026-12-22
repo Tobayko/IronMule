@@ -690,6 +690,8 @@ class GgmlEngine:
     moe_bin_moves = 0
     _moe_cohort = 0
     moe_cohort_deferrals = 0
+    _profile_regroup = False
+    profile_regroups = 0
     _moe_join = False
     moe_join_steps = moe_join_early = moe_join_late = 0
     _moe_odd = _moe_late_pair = False
@@ -1095,6 +1097,7 @@ class GgmlEngine:
         self._moe_lead = _lead_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
         self._moe_bins = paired_trial and self.prefill_batch and not self.prefix_reuse and _bin_trial()
         self._moe_cohort = _cohort_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
+        self._profile_regroup = False  # Opt in separately for each checked context.
         self._moe_join = paired_trial and self.prefill_batch and not self.prefix_reuse and _join_trial()
         self._moe_odd = _odd_trial() and paired_trial and self.prefill_batch and not self.prefix_reuse
         self._moe_late_pair = (_late_pair_trial() and paired_trial and seqs == 16
@@ -1811,18 +1814,43 @@ class GgmlEngine:
                    and 2 <= len(j.ids) <= 64 and type(j.limit) is int and 2 <= j.limit <= 64
                    and (j.cancelled is None or not j.cancelled()) for j in active.values())
 
+    def _cohort_ready(self) -> bool:
+        return (not self._moe_lead and not self._moe_bins and not self._moe_short and not self._moe_triple
+                and self.recurrent and self.gpu_layers and self.settings.get("kv_unified") is False
+                and self.prefill_batch and not self.prefill_batch_long and not self.pack and not self.prefix_reuse
+                and not self._kept and self.pool is None and self.policy is None and self.drafter is None
+                and self.pilot is None and getattr(self, "_argmax_only", None) is not None
+                and self._free == list(range(self.seqs)) and not PROMPT_BUDGET
+                and not getattr(self, "admission_budgets", None))
+
+    def _profile_regroup_ready(self) -> bool:
+        # The reduction trial caps rectangular prefills at two. Never rely
+        # on a caller's earlier check if the context or policy changed.
+        return (self.seqs == 16 and self.gpu_layers > 0 and not getattr(self, "shared", False)
+                and self._moe_burst is True and not self._moe_ordered and not self._moe_cohort
+                and not self._moe_handoff and not self._moe_join and not self._moe_odd and not self._moe_late_pair
+                and self.collective is None and self.kg4_scope is None and not getattr(self, "pad_to", None)
+                and not self.full_fallback_rows and os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
+                and self._cohort_ready())
+
+    def enable_profile_regroup(self) -> None:
+        """Enable one re-pairing poll for the caller's verified, zero-wait MMQ trial."""
+        if not self._profile_regroup_ready():
+            raise ValueError("incompatible MMQ profile regroup trial")
+        self._profile_regroup = True
+
     def _cohort_pairs(self, queue: list[Job], budget: int) -> list[Job]:
         """Return the complete pairs to run now, leaving each odd tail for one normal admission."""
-        if (type(self._moe_cohort) is not int or not 5 <= self._moe_cohort <= 8
-                or abs(len(queue) - self._moe_cohort) > 1 or len(queue) >= self.seqs
-                or self._moe_lead or self._moe_bins or self._moe_short or self._moe_triple
-                or not self.recurrent or not self.gpu_layers or self.settings.get("kv_unified") is not False
-                or not self.prefill_batch or self.prefill_batch_long or self.pack or self.prefix_reuse or self._kept
-                or self.pool is not None or self.policy is not None or self.drafter is not None or self.pilot is not None
-                or getattr(self, "_argmax_only", None) is None or self._free != list(range(self.seqs))
-                or PROMPT_BUDGET or getattr(self, "admission_budgets", None)
+        target = 7 if self._profile_regroup else self._moe_cohort
+        if (type(target) is not int or not 5 <= target <= 8 or abs(len(queue) - target) > 1
+                or len(queue) >= self.seqs
+                or not (self._profile_regroup_ready() if self._profile_regroup else self._cohort_ready())
                 or any(j.hardware_probe or j.passed_over or j.reused or j.tokens or j.first_ns or j.reason is not None
                        or not 2 <= len(j.ids) <= 64 or len(j.ids) + j.limit > self.seq_ctx for j in queue)):
+            return []
+        if self._profile_regroup and (len({id(j) for j in queue}) != len(queue)
+                                     or any(j.finished_ns or j.early_token is not None or type(j.limit) is not int
+                                            or not 2 <= j.limit <= 64 for j in queue)):
             return []
         lengths = [len(j.ids) for j in queue]
         if (lengths != sorted(lengths) or lengths[0] == lengths[-1] or sum(lengths) > budget
@@ -1926,7 +1954,8 @@ class GgmlEngine:
         arrived = 0
         try_lead = self._moe_lead and streams and admit is not None
         try_bins = self._moe_bins and streams and admit is not None and not self._kept
-        try_cohort = self._moe_cohort and streams and admit is not None
+        cohort_target = 7 if self._profile_regroup else self._moe_cohort
+        try_cohort = cohort_target and streams and admit is not None
         try_join = self._moe_join and streams and admit is not None and not self._kept
         try_handoff = self._moe_handoff and streams and admit is not None
         next_handoff = None
@@ -1952,6 +1981,9 @@ class GgmlEngine:
                 if admit is not None and admission_room():
                     room = admission_room()
                     more = admit(room)
+                    if self._profile_regroup and deferred and (
+                            len(more) > room or len({id(j) for j in served + more}) != len(served) + len(more)):
+                        raise RuntimeError("invalid MMQ profile regroup admission")
                     if handoff is not None:
                         if len(more) > room or len({id(j) for j in served + more}) != len(served) + len(more):
                             raise RuntimeError("invalid cold handoff admission")
@@ -2036,7 +2068,7 @@ class GgmlEngine:
                                         "early": [len(j.ids) for j in start], "arrived": []}
                         queue = start
                 check_lead = try_lead and not active and self._lead_size(len(queue))
-                check_cohort = try_cohort and not active and abs(len(queue) - self._moe_cohort) <= 1
+                check_cohort = try_cohort and not active and abs(len(queue) - cohort_target) <= 1
                 try_lead = try_cohort = False
                 defer_odd = False
                 if check_lead or check_cohort:
@@ -2458,7 +2490,10 @@ class GgmlEngine:
                 if lead and len(fresh) == lead and all(job.first_ns for _, job, _ in fresh):
                     self.moe_leads += 1
                 if defer_odd and len(fresh) == len(queue) and all(job.first_ns for _, job, _ in fresh):
-                    self.moe_cohort_deferrals += 1
+                    if not self._profile_regroup:
+                        self.moe_cohort_deferrals += 1
+                    elif not self.full_fallback_rows:
+                        self.profile_regroups += 1
                 if handoff is not None:
                     self._record_handoff(handoff, joint_slots if not self.full_fallback_rows else [])
                 elif joined:

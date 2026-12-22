@@ -161,3 +161,78 @@ def test_fixed_depth_http_record_keeps_both_controls_and_vetoes():
     assert b < max(a, aa) and bd > min(ad, aad)
     assert f'{max(a, aa):.2f} to {b:.2f} tokens/s' in readme
     assert f'{min(ad, aad):.2f} to {bd:.2f} ms' in readme
+
+
+def test_dual_screen_medians_and_missed_pairs_are_reproducible():
+    import statistics
+
+    panels = json.loads((RESULTS / "rtx-a6000-dual-20261222.json").read_bytes())
+    doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
+    assert [row["tile"] for row in panels] == [8, 16]
+    assert panels[0]["hardware"] == panels[1]["hardware"]
+    assert panels[0]["receipt"] != panels[1]["receipt"]
+    for panel, mode, count in zip(panels, ("fixed-k", "fixed-pair"), (180, 18), strict=True):
+        assert panel["orders"] == [["A", "B", "AA"], ["B", "A", "AA"]]
+        assert panel["http_comparison"] is panel["serving_authorized"] is False
+        assert panel["distributions"] == "synthetic" and panel["replays"] == 41
+        assert panel["checked_values_per_arm"] == sum(panel["prompt_rows"]) * 8 * 512 * 3
+        assert panel["isolated_pick"] == mode and panel["columns"] == ["A", "B", "AA"]
+        savings = [1 - b / min(a, aa) for a, b, aa in panel["medians"][mode]]
+        assert len(savings) == count and 0 < min(savings) <= max(savings) < 1
+        median = statistics.median(savings)
+        assert panel["summary"][mode] == dict(wins=count, losses=0, ties=0, worst=min(savings),
+                                               median=median, best=max(savings))
+        assert f"| {count}/{count} | {100 * median:.2f}% | {100 * min(savings):.2f}% |" in doc
+    records = json.loads((RESULTS / "rtx-a6000-dual-arrivals-20261222.json").read_bytes())
+    previous = records.get("previous", records)
+    assert previous["reference"] == json.loads((RESULTS / "rtx-a6000-j8-35b-20261222.json").read_bytes())["artifact"]
+    mixed = previous["measurements"][1]
+    assert mixed["B"]["groups"] == [{"initial": 7, "streamed": 9}]
+    assert [mixed[arm]["pairs"] for arm in ("A", "B", "AA")] == [6, 4, 6]
+    assert [mixed[arm]["rows"] for arm in ("A", "B", "AA")] == [458, 344, 458]
+    assert all(mixed[k]["prompt_lengths"] == mixed["A"]["prompt_lengths"] for k in ("B", "AA"))
+    assert mixed["A"]["rows"] - mixed["B"]["rows"] == 2 * (26 + 31)
+
+
+def test_dual_http_vetoes_use_fresh_g1_and_direct_regroup_has_no_http_credit():
+    data = json.loads((RESULTS / "rtx-a6000-dual-35b-20261222.json").read_bytes())
+    summary = (ROOT / "README.md").read_text().split("Combined CUDA trial", 1)[1].split("####", 1)[0]
+    assert data["matched_vllm"] is data["release_authorized"] is False
+    assert data["columns"] == ["A", "B", "AA"] and data["orders"] == ["A,B,AA", "B,A,AA"]
+    assert data["qualified_generations"] == 1 and "vLLM" in summary
+    first, *attempts = data["trials"]
+    assert first["parent"] == "original" and first["status"] == "passed"
+    assert first["paired_kernel"] is first["fixed_kernel"] is False
+    assert len(attempts) == 3 and sum(x["correct"] for x in data["trials"]) == data["http_answers"] == 2544
+    for order in first["measurements"]:
+        for workload in ("aggregate", "2", "4", "mixed"):
+            a, b, aa = order[workload]["output_tps"]
+            ta, tb, taa = order[workload]["ttft_p50_ms"]
+            assert b > max(a, aa) and tb <= min(ta, taa)
+            for value in (b, max(a, aa), tb):
+                assert f"{value:.2f}" in summary
+            assert f"{100 * (b / max(a, aa) - 1):+.2f}%" in summary
+    for trial in attempts:
+        assert trial["parent"] == "G1" and trial["status"] == "veto" and trial["correct"] == 636
+        assert trial["paired_kernel"] is trial["fixed_kernel"] is True
+        assert trial["minimum"]["output_tps"] >= .02 and trial["minimum"]["ttft_p50_ms"] >= .01
+        for field, length in (("mixed_host_submissions", 2), ("copy_host_submissions", 14)):
+            assert [len(row) for row in trial[field]] == [length, length]
+            assert all(n > 0 and n % 39 == 0 for row in trial[field] for n in row)
+        assert trial["strategy"]["burst"] == 0 and trial["regroup_counts"] == []
+        assert len(trial["direct_ms"]) == trial["direct_probes"] == 15
+        probes = trial["direct_ms"]
+        assert sum(p["plan"]["burst"] and not p["plan"]["ordered"] for p in probes) == 2
+        for probe in probes:
+            assert len(probe["cohorts"]) == 4 and probe["plan"]["gather"] == 0
+            assert all(0 < med <= worst <= end <= wall and med <= done <= end
+                       for med, worst, done, end, wall in probe["cohorts"])
+        for order in trial["measurements"]:
+            a, b, aa = order["2"]["output_tps"]
+            assert b < max(a, aa)
+    for order in attempts[1]["measurements"]:
+        a, b, aa = order["mixed"]["ttft_p50_ms"]
+        assert b > min(a, aa)
+        for value in (order["aggregate"]["output_tps"][1], order["mixed"]["output_tps"][1],
+                      max(order["mixed"]["output_tps"][::2])):
+            assert f"{value:.2f}" in summary

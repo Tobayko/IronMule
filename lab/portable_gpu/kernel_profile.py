@@ -135,13 +135,17 @@ def observe(engine, synchronize, marker, stop):
         engine._decode_batch, engine.observer = native, old
 
 
-def _run(engine, tokenizer, tasks, split, prompts):
+def _run(engine, tokenizer, tasks, split, prompts, *, staggered=None):
     from ironmule.ggml_engine import Job
 
     jobs = [Job(list(ids), task.limit) for task, ids in zip(tasks, prompts, strict=True)]
     before = engine.compact_rows
     fallback = engine.full_fallback_rows
-    if split is not None:
+    if staggered is not None:
+        if split not in (2, 7):
+            raise ValueError("unassigned staggered timing panel")
+        strategy_probe._stagger(engine, jobs, split, staggered=staggered)
+    elif split is not None:
         strategy_probe._stagger(engine, jobs, split)
     else:
         served = engine.run(jobs)

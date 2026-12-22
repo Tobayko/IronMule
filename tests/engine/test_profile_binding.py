@@ -1,4 +1,4 @@
-"""Private J8 header selection, host submission accounting and rollback."""
+"""Private J8/J16 header selection, host submission accounting and rollback."""
 
 import shutil
 import subprocess
@@ -9,7 +9,7 @@ import test_layout_codegen as layout_tests
 
 from ironmule import layout_codegen as layout
 from ironmule._experience_store import sha
-from lab.portable_gpu import layout_lab, profile_fixed, profile_mmq
+from lab.portable_gpu import layout_lab, profile_fixed, profile_mmq, profile_pair
 from lab.portable_gpu import profile_binding as binding
 
 original, tree = layout_tests.original, layout_tests.tree
@@ -38,7 +38,8 @@ def test_unit_pins_uninstrumented_header_and_excludes_other_editors(tree, origin
     with pytest.raises(KeyboardInterrupt), binding.specialize(tree) as digest:
         header = (unit.parent / binding._FOLDER / "mmq.cuh").read_bytes()
         assert sha(header) == digest == binding.HEADER
-        assert header == profile_fixed.generate(original[0][layout_lab.TARGET])
+        assert header == profile_pair.combined(original[0][layout_lab.TARGET])
+        assert header.count(b"im_fixed_mmq<16><<<") == 1
         assert header.count(b"im_fixed_mmq<8><<<") == 1
         assert unit.read_bytes() == binding._UNIT
         assert layout_lab._headers(tree) == original[0]
@@ -102,6 +103,40 @@ def test_retired_units_cannot_be_substituted_during_rollback(tree, original, old
     with binding.specialize(tree) as digest:
         assert digest == binding.HEADER == sha(header.read_bytes())
         assert previous not in target.read_bytes()
+    _stock(tree, original)
+
+
+def test_interrupted_j8_binding_is_recovered_only_with_its_original_header(tree, original):
+    previous = profile_fixed.generate(original[0][layout_lab.TARGET])
+    old = sha(previous).encode()
+    prior_unit = b"""#include <atomic>
+#include <cstdint>
+static std::atomic<uint64_t> im_profile_count{0};
+#define IRONMULE_FIXED_SUBMITTED() im_profile_count.fetch_add(1, std::memory_order_relaxed)
+#include "ironmule-profile/mmq.cuh"
+#undef IRONMULE_FIXED_SUBMITTED
+DECL_MMQ_CASE(GGML_TYPE_Q4_K);
+
+extern "C" __attribute__((visibility("default"))) uint64_t ironmule_profile_mmq_calls() {
+    return im_profile_count.load(std::memory_order_relaxed);
+}
+extern "C" __attribute__((visibility("default"))) const char *ironmule_profile_mmq_sha256() {
+    return "%s";
+}
+""" % old
+    assert binding._RETIRED[old] == sha(prior_unit)
+    _interrupt(tree)
+    target = tree / layout.TARGET
+    target.write_bytes(prior_unit)
+    (target.parent / binding._MARKER).write_bytes(old)
+    with pytest.raises(ValueError, match="unrecognized private profile header"):
+        binding.recover(tree)
+    assert target.read_bytes() == prior_unit
+    (target.parent / binding._FOLDER / "mmq.cuh").write_bytes(previous)
+    binding.recover(tree)
+    _stock(tree, original)
+    with binding.specialize(tree) as digest:
+        assert digest == binding.HEADER and old not in target.read_bytes()
     _stock(tree, original)
 
 
@@ -174,7 +209,7 @@ def _compiler():
 def test_counter_only_on_accepted_fixed_launch(tmp_path):
     # Compile the real host guard, replacing just the launch syntax with
     # a function call and the device callback with a submission counter.
-    launch = profile_fixed._launch().replace(
+    launch = (profile_fixed._launch() + profile_pair._launch()).replace(
         "<<<block_nums_xy_tiling, block_dims, nbytes_shared, stream>>>", ""
     )
     dispatch = """
@@ -195,9 +230,13 @@ int arch=860, cc=860, error=0, nti=8, nbytes_shared=40992, I_dst=64;
 dim block_dims={32,8,1};
 int ggml_cuda_highest_compiled_arch(int) { return arch; }
 int cudaPeekAtLastError() { return error; }
-std::atomic<int> fixed{0}, standard{0};
+std::atomic<int> fixed{0}, paired{0}, standard{0};
 template<int J, class... T>
-void im_fixed_mmq(T...) { static_assert(J==8); ++fixed; }
+void im_fixed_mmq(T...) {
+    static_assert(J==8 || J==16);
+    if constexpr(J==8) ++fixed;
+    else ++paired;
+}
 template<int J=8, int type=12, bool has_fusion=true, int prec_src1=30, bool fallback=false>
 void invoke(Args args={}, int z=1) {
     dim block_nums_xy_tiling={args.ntj,nti,z};
@@ -245,6 +284,45 @@ int main() {
     std::thread a1(repeat), a2(repeat), a3(repeat);
     a1.join(); a2.join(); a3.join();
     assert(ironmule_profile_mmq_calls()==3010 && fixed==3011);
+    assert(ironmule_profile_pair_calls()==0 && paired==0);
+    nbytes_shared=42048;
+    const int earlier=standard;
+    for(int n=1;n<=1024;n++){
+        Args a;
+        a.J_best=16;
+        a.ncols_dst=a.ncols_y=n*8;
+        a.ntj=(n*8+15)/16+256;
+        invoke<16>(a);
+        const int matched=n>=298;
+        assert(ironmule_profile_pair_calls()==matched && paired==matched && standard==earlier+n-matched);
+        assert(ironmule_profile_mmq_calls()==3010);
+    }
+    Args b;
+    b.J_best=16; b.ntj=405; b.ncols_dst=b.ncols_y=2384;
+    invoke(b); invoke<16,13>(b); invoke<16,12,false>(b); invoke<16,12,true,31>(b);
+    invoke<16,12,true,30,true>(b); invoke<16>(b,2);
+    cc=890; invoke<16>(b); cc=860;
+    arch=800; invoke<16>(b); arch=860;
+    nti=4; invoke<16>(b); nti=8;
+    I_dst=128; invoke<16>(b); I_dst=64;
+    nbytes_shared=40992; invoke<16>(b); nbytes_shared=42048;
+    block_dims={64,4,1}; invoke<16>(b); block_dims={32,8,2}; invoke<16>(b); block_dims={32,8,1};
+#undef MISS
+    checked=0;
+#define MISS(field, value) { Args a=b; a.field=value; invoke<16>(a); ++checked; }
+    MISS(ids_dst,0); MISS(tile_spec,0); MISS(fusion.gate,nullptr); MISS(fusion.glu_op,0);
+    MISS(nrows_x,511); MISS(ncols_x,1024); MISS(nrows_dst,513); MISS(ncols_y,2383);
+    MISS(stride_row_x,16); MISS(stride_channel_x,8192); MISS(ntj,404);
+    MISS(nchannels_x,128); MISS(nchannels_y,2); MISS(nsamples_x,2); MISS(nsamples_y,2);
+    MISS(type_x,13); MISS(J_best,8); MISS(y_scale,1); MISS(fusion.x_scale,1); MISS(fusion.gate_scale,1);
+    assert(standard==earlier+1023+13+checked && paired==1);
+    error=1; invoke<16>(b); error=0;
+    assert(ironmule_profile_pair_calls()==1 && paired==2);
+    auto repeat_pair=[b](){ for(int i=0;i<1000;++i) invoke<16>(b); };
+    std::thread p1(repeat_pair), p2(repeat_pair), p3(repeat_pair);
+    p1.join(); p2.join(); p3.join();
+    assert(ironmule_profile_pair_calls()==3001 && paired==3002);
+    assert(ironmule_profile_mmq_calls()==3010 && fixed==3011);
 }
 """
     src = tmp_path / "wrapper.cpp"
@@ -276,7 +354,9 @@ def test_linked_markers_enforce_plan_and_reject_wrong_symbols(tmp_path):
             timeout=20,
         )
 
-    counter = "unsigned long long ironmule_profile_mmq_calls() { return 0; }"
+    mixed = "unsigned long long ironmule_profile_mmq_calls() { return 0; }"
+    pair = "unsigned long long ironmule_profile_pair_calls() { return 0; }"
+    counter = mixed + pair
     marker = (
         'const char *ironmule_profile_mmq_sha256() { return "' + binding.HEADER + '"; }'
     )
@@ -291,6 +371,9 @@ def test_linked_markers_enforce_plan_and_reject_wrong_symbols(tmp_path):
     for wrong in (
         counter,
         marker,
+        mixed + marker,
+        pair + marker,
+        counter + marker + "int ironmule_profile_pair_unknown(){return 0;}",
         counter + marker.replace(binding.HEADER, "wrong"),
         *(counter + marker.replace(binding.HEADER, old.decode()) for old in binding._RETIRED),
         *(counter + marker + 'const char *old_header = "' + old.decode() + '";' for old in binding._RETIRED),

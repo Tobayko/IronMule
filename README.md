@@ -106,6 +106,23 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 22 December 2026 · Combined CUDA trial with Qwen3.5-35B-A3B
+
+**G1 remains the last qualified generation.** On this RTX A6000 with a Xeon Gold 6342, G1 passed all checks against both original controls. All three proposed successors failed at least one check against fresh G1 controls. All **2,544 timed HTTP answers** passed the task checks.
+
+| Workload | G1 tokens/s | Stronger original tokens/s | Gain | G1 median TTFT |
+| --- | ---: | ---: | ---: | ---: |
+| Copy, all loads | 371.96 / 366.91 | 339.69 / 340.37 | +9.50% / +7.80% | 220.01 / 224.03 ms |
+| Copy, 2 clients | 210.39 / 208.06 | 199.03 / 199.22 | +5.70% / +4.44% | 83.73 / 85.17 ms |
+| Copy, 4 clients | 291.27 / 276.81 | 268.31 / 270.50 | +8.55% / +2.34% | 143.87 / 144.27 ms |
+| Mixed tasks | 96.05 / 91.44 | 84.04 / 83.16 | +14.29% / +9.96% | 202.18 / 216.49 ms |
+
+Each pair follows the two measurement orders A/B/AA and B/A/AA. The second successor reached **383.12 / 386.25 tokens/s** on copy tasks. With mixed requests it reached **96.22 / 101.06 tokens/s**, versus **96.71 / 95.87** for its stronger G1 control. Median time to first token (TTFT) increased in both mixed comparisons. All three successors also lost throughput at two clients in both orders.
+
+Both new kernels ran in the service trials. In [isolated tests](docs/KERNEL_PROFILE.md#isolated-results-on-a-fifth-a6000) J8 saved **17.75%** of kernel time at the median and J16 saved **0.58%**. The controller tried regrouping staggered requests in direct probes. It selected plans without that option for HTTP. [Complete service results](lab/portable_gpu/results/rtx-a6000-dual-35b-20261222.json) · [Experiment log](docs/LAB.md#2026-12-22--two-prompt-kernels-on-one-rtx-a6000)
+
+**vLLM on 35B.** No comparison on the same model, quantization, GPU and workload is available. The comparison with vLLM on Qwen3-32B above uses an A100.
+
 #### 22 December 2026 · 35B service test with the new CUDA kernel
 
 **G1 qualified. All three proposed successors failed.** On an RTX A6000 with an AMD EPYC 7543, all 2,544 HTTP answers passed the task checks. Each column below compares G1 with the stronger original control for that metric. Lower time to first token (TTFT) is better.

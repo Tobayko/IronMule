@@ -22,6 +22,7 @@ from .types import MAX_OUTPUT_TOKENS, GenerationRequest, ModelSpec, model_catalo
 STABILITY_LOG = "stability-log.jsonl"  # STAB1: admission, groups, ends, worker exits; bounded like the serving log
 MAX_RESTARTS, RESTART_WINDOW_S = 3, 600.0  # STAB1: a fourth worker loss within ten minutes stops recovery
 MAX_GROUP_MEMBERS = 32  # initial requests per batch command
+_STREAM_AFTER_WAIT = object()  # paid window closed before any suffix was inspected
 RESTART_BACKOFF_S = (0.0, 5.0, 20.0)  # before the 1st, 2nd and 3rd attempt: device memory may free late
 # What a replacement must report as the first worker did; `engine` holds the tuned profile the learner is bound to.
 _IDENTITY_KEYS = ("model_id", "revision", "device", "execution_variant", "sources_sha256", "engine")
@@ -1547,8 +1548,8 @@ class ProductService:
         end = log.join_deadline
 
         def valid(items, now):
-            return (not self._closed.is_set() and (end is None or now < end)
-                    and all(item.replay is None and not item.cancelled.is_set()
+            return (not self._closed.is_set()
+                    and all(item.replay is None and not item.cancelled.is_set() and not item.backend_cancel.is_set()
                             and (item.deadline is None or now < item.deadline * 1e9) for item in items))
 
         # Admission also takes this lock. The snapshot cannot grow during validation
@@ -1559,6 +1560,12 @@ class ProductService:
                     or len(live) != log.depth + int(end is not None) or not valid(live, scan)):
                 log.checked(scan, scan, [])
                 return None
+            if end is not None and scan >= end:
+                # The paid partner is already admitted. No suffix was fetched
+                # or refused. Keep the command unchanged and let the normal
+                # stream poll validate the FIFO after the command is sent.
+                log.checked(scan, scan, [])
+                return _STREAM_AFTER_WAIT
             count = min(capacity - len(live), self._pending.qsize())
             extra = []
             accepted = False
@@ -1570,7 +1577,7 @@ class ProductService:
                     valid(extra, scan) and sum(x.request.max_tokens for x in extra) <= budget
                     and self._can_group(self.backend.can_batch_requests, group)))
                 now = time.monotonic_ns()
-                if not allowed or not valid(group, now):
+                if not allowed or not valid(group, now) or (end is not None and now >= end):
                     log.checked(scan, now, [])
                     return None
                 if (log.partial_threshold and log.dispatch is not None and log.dual and capacity == 16
@@ -1633,6 +1640,8 @@ class ProductService:
         tail_started_ns = None
         token_budget = MAX_GROUP_MEMBERS * MAX_OUTPUT_TOKENS - sum(item.request.max_tokens for item in live)
         refused_suffix = False
+        stream_after_wait = False
+        source, pending = self.backend, self._pending
 
         def consume(item: _Session) -> None:
             queues.setdefault(item.request.request_id, queue.Queue())
@@ -1668,6 +1677,37 @@ class ProductService:
             return (item.cancelled.is_set() or item.backend_cancel.is_set()
                     or item.deadline is not None and item.deadline <= time.monotonic())
 
+        def poll_after_wait(taken):
+            # Validate the first available suffix as one FIFO prefix. Any
+            # refusal leaves all its tasks in carry and disables future joins.
+            with self._lock:
+                if (self._carry or self._group_refused or self._pending is not pending
+                        or self.backend is not source or self._closed.is_set()
+                        or any(item.replay is not None or stopped(item) for item in live)):
+                    return False
+                count = min(capacity - len(live), MAX_GROUP_MEMBERS - len(live), pending.qsize())
+                if count <= 0:
+                    return True
+                self._carry.extend(pending.get_nowait() for _ in range(count))
+                suffix = tuple(self._carry)
+                group = (*live, *suffix)
+                checker = getattr(source, "can_batch_requests", None)
+                if (sum(item.request.max_tokens for item in suffix) > token_budget
+                        or not self._can_group(checker, group)
+                        or not all(self._can_group(checker, (live[0], item)) for item in suffix)
+                        or self.backend is not source or self._pending is not pending
+                        or self._arrival_log is not log or self._batch_capacity() != capacity
+                        or _identity_of(source) != source_identity
+                        or self._strategy_choice(log.depth, capacity) != (self._strategy_gather_last_ms, True)
+                        or os.environ.get("IRONMULE_MOE_BURST") != "1"
+                        or self._group_refused or self._closed.is_set()
+                        or any(item.replay is not None or stopped(item) for item in group)
+                        or len(self._carry) != count or any(self._carry[i] is not r for i, r in enumerate(suffix))):
+                    return False
+                for _ in suffix:
+                    join_one(self._carry.popleft(), taken)
+                return True
+
         def joins() -> list[tuple[GenerationRequest, threading.Event]]:
             """SERVE8: requests waiting now join the running group while fewer than its capacity
             stream at once; the backend's metadata gate decides as for a new group."""
@@ -1677,6 +1717,9 @@ class ProductService:
             # every joiner slows every step; the dense plan's freed slot costs a newcomer about 3 ms a step (KB1-2)
             # and filling it is the point, so a slot-reusing backend always takes newcomers.
             if refused_suffix or (not self.policy.join and not reuses):
+                return taken
+            if stream_after_wait and not joined:
+                refused_suffix = not poll_after_wait(taken)
                 return taken
             early = native_first and log.early_enabled and "ready_us" not in log.dispatch
             if early and (self._closed.is_set() or any(stopped(item) for item in live)):
@@ -1785,7 +1828,10 @@ class ProductService:
                 # A refused prefix must not get a second chance via the weaker
                 # pairwise stream-join gate in this same group.
                 refused_suffix = extra is None
-                if extra:
+                stream_after_wait = extra is _STREAM_AFTER_WAIT
+                if stream_after_wait:
+                    source_identity = getattr(self, "_identity", None) or _identity_of(source)
+                elif extra:
                     for item in extra:
                         rid = item.request.request_id
                         members.append(rid)

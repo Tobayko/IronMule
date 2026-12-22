@@ -261,3 +261,56 @@ uniform draw from the nine eligible shapes. At two alternatives the
 figures were 2.22% and 1.58%. These geometric averages include unchanged
 rows and the three later timing grids on each test device. The result
 does not establish an advantage on a new card at equal GPU cost.
+
+## Two specializations in one private build
+
+The fixed-depth J8 function covers the ten observed mixed prompt sizes.
+Paired copy requests have 149 tokens each. The combined build uses a
+second specialization for their 298 rows, with 2,384 routed destinations,
+a 405 × 8 grid and the original J16 tile. The build comparison requires
+all 128 original SM86 code sections to match and both additional sections
+to match their respective isolated builds. All other shapes keep the
+upstream dispatch.
+
+Each device must repeat the J8 screen and pass all 180 comparisons. The
+J16 screen then adds 18 comparisons on the same device, with three
+synthetic routing patterns, two orders and three blocks. Both screens
+verify all output bytes against stock and check arithmetic and scatter
+against the CPU reference. Only then can a fresh service trial begin.
+The original and G1 controls must lack both new symbols. Each candidate
+must submit J8 in every mixed wave, and J16 in the copy waves with
+grouped prompts. The host counters include graph recording and exclude
+graph replays.
+
+Direct search now measures each request from its own admission, separately
+for the initial and joining groups of 2+14 and 7+9. The ranking includes
+the slowest request in each group and the full wave duration. A candidate
+using an unordered burst with no gather delay can prefill available pairs
+from a mixed prefix of six to eight short requests. It keeps the other
+slots for the next ordinary admission, then sorts the remaining requests
+together with any newcomers. One such deferral is allowed per engine run.
+The watcher checks the counter against the arrival events, actual lengths
+and grouped rows. A zero count provides no evidence of a deferral.
+No search score can grant a promotion.
+
+The previous 35B service run illustrates the motivation. In the second
+order of candidate 2, the 16 mixed requests arrived as 7+9. The candidate
+formed four pairs covering 344 prompt rows. Both controls formed six
+pairs covering 458. The missing rows correspond to one pair of length 26
+and one of length 31. The CPU scheduler test reproduces this difference
+with synthetic jobs. It cannot measure GPU time.
+
+### Isolated results on a fifth A6000
+
+On 22 December 2026 a separate RTX A6000 host with a Xeon Gold 6342
+and driver 595.112.07 ran both panels. The [median timings](../lab/portable_gpu/results/rtx-a6000-dual-20261222.json)
+include both controls for each order. The [earlier mixed arrival counts](../lab/portable_gpu/results/rtx-a6000-dual-arrivals-20261222.json)
+support the 7+9 test case above.
+
+| Tile and prompt rows | Wins against both controls | Median kernel time saved | Smallest saving |
+| --- | ---: | ---: | ---: |
+| J8, ten sizes | 180/180 | 17.75% | 2.84% |
+| J16, 298 rows | 18/18 | 0.58% | 0.44% |
+
+All outputs passed the arithmetic and scatter checks. J16's margin was
+under one percent. Neither panel measures HTTP throughput or latency.
