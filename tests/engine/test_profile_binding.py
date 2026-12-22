@@ -1,0 +1,302 @@
+"""Private J8 header selection, host submission accounting and rollback."""
+
+import shutil
+import subprocess
+import sys
+
+import pytest
+import test_layout_codegen as layout_tests
+
+from ironmule import layout_codegen as layout
+from ironmule._experience_store import sha
+from lab.portable_gpu import layout_lab, profile_fixed, profile_mmq
+from lab.portable_gpu import profile_binding as binding
+
+original, tree = layout_tests.original, layout_tests.tree
+
+
+def _stock(tree, original):
+    target = tree / layout.TARGET
+    assert target.read_bytes() == original[1]
+    assert target.stat().st_mode & 0o777 == 0o644
+    assert list(target.parent.iterdir()) == [target]
+    assert layout_lab._headers(tree) == original[0]
+
+
+def test_no_profile_recovery_for_absent_tree_or_unrelated_layout(tmp_path):
+    binding.recover(tmp_path / "absent")
+    parent = (tmp_path / layout.TARGET).parent
+    parent.mkdir(parents=True)
+    layout_file = parent / layout._MARKER
+    layout_file.write_bytes(b"belongs to layout code")
+    binding.recover(tmp_path)
+    assert layout_file.read_bytes() == b"belongs to layout code"
+
+
+def test_unit_pins_uninstrumented_header_and_excludes_other_editors(tree, original):
+    unit = tree / layout.TARGET
+    with pytest.raises(KeyboardInterrupt), binding.specialize(tree) as digest:
+        header = (unit.parent / binding._FOLDER / "mmq.cuh").read_bytes()
+        assert sha(header) == digest == binding.HEADER
+        assert header == profile_fixed.generate(original[0][layout_lab.TARGET])
+        assert header.count(b"im_fixed_mmq<8><<<") == 1
+        assert unit.read_bytes() == binding._UNIT
+        assert layout_lab._headers(tree) == original[0]
+        with pytest.raises(BlockingIOError):
+            layout.recover(tree)
+        with pytest.raises(BlockingIOError):
+            binding.recover(tree)
+        raise KeyboardInterrupt
+    _stock(tree, original)
+
+
+def _interrupt(tree):
+    script = """
+import os, sys
+from lab.portable_gpu import profile_binding
+with profile_binding.specialize(sys.argv[1]):
+    os._exit(29)
+"""
+    p = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(tree)], check=False, timeout=30
+    )
+    assert p.returncode == 29
+
+
+def test_interrupted_compiler_recovery_and_next_layout(tree, original):
+    _interrupt(tree)
+    binding.recover(tree)
+    binding.recover(tree)
+    _stock(tree, original)
+    with layout.specialize(tree, original[0], (0, 1, 2)):
+        binding.recover(tree)
+        with pytest.raises(BlockingIOError), binding.specialize(tree):
+            pytest.fail("overlapping edits")
+    _stock(tree, original)
+
+
+@pytest.mark.parametrize("old_mode", ["share-first-k", "direct-writeback"])
+def test_retired_units_cannot_be_substituted_during_rollback(tree, original, old_mode):
+    _interrupt(tree)
+    target = tree / layout.TARGET
+    header = target.parent / binding._FOLDER / "mmq.cuh"
+    marker = target.parent / binding._MARKER
+    retired = profile_mmq.generate(original[0][layout_lab.TARGET], 8, old_mode)
+    previous = sha(retired).encode()
+    assert previous in binding._RETIRED and previous != binding.HEADER.encode()
+
+    marker.write_bytes(previous)
+    with pytest.raises(ValueError, match="unrecognized profile binding"):
+        binding.recover(tree)
+    assert target.read_bytes() == binding._UNIT
+
+    # Interruption immediately after stock restoration, before cleanup.
+    target.write_bytes(layout._STOCK)
+    with pytest.raises(ValueError, match="unrecognized private profile header"):
+        binding.recover(tree)
+    assert target.read_bytes() == layout._STOCK and marker.read_bytes() == previous
+
+    header.write_bytes(retired)
+    binding.recover(tree)
+    _stock(tree, original)
+    with binding.specialize(tree) as digest:
+        assert digest == binding.HEADER == sha(header.read_bytes())
+        assert previous not in target.read_bytes()
+    _stock(tree, original)
+
+
+def test_tampered_backup_or_header_never_clobbered(tree, original):
+    _interrupt(tree)
+    target = tree / layout.TARGET
+    folder = target.parent / binding._FOLDER
+    for p in (
+        target,
+        folder / ".rollback",
+        folder / "mmq.cuh",
+        target.parent / binding._MARKER,
+    ):
+        saved = p.read_bytes()
+        p.write_bytes(saved + b"\n")
+        with pytest.raises(ValueError):
+            binding.recover(tree)
+        assert p.read_bytes() == saved + b"\n"
+        p.write_bytes(saved)
+    binding.recover(tree)
+    _stock(tree, original)
+
+
+def test_refuse_competing_marker_or_changed_unit(tree, original):
+    target = tree / layout.TARGET
+    marker = target.parent / layout._MARKER
+    marker.write_bytes(b"unrelated")
+    binding.recover(tree)
+    with pytest.raises(ValueError, match="conflicting"), binding.specialize(tree):
+        pytest.fail("unexpected specialization")
+    assert marker.read_bytes() == b"unrelated"
+    marker.unlink()
+    for path in (target, tree / "ggml" / layout_lab.TARGET):
+        saved = path.read_bytes()
+        path.write_bytes(saved + b" ")
+        with pytest.raises(ValueError), binding.specialize(tree):
+            pytest.fail("unverified source")
+        assert path.read_bytes() == saved + b" "
+        path.write_bytes(saved)
+    _stock(tree, original)
+
+
+def test_foreign_file_preserved_and_no_new_disk_space_needed_to_rollback(
+    tree, original, monkeypatch
+):
+    def full(*unused):
+        raise OSError("no space")
+
+    target = tree / layout.TARGET
+    foreign = target.parent / binding._FOLDER / "foreign"
+    with (
+        pytest.raises(ValueError, match="unrecognized private"),
+        binding.specialize(tree),
+    ):
+        foreign.write_bytes(b"preserve")
+        monkeypatch.setattr(layout, "_copy", full)
+    assert target.read_bytes() == original[1] and foreign.read_bytes() == b"preserve"
+    foreign.unlink()
+    binding.recover(tree)
+    _stock(tree, original)
+
+
+def _compiler():
+    compiler = shutil.which("c++")
+    if not compiler:
+        pytest.skip("host compiler required")
+    return compiler
+
+
+def test_counter_only_on_accepted_fixed_launch(tmp_path):
+    # Compile the real host guard, replacing just the launch syntax with
+    # a function call and the device callback with a submission counter.
+    launch = profile_fixed._launch().replace(
+        "<<<block_nums_xy_tiling, block_dims, nbytes_shared, stream>>>", ""
+    )
+    dispatch = """
+#include <cassert>
+#include <cstring>
+#include <thread>
+#include <algorithm>
+constexpr int GGML_TYPE_Q4_K=12, GGML_PREC_Q8=30, cudaSuccess=0, GGML_GLU_OP_SWIGLU=4;
+struct dim { int x,y,z; };
+struct Args {
+    int J_best=8, ids_dst=1, tile_spec=1, nrows_x=512, ncols_dst=26*8;
+    int type_x=12, ncols_x=2048, nrows_dst=512, stride_row_x=8, stride_channel_x=4096;
+    int nchannels_x=256, nchannels_y=1, nsamples_x=1, nsamples_y=1;
+    int ncols_y=26*8, ntj=282, x=1, y=1, dst=1, y_scale=0;
+    struct { const char *gate=""; int glu_op=4, glu_limit=0, x_scale=0, gate_scale=0; } fusion;
+};
+int arch=860, cc=860, error=0, nti=8, nbytes_shared=40992, I_dst=64;
+dim block_dims={32,8,1};
+int ggml_cuda_highest_compiled_arch(int) { return arch; }
+int cudaPeekAtLastError() { return error; }
+std::atomic<int> fixed{0}, standard{0};
+template<int J, class... T>
+void im_fixed_mmq(T...) { static_assert(J==8); ++fixed; }
+template<int J=8, int type=12, bool has_fusion=true, int prec_src1=30, bool fallback=false>
+void invoke(Args args={}, int z=1) {
+    dim block_nums_xy_tiling={args.ntj,nti,z};
+""" + launch + """
+    ++standard;
+}
+#define DECL_MMQ_CASE(type)
+"""
+    source = binding._UNIT.decode().replace('#include "ironmule-profile/mmq.cuh"', dispatch)
+    source += """
+int main() {
+    assert(!std::strcmp(ironmule_profile_mmq_sha256(), "PINNED_HEADER"));
+    assert(ironmule_profile_mmq_calls()==0);
+    int expected=0;
+    const int eligible[]={26,27,30,31,35,52,55,60,62,110};
+    for(int n=1;n<=298;n++){
+        Args a;
+        a.ncols_dst=a.ncols_y=n*8;
+        a.ntj=n+256;
+        invoke(a);
+        expected+=std::count(eligible,eligible+10,n);
+        assert(ironmule_profile_mmq_calls()==expected && fixed==expected && standard==n-expected);
+    }
+    const int previous=standard;
+    invoke<16>(); invoke<8,13>(); invoke<8,12,false>(); invoke<8,12,true,31>();
+    invoke<8,12,true,30,true>(); invoke({},2);
+    cc=890; invoke(); cc=860;
+    arch=800; invoke(); arch=860;
+    nti=4; invoke(); nti=8;
+    I_dst=128; invoke(); I_dst=64;
+    nbytes_shared-=32; invoke(); nbytes_shared+=32;
+    block_dims={64,4,1}; invoke(); block_dims={32,8,2}; invoke(); block_dims={32,8,1};
+    assert(standard==previous+13);
+    int checked=0;
+#define MISS(field, value) { Args a; a.field=value; invoke(a); ++checked; }
+    MISS(ids_dst,0); MISS(tile_spec,0); MISS(fusion.gate,nullptr); MISS(fusion.glu_op,0);
+    MISS(nrows_x,511); MISS(ncols_x,1024); MISS(nrows_dst,513); MISS(ncols_y,207);
+    MISS(stride_row_x,16); MISS(stride_channel_x,8192); MISS(ntj,281);
+    MISS(nchannels_x,128); MISS(nchannels_y,2); MISS(nsamples_x,2); MISS(nsamples_y,2);
+    MISS(type_x,13); MISS(J_best,16); MISS(y_scale,1); MISS(fusion.x_scale,1); MISS(fusion.gate_scale,1);
+    assert(standard==previous+13+checked && fixed==10);
+    error=1; invoke(); error=0;
+    assert(ironmule_profile_mmq_calls()==10 && fixed==11);
+    auto repeat=[](){ for(int i=0;i<1000;++i) invoke(); };
+    std::thread a1(repeat), a2(repeat), a3(repeat);
+    a1.join(); a2.join(); a3.join();
+    assert(ironmule_profile_mmq_calls()==3010 && fixed==3011);
+}
+"""
+    src = tmp_path / "wrapper.cpp"
+    src.write_text(source.replace("PINNED_HEADER", binding.HEADER))
+    exe = tmp_path / "check"
+    subprocess.run(
+        [_compiler(), "-std=c++17", "-pthread", str(src), "-o", str(exe)],
+        check=True,
+        timeout=30,
+    )
+    subprocess.run([str(exe)], check=True, timeout=10)
+
+
+@pytest.mark.skipif(
+    not shutil.which("readelf") or not sys.platform.startswith("linux"),
+    reason="Linux ELF only",
+)
+def test_linked_markers_enforce_plan_and_reject_wrong_symbols(tmp_path):
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    path = folder / "libggml-cuda.so"
+    src = tmp_path / "exports.cpp"
+
+    def link(body):
+        src.write_text('extern "C" {\n' + body + "\n}")
+        subprocess.run(
+            [_compiler(), "-shared", "-fPIC", str(src), "-o", str(path)],
+            check=True,
+            timeout=20,
+        )
+
+    counter = "unsigned long long ironmule_profile_mmq_calls() { return 0; }"
+    marker = (
+        'const char *ironmule_profile_mmq_sha256() { return "' + binding.HEADER + '"; }'
+    )
+    link("int unrelated;")
+    assert binding.verify_exports(tmp_path, False) == []
+    with pytest.raises(ValueError):
+        binding.verify_exports(tmp_path, True)
+    link(counter + marker)
+    assert binding.verify_exports(tmp_path, True) == list(binding._EXPORTS)
+    with pytest.raises(ValueError):
+        binding.verify_exports(tmp_path, False)
+    for wrong in (
+        counter,
+        marker,
+        counter + marker.replace(binding.HEADER, "wrong"),
+        *(counter + marker.replace(binding.HEADER, old.decode()) for old in binding._RETIRED),
+        *(counter + marker + 'const char *old_header = "' + old.decode() + '";' for old in binding._RETIRED),
+        counter + marker + "int ironmule_layout_calls(){return 0;}",
+        "int ironmule_profile_mmq_calls;" + marker,
+    ):
+        link(wrong)
+        with pytest.raises(ValueError):
+            binding.verify_exports(tmp_path, True)

@@ -16,7 +16,7 @@ from ironmule import (
     wave_policy,
 )
 from ironmule.numeric_plans import QUALITY_BOUND
-from lab.portable_gpu import arrival_watch, paired_35b, wave_watch
+from lab.portable_gpu import arrival_watch, paired_35b, profile_watch, wave_watch
 
 ORDERS = (("A", "B", "AA"), ("B", "A", "AA"))
 MODEL = "Qwen3.5-35B-A3B-Q4_K_M"
@@ -75,6 +75,7 @@ def check_worker(state, scope, name, count, *, measured=False):
     strategy = scope.get("strategy") if name == "B" else None
     if not _strategy_equal(state.get("strategy"), strategy):
         raise ValueError(f"{name}: worker strategy differs from trial plan")
+    profile_watch.snapshot(state, scope, name, count)
     prefill = state.get("prefill") or {}
     short = wave_watch.short_limit(scope, strategy)
     odd = wave_policy.odd_enabled(scope, strategy)
@@ -412,6 +413,7 @@ def _judge(archive):
     from . import handoff_watch, mmvq_check, width_watch
 
     width_watch.verify(archive)
+    profiled = profile_watch.verify(archive)
     handoffs = handoff_watch.verify(archive)
     assigned = arrival_policy.cold_handoff(scope, scope.get("strategy"))
     if ("handoff" in archive) != assigned:
@@ -614,6 +616,8 @@ def _judge(archive):
         comparisons.append({"order": label, "seed": seed, "quality": quality,
                             "performance": performance})
 
+    if any(not delta for period in profiled for delta in period):
+        reasons.append("inactive MMQ profile dispatch in a mixed HTTP wave")
     if partial and not partial_fired:
         reasons.append("inactive partial stream dispatch across both orders")
     if early and not early_fired:

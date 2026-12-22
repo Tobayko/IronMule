@@ -454,6 +454,10 @@ def probe(model):
                 raise ValueError('missing shallow lead dispatch in staggered probe')
             if late:
                 result["late_pair"] = _late_holdout(engine, Job, tokenizer, counter)
+        if "IRONMULE_J8_PROBE" in os.environ:
+            from . import profile_trial
+
+            result["digest"] = profile_trial.challenge(engine, tokenizer, digest)
         if trace:
             if identity()["sha256"] != native:
                 raise ValueError("probe native libraries changed")

@@ -46,15 +46,116 @@ untraced counterparts. All 224 passed the task-specific grading. Each
 mixed panel reused the same 16 tasks under three release patterns.
 
 For 7+9, the 110-row shape accounted for 29.64 and 29.77 ms of the
-leading kernel's 122.20 and 121.47 ms. The current isolated harness tests
-the 62-row shape that also occurred in both waves. On early decoding the
+leading kernel's 122.20 and 121.47 ms. The expanded isolated panel covers both
+the 110-row shape and the 62-row shape seen in the same waves. On early decoding the
 leading kernel changed with load. For four copy requests it was a Q8_0
 matrix-vector kernel, at 28.88% and 28.71% of decode kernel time.
 
 The eight-column proposal was regenerated from the replayed capture.
-Its two device code sections matched independent builds. The variants
-have no measured GPU performance. The shares above do not establish how
-much HTTP latency can be removed or support a comparison with vLLM.
+Its two device code sections matched independent builds. The shares
+above do not establish how much HTTP latency can be removed or support
+a comparison with vLLM. The next section reports the isolated results.
+
+## Mixed prompt kernel timings on 22 December
+
+The [J8 panel](../lab/portable_gpu/profile_panel.py) uses the ten mixed
+prompt sizes recorded by CUPTI, including the 110-row shape. Each size
+has three synthetic expert distributions. The layout and the arithmetic
+reference are deterministic. These distributions do not reproduce the
+model's routing decisions.
+
+In each order, A and AA execute the original kernel and B executes the
+variant. Every arm runs in a fresh process. For each pattern the worker
+checks the captured launch and the scattered output, warms up eight
+times and times 41 CUDA graph replays using device events. It rejects
+any byte difference between the GPU outputs. A separate CPU calculation
+checks the numerical values and their destinations with a relative
+tolerance of 0.00003 and an absolute tolerance of 0.0000002. A complete
+panel covers 5,996,544 output values per arm and 14,760 event timings.
+
+The [archived medians](../lab/portable_gpu/results/rtx-a6000-j8-20261222.json)
+are in microseconds. Within each variant, rows follow the recorded list
+of prompt sizes, then A/B/AA and B/A/AA, then distributions 0, 1 and 2.
+Each row stores A, B and AA in that fixed column order. Time saved is
+`1 - B / min(A, AA)`. A variant must win all 60 comparisons. The
+unique winner with the greatest minimum saving advances to a local
+service experiment. The 60 cases reuse a device and are not independent
+estimates of an HTTP gain.
+
+| A6000 host and driver | Variant | Faster than both controls | Median time saved | Worst case |
+| --- | --- | ---: | ---: | ---: |
+| EPYC 7763, 595.112.13 | share-first-k | 60/60 | 4.83% | 2.84% |
+| EPYC 7763, 595.112.13 | direct-writeback | 60/60 | 2.73% | 1.05% |
+| EPYC 7543, 595.112.07 | share-first-k | 57/60 | 5.06% | −0.91% |
+| EPYC 7543, 595.112.07 | direct-writeback | 60/60 | 3.13% | 1.29% |
+
+The first run nominated `share-first-k`. On the second device it lost
+all three 26-row cases in the A/B/AA order. Its service trial ended
+before the model download. Only `direct-writeback` remained eligible
+after those 120 comparisons. On the [third A6000](../lab/portable_gpu/results/rtx-a6000-j8-repeat-20261222.json),
+also with an EPYC 7543 and driver 595.112.07, the results were as follows.
+
+| Variant | Faster than both controls | Median time saved | Worst case |
+| --- | ---: | ---: | ---: |
+| share-first-k | 60/60 | 5.20% | 2.86% |
+| direct-writeback | 59/60 | 2.91% | −0.42% |
+
+On the third device `direct-writeback` took 69.152 µs for distribution 0
+with 26 rows in B/A/AA order. A took 68.864 µs and AA took 71.488 µs.
+Both candidates thus failed the requirement to beat both controls in
+every case across devices. The first saved time in 177 of 180 comparisons,
+the second in 179 of 180. All four misses occurred at the same prompt
+size. These data identify the shape, without establishing the cause.
+
+## Fixed-depth experiment
+
+The [new generator](../lab/portable_gpu/profile_fixed.py) specializes the
+measured 2,048-input, 512-output Q4_K × Q8 SwiGLU operation for 256 experts.
+It adds a kernel for the ten supported shapes. The 128 original SM86
+code sections remain byte-identical. An empty tile returns immediately.
+For a live tile, the kernel copies only valid destination IDs and uses
+the synchronization already required in the first multiplication step.
+The [new panel](../lab/portable_gpu/profile_repeat.py) retains every
+shape and repeats both orders in three blocks, with 180 comparisons
+against the stronger control. A single loss or tie vetoes the trial.
+
+The [private experiment](../lab/portable_gpu/profile_trial.py) reads
+the three prior panels and requires the new specialization to pass
+a fresh test on the target device. The trial binds the generated header,
+build, panel and device to the experiment. Only the candidate gets the
+additional CUDA function. Both controls keep the frozen G1 library.
+Direct screening includes graded 2+14 and 7+9 completions. A separate
+[watcher](../lab/portable_gpu/profile_watch.py) checks the library identity
+and submitted launches in every mixed HTTP wave. The counter includes
+graph capture and cannot count GPU replays. A pass still requires the
+complete [generation checks](GENERATIONS.md#how-a-trial-is-decided) on
+the same machine. The normal server never enables the experiment.
+
+The [three-block experiment](../lab/portable_gpu/results/rtx-a6000-j8-fixed-20261222.json)
+ran on one RTX A6000 with an EPYC 7543 and driver 595.112.07. Each
+program started in its own process for each order and prompt size.
+The 22,140 event timings cover 180 comparisons of three medians.
+Every GPU result matched the original byte for byte and passed the
+CPU arithmetic check. The median time saving was **19.00%** and the
+smallest saving was **5.79%**. Each size below includes three blocks,
+two orders and three synthetic expert distributions.
+
+| Prompt rows | Wins | Median time saved | Smallest saving |
+| ---: | ---: | ---: | ---: |
+| 26 | 18/18 | 18.32% | 15.95% |
+| 27 | 18/18 | 19.65% | 17.82% |
+| 30 | 18/18 | 17.46% | 14.11% |
+| 31 | 18/18 | 18.83% | 13.21% |
+| 35 | 18/18 | 17.89% | 15.51% |
+| 52 | 18/18 | 20.18% | 15.60% |
+| 55 | 18/18 | 20.57% | 18.25% |
+| 60 | 18/18 | 20.26% | 13.56% |
+| 62 | 18/18 | 17.97% | 12.27% |
+| 110 | 18/18 | 13.41% | 5.79% |
+
+The isolated measurements use generated weights and input tensors.
+They give no direct estimate of output tokens per second or first-token
+latency. The separate HTTP trial uses the actual GGUF file.
 
 ## Private workflow
 

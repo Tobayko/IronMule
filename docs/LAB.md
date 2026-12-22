@@ -5292,3 +5292,68 @@ time. Compact selection accounted for 0.023% in each. For copy width
 four the leading kernel used J=16. Neither of the new index treatments
 ran on this GPU. The next comparison needs device arithmetic and timing
 on representative shapes before any fresh G1 and G2 serving checks.
+
+## 2026-12-22 · Routed prompt multiplication on RTX A6000
+
+The [35B CUPTI profile](KERNEL_PROFILE.md#measured-a6000-profile) led Dream to
+the eight-column fused Q4_K × Q8 path. Maintainers supplied bounded CUDA
+transformations. The program generated and compiled the specializations,
+checked their output against stock and CPU arithmetic, and selected among
+them by the worst time saving against two controls. The normal server
+keeps its existing code.
+
+Across three A6000 devices, `share-first-k` won 177 of 180 isolated cases
+and `direct-writeback` won 179 of 180. All four misses concerned 26 rows.
+Both early service attempts stopped before loading the model. The two sets of
+[initial medians](../lab/portable_gpu/results/rtx-a6000-j8-20261222.json)
+and the [third set](../lab/portable_gpu/results/rtx-a6000-j8-repeat-20261222.json)
+include both controls for every case.
+
+A new, separately compiled specialization fixes the inner dimension at
+2,048 and keeps the original descriptor grid. The new function is the
+only extra SM86 code section. All 128 original sections match the stock
+build. On an RTX A6000 with an EPYC 7543 and driver 595.112.07, it beat
+the faster stock kernel in all 180 comparisons. The [fixed-depth
+experiment](KERNEL_PROFILE.md#fixed-depth-experiment) covers the 26-row
+size in all three blocks, both measurement orders and all three synthetic
+distributions. Median time fell 18.32% at 26 rows and 19.00% across all
+ten shapes. The smallest saving was 5.79% at 110 rows. The arithmetic
+check covers 5,996,544 values per arm. Every GPU output matched stock.
+Those times describe an isolated matrix multiplication. There is no
+matched 35B vLLM result on this hardware.
+
+### HTTP qualification with Qwen3.5-35B-A3B Q4_K_M
+
+One RTX A6000, AMD EPYC 7543, driver 595.112.07, llama-cpp-python
+0.3.38 bindings, 16 sequences. Every worker served one untimed warmup.
+Each seed (44021 and 44117) ran two waves at each step of the client
+schedule 2, 4, 8, 16, 8, 4, 2 and then two mixed waves (16 and 2).
+The orders were A/B/AA and B/A/AA. A and AA were independently measured
+controls. Each comparison covered 636 timed answers. The first comparison
+qualified G1 against the original. The next three compared candidates
+with freshly measured G1 controls. The J8 kernel was present only in
+those candidates. The [HTTP record](../lab/portable_gpu/results/rtx-a6000-j8-35b-20261222.json)
+preserves A, B and AA for each load and metric.
+
+| Trial | Controls | Copy tokens/s | Mixed tokens/s | Median mixed TTFT (ms) | Watcher |
+| --- | --- | ---: | ---: | ---: | --- |
+| G1 | original | 409.95 / 409.87 | 109.13 / 107.44 | 189.74 / 171.44 | passed |
+| Candidate 1 | G1 | 364.73 / 382.97 | 111.61 / 107.50 | 174.50 / 178.71 | veto |
+| Candidate 2 | G1 | 425.57 / 429.27 | 109.72 / 103.36 | 176.23 / 203.66 | veto |
+| Candidate 3 | G1 | 377.17 / 377.82 | 114.15 / 105.57 | 163.38 / 171.77 | veto |
+
+Each search used two frozen G1 probes and checked the completions for
+2+14 and 7+9 arrivals. The direct screen used the answers from those
+two splits in its correctness fingerprint. Their release-relative wait
+times were absent from the ranking. The host marker recorded submissions
+of the new kernel in all twelve mixed candidate waves across the three
+trials. No control had the marker.
+
+Candidates 1 and 3 set a 2 ms and 4 ms join window respectively. With
+four clients their p95 TTFT exceeded 1.13 s in both orders. Candidate 2
+used a zero join window. It increased aggregate copy throughput by 4.29%
+and 4.38% over G1, but had lower throughput at two clients and lost
+9.18% on mixed tasks in the second order. The median mixed wait rose
+26.64% in that order. The watcher vetoed all three and kept the journal
+at G1. The controller entered a one-hour cooldown. These comparisons
+measure the complete worker and cannot attribute the change to CUDA alone.

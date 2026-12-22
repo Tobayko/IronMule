@@ -55,3 +55,109 @@ def test_replay_claims_do_not_imply_equal_gpu_time():
         point = next(row for row in replay["curve"] if row["alternatives"] == k)
         for method in ("ranked", "random"):
             assert f'{100 * (1 - point["eligible"][method]["ratio"]):.2f}%' in doc
+
+
+def test_j8_replication_recompute_each_comparison_against_the_faster_control():
+    import statistics
+
+    doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
+    readme = (ROOT / "README.md").read_text().split("Two CUDA kernels on three RTX A6000 cards", 1)[1].split("####", 1)[0]
+    panel = json.loads((RESULTS / "rtx-a6000-j8-20261222.json").read_bytes())
+    assert panel["http_comparison"] is panel["serving_authorized"] is False
+    assert panel["distributions"] == "synthetic" and panel["replays"] == 41 and panel["warmups"] == 8
+    assert panel["checked_values_per_arm"] == sum(panel["prompt_rows"]) * 3 * 8 * 512 == 5996544
+    assert panel["orders"] == [["A", "B", "AA"], ["B", "A", "AA"]]
+    assert panel["columns"] == ["A", "B", "AA"]
+    assert len({r["receipt"] for r in panel["runs"]}) == len(panel["runs"]) == 2
+    for i, run in enumerate(panel["runs"]):
+        hardware = run["hardware"]
+        assert hardware["gpu"] == "NVIDIA RTX A6000" and hardware["cc"] == "8.6"
+        assert set(run["medians"]) == {"share-first-k", "direct-writeback"}
+        minima = {}
+        for variant, samples in run["medians"].items():
+            assert len(samples) == 60 and all(0 < t < 1e9 for triple in samples for t in triple)
+            saved = [1 - b / min(a, aa) for a, b, aa in samples]
+            failed = [(panel["prompt_rows"][j // 6], j % 6) for j, g in enumerate(saved) if g <= 0]
+            assert failed == ([(26, k) for k in range(3)] if i == 1 and variant == "share-first-k" else [])
+            summary = dict(wins=sum(x > 0 for x in saved), ties=saved.count(0), losses=sum(x < 0 for x in saved),
+                           median=statistics.median(saved), worst=min(saved), best=max(saved))
+            assert summary == run["summary"][variant]
+            minima[variant] = min(saved)
+            host = f'EPYC {hardware["cpu"].split()[2]}, {hardware["driver"]}'
+            median = f'{100 * summary["median"]:.2f}%'
+            worst = f'{100 * summary["worst"]:.2f}%'.replace("-", "−")
+            assert f'| {host} | {variant} | {summary["wins"]}/60 | {median} | {worst} |' in doc
+            assert median in readme
+        assert run["isolated_pick"] == max(minima, key=minima.get)
+    assert "120/120" in readme and "kernel time only" in readme and "vLLM" in readme
+
+    follow = json.loads((RESULTS / "rtx-a6000-j8-repeat-20261222.json").read_bytes())
+    assert follow["build"] == panel["build"] and follow["prompt_rows"] == panel["prompt_rows"]
+    run, = follow["runs"]
+    assert run["receipt"] not in {r["receipt"] for r in panel["runs"]}
+    for variant, samples in run["medians"].items():
+        gains = [1 - b / min(a, aa) for a, b, aa in samples]
+        assert len(samples) == 60 and all(0 < t < 1e9 for triple in samples for t in triple)
+        assert [j for j, g in enumerate(gains) if g <= 0] == ([21] if variant == "direct-writeback" else [])
+        wins = sum(g > 0 for g in gains)
+        assert wins == run["summary"][variant]["wins"]
+        worst = f"{100 * min(gains):.2f}%".replace("-", "−")
+        assert f"| {variant} | {wins}/60 | {100 * statistics.median(gains):.2f}% | {worst} |" in doc
+        assert f'{wins + sum(r["summary"][variant]["wins"] for r in panel["runs"])}/180' in readme
+
+
+def test_fixed_depth_savings_include_every_26_row_measurement():
+    import statistics
+
+    doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
+    readme = (ROOT / "README.md").read_text().split("Faster prompt matrix multiplication", 1)[1].split("####", 1)[0]
+    panel = json.loads((RESULTS / "rtx-a6000-j8-fixed-20261222.json").read_bytes())
+    original = json.loads((RESULTS / "rtx-a6000-j8-20261222.json").read_bytes())
+    for name in ("columns", "prompt_rows", "orders", "capture", "warmups", "replays", "distributions"):
+        assert panel[name] == original[name]
+    assert panel["http_comparison"] is panel["serving_authorized"] is False
+    assert panel["blocks"] == 3 and panel["isolated_pick"] == "fixed-k"
+    samples = panel["medians"]["fixed-k"]
+    assert len(samples) == 180 and all(0 < t < 1e9 for triple in samples for t in triple)
+    saved = [1 - b / min(a, aa) for a, b, aa in samples]
+    assert min(saved) > 0
+    assert panel["summary"]["fixed-k"] == dict(best=max(saved), worst=min(saved), median=statistics.median(saved),
+                                               wins=180, losses=0, ties=0)
+    for i, size in enumerate(panel["prompt_rows"]):
+        gains = saved[18*i:18*(i+1)]
+        assert f"| {size} | 18/18 | {100*statistics.median(gains):.2f}% | {100*min(gains):.2f}% |" in doc
+    assert f"{100 * statistics.median(saved):.2f}%" in readme and f"{100 * min(saved):.2f}%" in readme
+    assert "180/180" in readme and "isolated CUDA timings" in readme and "vLLM" in readme
+
+
+def test_fixed_depth_http_record_keeps_both_controls_and_vetoes():
+    readme = (ROOT / 'README.md').read_text().split('35B service test with the new CUDA kernel', 1)[1].split('####', 1)[0]
+    record = json.loads((RESULTS / 'rtx-a6000-j8-35b-20261222.json').read_bytes())
+    assert record['columns'] == ['A', 'B', 'AA'] and record['orders'] == ['A,B,AA', 'B,A,AA']
+    assert record['matched_vllm'] is record['release_authorized'] is False
+    assert record['qualified_generations'] == 1 and 'vLLM' in readme
+    trials = record['trials']
+    assert [t['status'] for t in trials] == ['passed'] + ['veto'] * 3
+    assert [t['correct'] for t in trials] == [636] * 4
+    assert sum(t['correct'] for t in trials) == record['http_answers'] == 2544
+    assert trials[0]['parent'] == 'original' and trials[0]['fixed_kernel'] is False
+    for t in trials[1:]:
+        assert t['parent'] == 'G1' and t['fixed_kernel'] is True
+        assert [len(row) for row in t['mixed_host_submissions']] == [2, 2]
+        assert all(n > 0 and n % 39 == 0 for row in t['mixed_host_submissions'] for n in row)
+        assert any(b < max(a, aa) for row in t['measurements']
+                   for load in row.values() for a, b, aa in [load['output_tps']])
+    for load in ('aggregate', '4', 'mixed'):
+        for row in trials[0]['measurements']:
+            a, b, aa = row[load]['output_tps']
+            ad, bd, aad = row[load]['ttft_p50_ms']
+            assert b > max(a, aa) and bd <= min(ad, aad)
+            for value in (b, max(a, aa), bd, min(ad, aad)):
+                assert f'{value:.2f}' in readme
+            assert f'{100 * (b / max(a, aa) - 1):+.2f}%' in readme
+    second = trials[2]['measurements'][1]['mixed']
+    a, b, aa = second['output_tps']
+    ad, bd, aad = second['ttft_p50_ms']
+    assert b < max(a, aa) and bd > min(ad, aad)
+    assert f'{max(a, aa):.2f} to {b:.2f} tokens/s' in readme
+    assert f'{min(ad, aad):.2f} to {bd:.2f} ms' in readme

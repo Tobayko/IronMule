@@ -49,6 +49,10 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
         raise ValueError("incompatible width-two search")
     s = evolution.start(champion, trials)
     s.update(protocol=protocol, baseline={**DEFAULT, **s["baseline"]})
+    if isinstance(runtime, dict) and "profile_mmq" in runtime:
+        if protocol != POOLED or s["baseline"]["tile"] != 0:
+            raise ValueError("profiled MMQ needs a native-width parent")
+        s["profile_mmq"] = runtime["profile_mmq"]
     if protocol == layout_policy.PROTOCOL:
         native = layout_policy.native(screen_binary)
         if (champion["hardware"]["cc"] != "8.6" or set(screen_binary) != set(layout_policy.NATIVE.values())
@@ -339,6 +343,10 @@ def _matching(row, ref):
 def _design(screen):
     base = screen["baseline"]
     options = OPTIONS
+    if "profile_mmq" in screen:
+        # Keep the J8 launch that was actually qualified. A forced tile
+        # bypasses it and a triple can change the routed kernel family.
+        options = {k: v for k, v in OPTIONS.items() if k not in ("tile", "triple")}
     if "layout" in screen:
         # Changing J or splitting into triples can route around the fused J=16 kernel.
         # The HTTP policy stays fixed within a direct search.
@@ -826,6 +834,8 @@ def validate_screen(screen, plan, champion, *, history=None):
             raise ValueError("missing latency feedback")
         extra.update(active=screen["feedback"].get("parent"), history=history)
     replay = start(champion, [], protocol=screen.get("protocol"), **extra)
+    if encode(replay.get("profile_mmq")) != encode(screen.get("profile_mmq")):
+        raise ValueError("profile panel identity changed")
     if encode(replay.get("wave")) != encode(screen.get("wave")):
         raise ValueError("wave policy differs from verified history")
     if encode(replay.get("feedback")) != encode(screen.get("feedback")):
