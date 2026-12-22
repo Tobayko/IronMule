@@ -106,11 +106,37 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 22 December 2026 · 35B service test with the new CUDA kernel
+
+**G1 qualified. All three proposed successors failed.** On an RTX A6000 with an AMD EPYC 7543, all 2,544 HTTP answers passed the task checks. Each column below compares G1 with the stronger original control for that metric. Lower time to first token (TTFT) is better.
+
+| Workload | G1 tokens/s | Original tokens/s | Throughput gain | Median TTFT, G1 | Median TTFT, original |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Copy, all loads | 409.95 / 409.87 | 344.86 / 344.59 | +18.87% / +18.94% | 192.20 / 204.57 ms | 219.17 / 220.16 ms |
+| Copy, 4 clients | 321.13 / 320.76 | 272.31 / 271.66 | +17.93% / +18.08% | 114.46 / 113.87 ms | 136.89 / 137.40 ms |
+| Mixed tasks | 109.13 / 107.44 | 92.60 / 93.21 | +17.86% / +15.27% | 189.74 / 171.44 ms | 221.43 / 217.67 ms |
+
+The two values follow **A/B/AA** and **B/A/AA** order. The fastest successor reached **425.57 / 429.27 tokens/s** on copy tasks. In the second mixed comparison, throughput fell from **113.82 to 103.36 tokens/s** and median TTFT rose from **160.82 to 203.66 ms** against the better G1 control. The watcher kept G1. [All trials and both controls](lab/portable_gpu/results/rtx-a6000-j8-35b-20261222.json) · [Experiment log](docs/LAB.md#2026-12-22--routed-prompt-multiplication-on-rtx-a6000)
+
+**vLLM on 35B.** No matching run exists for this GPU, model and workload. The A100 results above use Qwen3-32B.
+
+#### 22 December 2026 · Faster prompt matrix multiplication
+
+The [new fixed-depth kernel](docs/KERNEL_PROFILE.md#fixed-depth-experiment) used **19.00% less GPU time** at the median on an RTX A6000. It won **180/180** comparisons against the faster of two original controls, including **18/18** at the previously problematic 26-row size. The smallest saving was **5.79%**. The kernel outputs matched the original byte for byte. These are isolated CUDA timings with synthetic expert routing. The 35B trials above measured the full service, including a scheduling change. No vLLM kernel was timed here.
+
+#### 22 December 2026 · Two CUDA kernels on three RTX A6000 cards
+
+In [isolated tests](docs/KERNEL_PROFILE.md#mixed-prompt-kernel-timings-on-22-december), `direct-writeback` reduced median kernel time by **2.73% and 3.13%** on the first two cards. It beat both original controls in **120/120** comparisons. `share-first-k` saved **4.83% and 5.06%** at the median but lost three 26-row cases on the second card. IronMule stopped that trial before serving. Both kernels matched the original GPU output byte for byte on all tested inputs.
+
+A [third A6000](lab/portable_gpu/results/rtx-a6000-j8-repeat-20261222.json) exposed one loss for `direct-writeback`. Across all three devices, `direct-writeback` won **179/180** comparisons and `share-first-k` won **177/180**. All four losses involved 26 rows. Neither kernel advanced to the HTTP trial.
+
+The tests used ten prompt sizes observed in the 35B profile and three synthetic routing patterns. The percentages describe kernel time only. There is no matched 35B vLLM measurement.
+
 #### 21 December 2026 · Where the A6000 spends time on a prompt
 
 The [35B CUDA profile](docs/KERNEL_PROFILE.md#measured-a6000-profile) found that one fused Q4_K matrix multiplication took **33.98% and 33.94%** of summed prefill kernel time for staged 7+9 requests. The two token-selection kernels together took **0.023%** in each pass. With four parallel copy requests the leading multiplication used a different tile size and took **29.94% and 30.06%**. All 224 responses passed the task checks across the profiled and untraced runs.
 
-Dream nominated the eight-column kernel for isolated tests. Two proposed variants compiled for the A6000. Their GPU speed and correctness remain unmeasured. These are shares of GPU work. There is no new HTTP speedup, G2 qualification or matched 35B vLLM result.
+Dream nominated the eight-column kernel for isolated tests. The profile measures shares of GPU work. It shows no new HTTP speedup, G2 qualification or matched 35B vLLM result.
 
 #### 21 December 2026 · A6000 requalification with Intel Xeon E5-2683 v4
 

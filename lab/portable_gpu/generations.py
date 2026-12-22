@@ -53,6 +53,12 @@ def binding(args):
         seed = json.loads(raw, object_pairs_hook=paired_watch._unique_pairs)
         burst_probe.validate(seed)
         base["runtime"]["burst_counterprobe"] = seed
+    elif "IRONMULE_PROFILE_MMQ" in os.environ:
+        # The isolated J=8 template replaces the layout search. A fresh
+        # parent and its successors retain paired prefill and the full
+        # mixed HTTP guards, without advertising unbuilt layout exports.
+        if "IRONMULE_LOAD_ADVICE" in os.environ:
+            raise ValueError("load maps require the layout protocol")
     else:
         base["runtime"]["mixed_cuda"] = layout_policy.SHORT_CUDA
         base["runtime"]["stream_dispatch"] = arrival_policy.NATIVE_FIRST
@@ -143,6 +149,13 @@ def binding(args):
     files = (champion_store, generation_build, journal, generation_recovery, watcher_learning, strategy_probe,
              strategy_search)
     sources = [Path(m.__file__) for m in files] + [Path(__file__)]
+    if (panel := os.environ.get("IRONMULE_PROFILE_MMQ")) is not None:
+        from . import profile_trial
+
+        profile_trial.bind(args, base, panel)
+        sources.extend(Path(__file__).with_name(k + ".py") for k in (
+            "profile_panel", "profile_panel_worker", "profile_trial", "profile_binding", "profile_mmq",
+            "profile_watch", "kernel_profile", "profile_fixed", "profile_tails", "profile_repeat"))
     if adaptive is not None:
         sources.extend(Path(m.__file__) for m in (width_watch, reduction_build, reduce_codegen))
     if "packet_dispatch" in base["runtime"] or "narrow_advice" in base["runtime"]:
@@ -292,6 +305,8 @@ def _routes(args, h, memory, base):
         layout_policy.validate_routes(routes)
         layout_oracle.cases(routes)
         return routes
+    if "profile_mmq" in base["runtime"]:
+        return None
     proposal = None
     if h.champion and ttft_feedback.enabled(base) and getattr(args, "evolve", None) is not False:
         # Continue a verified search even when the first layout lost to a
@@ -406,6 +421,8 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
         options = {"plan": strategy} if strategy else {}
         if strategy and "width8" in base["runtime"]:
             options["width8"] = True
+        if strategy and "profile_mmq" in base["runtime"]:
+            options["profile"] = True
         source = builder(tree, build, shape, args.jobs, log, **options)
         if check_cache is not None:
             check_cache()
@@ -448,7 +465,7 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
             _current(args, memory, base, h.state)
         if strategy:
             assigned = "odd_triple" in strategy or arrival_policy.late_pair_dispatch(scope, strategy)
-            context = {"scope": scope} if assigned or "width8" in base["runtime"] else {}
+            context = {"scope": scope} if assigned or "width8" in base["runtime"] or "profile_mmq" in base["runtime"] else {}
             if arrival_policy.cold_handoff(scope, strategy):
                 context["comparison"] = comparison
             sample = strategy_search.confirm(args, folder, strategy, screen, **context)

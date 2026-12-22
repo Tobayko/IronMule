@@ -22,7 +22,7 @@ from ironmule import (
 from . import generation_build, reduction_build, trial_worker
 
 
-def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width8=False):
+def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width8=False, profile=False):
     """Protect both private edits with one checkout lock, including the compiler lifetime."""
     if width8 and not plan:
         raise ValueError("width8 cannot alter parent and calibration builds")
@@ -35,7 +35,17 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with ExitStack() as stack:
-            if descriptor is not None:
+            if profile or "IRONMULE_PROFILE_MMQ" in os.environ:
+                from . import profile_binding
+
+                profile_binding.recover(tree)
+            if profile:
+                if (descriptor is not None or width8 or not plan or
+                        (plan != "screen" and (plan.get("tile") != 0 or plan.get("triple") != 0))):
+                    raise ValueError("conflicting profiled strategy")
+                layout_codegen.recover(tree)
+                stack.enter_context(profile_binding.specialize(tree))
+            elif descriptor is not None:
                 from .layout_lab import _headers
 
                 digest = stack.enter_context(layout_codegen.specialize(
@@ -50,19 +60,26 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
             options = {"width8": True} if width8 else {}
             source = reduction_build.build(tree, build, shape, jobs, log, **options)
             generation_build.strategy_exports(build, moe_codegen._plan(plan), descriptor, **options)
+            if profile or "IRONMULE_PROFILE_MMQ" in os.environ:
+                profile_binding.verify_exports(build, profile)
             return source
     finally:
         os.close(fd)
 
 
-def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=None, stagger=None, scope=None):
+def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=None, stagger=None, scope=None, profile_role=None):
     env = trial_worker._environment(True)
     env['IRONMULE_GGML_BINDINGS'] = str(args.bindings)
     directory = Path(args.build) / "bin"
     if frozen is not None:
         destination = generation_build._destination(args.state, frozen)
         directory = generation_build._verified(destination, frozen)
-        env["IRONMULE_MOE_TRACE"] = "1"
+        if profile_role is not None:
+            if "layout" in plan or profile_role not in ("control", "candidate"):
+                raise ValueError("bad profile probe role")
+            env["IRONMULE_J8_PROBE"] = profile_role + "/" + frozen["libggml-cuda.so"]
+        else:
+            env["IRONMULE_MOE_TRACE"] = "1"
         if "layout" in plan:
             env["IRONMULE_MOE_HEADER"] = plan["layout"]["sha256"]
             if "short_bits" in plan["layout"]:
@@ -144,7 +161,8 @@ def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=
                 generation_build._verified(destination, frozen)
                 if handoff and set(value) != {"sample", "handoff"}:
                     raise ValueError("missing handoff confirmation")
-                layout_policy.execution(value["sample"] if handoff else value, plan, frozen)
+                if profile_role is None:
+                    layout_policy.execution(value["sample"] if handoff else value, plan, frozen)
             return value
         finally:
             try:
@@ -172,6 +190,11 @@ def search(args, folder, h):
     if routes is not None:
         layout = layout_policy.select(routes, h.state.active, champion=h.champion, history=getattr(h, "watch", None))
     opts = {"screen_layout": layout} if layout else {}
+    profile = "profile_mmq" in h.champion.get("runtime", {})
+    if profile:
+        if layout or not getattr(args, "ttft", False):
+            raise ValueError("profile trial requires an isolated TTFT screen")
+        opts["profile"] = True
     if "width8" in h.champion.get("runtime", {}):
         if not layout:
             raise ValueError("width8 requires an isolated layout screen and frozen G1")
@@ -188,6 +211,9 @@ def search(args, folder, h):
             screen = ttft_policy.start(h.champion, h.trials, protocol=layout_policy.PROTOCOL, routes=routes,
                                        parent=h.state.active, screen_binary=binary, **history)
         else:
+            if profile:
+                binary = cuda_dream._binary(args.build)
+                generation_build.freeze(args.state, args.build, binary)
             screen = ttft_policy.start(h.champion, h.trials, protocol=ttft_policy.POOLED, **history)
     else:
         screen = evolution.start(h.champion, h.trials)
@@ -205,6 +231,10 @@ def search(args, folder, h):
                         opts["stagger"] = screen["wave"]["stagger"]
                     if "lead" in screen["wave"]:
                         opts["lead_protocol"] = screen["wave"]["lead"]
+            if profile:
+                baseline = plan == screen["baseline"]
+                opts["frozen"] = h.champion["binary"] if baseline else binary
+                opts["profile_role"] = "control" if baseline else "candidate"
             if "odd_triple" in plan:
                 opts["scope"] = h.champion
             row = {'plan': plan, 'sample': _probe(args, folder, plan, f'screen-{index}', **opts)}
@@ -247,6 +277,10 @@ def confirm(args, folder, plan, screen, *, scope=None, comparison=None):
     if late and screen.get("wave", {}).get("late_pair_advice") != scope["runtime"]["late_pair_advice"]:
         raise ValueError("late pair advice differs from screen")
     adaptive = scope is not None and "width8" in scope["runtime"]
+    if scope is not None and "profile_mmq" in scope["runtime"]:
+        if scope.get("strategy") != plan or "layout" in plan:
+            raise ValueError("stale profile confirmation")
+        opts.update(frozen=scope["binary"], profile_role="candidate")
     if "odd_triple" in plan or late or adaptive:
         if (scope is None or scope.get("binary") != opts.get("frozen")
                 or scope.get("strategy") != plan):

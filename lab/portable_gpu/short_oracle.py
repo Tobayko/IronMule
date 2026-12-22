@@ -82,14 +82,18 @@ def inputs(service):
             "candidate_worker_sha256": sha(harness["candidate"])}
 
 
-def expected(tables):
+def expected(tables, *, tokens=TOKENS):
     """Evaluate the Q4_K and Q8_1 input formulas independently of native packing."""
-    owners = np.full((CASES, SLOTS), -1, dtype=np.int32)
-    if tables.shape != (CASES, COLUMNS, 4):
+    if type(tokens) is not int or not 1 <= tokens <= 128:
+        raise ValueError("invalid short MMQ prompt size")
+    slots = TOP_K * tokens
+    columns = EXPERTS + tokens
+    owners = np.full((CASES, slots), -1, dtype=np.int32)
+    if tables.shape != (CASES, columns, 4):
         raise ValueError("wrong short MMQ fixture shape")
     for trial, table in enumerate(tables):
         for expert, low, high, padding in table:
-            if (not 0 <= expert < EXPERTS or not 0 <= low <= high <= SLOTS or high-low > TILE
+            if (not 0 <= expert < EXPERTS or not 0 <= low <= high <= slots or high-low > TILE
                     or padding or np.any(owners[trial, low:high] != -1)):
                 raise ValueError("invalid short MMQ expert ownership")
             owners[trial, low:high] = expert
@@ -97,9 +101,9 @@ def expected(tables):
         raise ValueError("incomplete short MMQ expert ownership")
 
     scale = (1 + np.arange(DEPTH)//32 % 3).astype(np.int16)
-    y = oracle._mix(np.arange(CASES*SLOTS*DEPTH, dtype=np.uint32)) % 127
+    y = oracle._mix(np.arange(CASES*slots*DEPTH, dtype=np.uint32)) % 127
     y = (y.astype(np.int16) - 63).reshape(-1, DEPTH)
-    out = np.empty((CASES*SLOTS, ROWS), dtype=np.float64)
+    out = np.empty((CASES*slots, ROWS), dtype=np.float64)
     for expert in np.unique(owners):
         selected = np.flatnonzero(owners == expert)
         start = int(expert)*ROWS*DEPTH
@@ -110,7 +114,7 @@ def expected(tables):
         gate = rows @ ((bits >> 4) * scale - 8).astype(np.float32).T
         u, g = up.astype(np.float64) / 65536., gate.astype(np.float64) / 65536.
         out[selected] = u * g / (1 + np.exp(-g))
-    return out.reshape(CASES, SLOTS, ROWS)
+    return out.reshape(CASES, slots, ROWS)
 
 
 def check_numerics(blobs, *, device):

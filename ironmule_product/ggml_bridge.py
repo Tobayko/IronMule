@@ -159,6 +159,43 @@ def _short_counter(engine, strategy) -> Callable[[], int] | None:
     return read
 
 
+def _profile_mmq_counter(engine, strategy) -> Callable[[], tuple[str, str, int]] | None:
+    """Read the selected MMQ header marker and monotonically increasing host submissions."""
+    import ctypes
+    import re
+
+    panel = os.environ.get("IRONMULE_PROFILE_MMQ")
+    image, mapped = _cuda_image(engine)
+    digest = getattr(image, "ironmule_profile_mmq_sha256", None)
+    calls = getattr(image, "ironmule_profile_mmq_calls", None)
+    if calls is None and digest is None and (panel is None or strategy is None):
+        return None
+    if (not mapped or calls is None or digest is None or not re.fullmatch("[a-f0-9]{64}", panel or "")
+            or type(strategy) is not dict or any(type(strategy.get(k)) is not int or strategy[k] for k in ("triple", "tile"))
+            or "layout" in strategy or getattr(image, "ironmule_width8_calls", None) is not None
+            or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1" or getattr(engine, "_argmax_only", None) is None):
+        raise ValueError("unbound MMQ profile counter")
+    digest.argtypes, digest.restype = [], ctypes.c_char_p
+    calls.argtypes, calls.restype = [], ctypes.c_uint64
+    expected = b"d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f"
+    lock = threading.Lock()
+    previous = 0
+
+    def read():
+        nonlocal previous
+        with lock:
+            if digest() != expected:
+                raise ValueError("MMQ profile header differs from the device-tested header")
+            count = calls()
+            if type(count) is not int or not previous <= count < 2**63:
+                raise ValueError("invalid or decreasing MMQ profile counter")
+            previous = count
+            return expected.decode("ascii"), panel, count
+
+    read()
+    return read
+
+
 def _width8_counter(engine, strategy) -> Callable[[], int] | None:
     """Observe successful eight-row compact calls on the loaded private trial image."""
     if os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1":
@@ -281,6 +318,7 @@ class GgmlBridge:
             self._layout_counter = _layout_counter(self._engine, self._strategy)
             self._short_counter = _short_counter(self._engine, self._strategy)
             self._width8_counter = _width8_counter(self._engine, self._strategy)
+            self._profile_mmq_counter = _profile_mmq_counter(self._engine, self._strategy)
             self._stripe_counter = _stripe_counter(self._engine, (self._strategy or {}).get("stripe_map"))
             if self._layout_counter is not None:
                 self._layout_start = self._layout_counter()
@@ -509,6 +547,12 @@ class GgmlBridge:
         striped = getattr(self, "_stripe_counter", None)
         if striped is not None:
             summary = dict(summary, prefill_batch={**summary["prefill_batch"], "stripe_calls": striped()})
+        profiled = getattr(self, "_profile_mmq_counter", None)
+        if profiled is not None:
+            digest, panel, count = profiled()
+            summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}),
+                                                   "profile_mmq_panel": panel, "profile_mmq_calls": count,
+                                                   "profile_mmq_sha256": digest})
         width8 = getattr(self, "_width8_counter", None)
         if width8 is not None:
             summary = dict(summary, prefill_batch={**summary["prefill_batch"], "width8_calls": width8()})
