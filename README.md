@@ -106,6 +106,10 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 22 December 2026 · Two more decode kernels tested in isolation
+
+**G1 remains the last qualified generation.** All six 35B successors below lost throughput with two clients in at least one measurement order. IronMule used the earlier GPU profile to target a dense Q8 decode kernel. In [isolated RTX A6000 tests](docs/KERNEL_PROFILE.md#dense-decode-at-low-concurrency), both variants matched the CPU reference bit for bit. `warp-owner` beat both controls in **17/54** comparisons and `aligned-pair` in **13/54**. Neither qualified for a new 35B run. These synthetic inputs give no HTTP throughput, TTFT or vLLM comparison.
+
 #### 22 December 2026 · Combined CUDA trial with Qwen3.5-35B-A3B
 
 **G1 remains the last qualified generation.** On this RTX A6000 with a Xeon Gold 6342, G1 passed all checks against both original controls. All three proposed successors failed at least one check against fresh G1 controls. All **2,544 timed HTTP answers** passed the task checks.

@@ -314,3 +314,48 @@ support the 7+9 test case above.
 
 All outputs passed the arithmetic and scatter checks. J16's margin was
 under one percent. Neither panel measures HTTP throughput or latency.
+
+### Dense decode at low concurrency
+
+The six 35B service trials above G1 lost copy throughput with two clients
+in 10 of 12 measurement orders. Each trial lost in at least one order.
+The [target selector](../lab/portable_gpu/profile_dense_target.py)
+checks the two service records and replays the pinned 21 December capture.
+Its leading dense Q8_0 matrix-vector kernel ran with multiple grid sizes.
+The following shares use summed CUDA kernel time in the first eight
+pure decode calls per wave. They exclude prefill and HTTP queuing.
+
+| Copy clients | Leading kernel, both seeds | 4096-block grid alone |
+| --- | ---: | ---: |
+| 2 | 36.58% / 36.81% | 14.15% / 14.25% |
+| 4 | 28.88% / 28.71% | 11.13% / 11.05% |
+
+That grid used 32 × 4 threads and launched 40 times per decode call.
+The pinned model header lists 30 QKV and 10 Q matrices of size 2048 × 8192
+in Q8_0. The capture cannot identify exact memory strides. The isolated
+test covers contiguous synthetic matrices at this shape and widths 2–4.
+Width 3 checks the intermediate case. No model weights enter the test.
+
+The [generator](../lab/portable_gpu/profile_dense.py) distributes the
+final sums between warps while preserving addition order in `warp-owner`.
+In `aligned-pair` it combines aligned reads from adjacent 34-byte blocks.
+NVCC 12.8.93 preserved all 317 original SM86 code sections in each build.
+All nine isolated kernel bodies matched their full builds without spills.
+
+The [panel](../lab/portable_gpu/profile_dense_panel.py) used three seeds,
+three blocks and both orders (A/B/AA and B/A/AA) for each width and
+variant. Each of the 324 processes ran eight warmups and 41 timed
+CUDA graph replays. The 221,184 float32 outputs per arm across the nine
+inputs matched the independent CPU reference bit for bit. Every saving
+is one minus the candidate median divided by the faster control median.
+Negative values indicate extra time.
+
+| Variant | Wins | Ties | Losses | Median saving | Width 2 | Width 3 | Width 4 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| warp-owner | 17 | 10 | 27 | -0.054% | +0.109% | -0.108% | -0.215% |
+| aligned-pair | 13 | 8 | 33 | -0.109% | -0.109% | +0.054% | -0.323% |
+
+The predeclared rule required 54 wins and a median saving above 2%
+at every width. Neither variant qualified. The [full comparison table](../lab/portable_gpu/results/rtx-a6000-dense-20261222.json)
+includes the three unrounded medians in microseconds for every comparison.
+These small differences do not establish a service regression or a gain.

@@ -236,3 +236,68 @@ def test_dual_http_vetoes_use_fresh_g1_and_direct_regroup_has_no_http_credit():
         for value in (order["aggregate"]["output_tps"][1], order["mixed"]["output_tps"][1],
                       max(order["mixed"]["output_tps"][::2])):
             assert f"{value:.2f}" in summary
+
+
+def test_dense_decode_nomination_matches_both_service_studies_and_capture():
+    import hashlib
+
+    data = json.loads((RESULTS / "rtx-a6000-dense-20261222.json").read_bytes())
+    doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text().split("### Dense decode at low concurrency")[1]
+    target = data["target"]
+    misses = []
+    assert set(target["studies"]) == {"j8", "dual"}
+    for key, digest in target["studies"].items():
+        raw = (RESULTS / f"rtx-a6000-{key}-35b-20261222.json").read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == digest
+        for trial in json.loads(raw)["trials"][1:]:
+            scores = [m["2"]["output_tps"] for m in trial["measurements"]]
+            assert trial["status"] == "veto" and len(scores) == 2
+            assert any(b < max(a, aa) for a, b, aa in scores)
+            misses.extend(b / max(a, aa) - 1 for a, b, aa in scores)
+    assert len(misses) == 12 and sum(v < 0 for v in misses) == 10 and "10 of 12" in doc
+    assert target["failures"]["2"] == dict(trials=6, orders=10, worst=min(misses))
+    capture = json.loads((RESULTS / "rtx-a6000-cupti-20261221.json").read_bytes())
+    assert capture["capture_sha256"] == target["capture"] == data["build_manifest"]["trace"]
+    for width in (2, 4):
+        for seed in capture["seeds"]:
+            key = f"{seed}-copy{width}"
+            phase = capture["waves"][key]["phases"]["decode"]
+            shape = max(phase["leading_shapes"], key=lambda row: row["ns"])
+            assert shape["count"] == 320 and shape["grid"] == [4096, 1, 1] and shape["block"] == [32, 4, 1]
+            assert target["measurements"][key] == dict(kernel_ns=phase["leader_ns"], grid_ns=shape["ns"],
+                                                        decode_ns=phase["sum_ns"], batches=8, launches=320)
+            for ns in (shape["ns"], phase["leader_ns"]):
+                assert f'{ns / phase["sum_ns"]:.2%}' in doc
+
+
+def test_dense_decode_rejections_follow_every_paired_timing():
+    from itertools import product
+    from statistics import median
+
+    data = json.loads((RESULTS / "rtx-a6000-dense-20261222.json").read_bytes())
+    doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
+    readme = (ROOT / "README.md").read_text().split("Two more decode kernels tested in isolation")[1].split("####")[0]
+    assert data["g2"] is data["http_comparison"] is data["serving_authorized"] is data["matched_vllm"] is False
+    assert data["isolated_pick"] is None and "vLLM" in readme and "G1" in readme
+    assert data["inputs"] == "synthetic" and data["warmups"] == 8 and data["replays"] == 41
+    assert data["statistic"] == "median_us" and "device_sha256" not in data["hardware"]
+    widths = [2, 3, 4]
+    assert data["checked_values_per_arm"] == sum(widths) * 3 * 8192
+    orders = [("A", "B", "AA"), ("B", "A", "AA")]
+    expected = list(product(range(3), widths, range(3), orders))
+    assert data["processes"] == 2 * len(expected) * 3
+    for name in ("warp-owner", "aligned-pair"):
+        rows = data["comparisons"][name]
+        assert [(r["block"], r["width"], r["seed"], tuple(r["order"])) for r in rows] == expected
+        assert all(0 < r[k] < 1e9 for r in rows for k in ("A", "B", "AA"))
+        gains = [1 - r["B"] / min(r["A"], r["AA"]) for r in rows]
+        assert gains == [r["gain"] for r in rows]
+        per_width = [median(r["gain"] for r in rows if r["width"] == w) for w in widths]
+        wins, ties, losses = sum(g > 0 for g in gains), gains.count(0), sum(g < 0 for g in gains)
+        assert wins < 54 and max(per_width) < .02
+        assert data["summary"][name] == dict(wins=wins, ties=ties, losses=losses, eligible=False,
+                                             median=median(gains), worst=min(gains), best=max(gains),
+                                             by_width=per_width)
+        percentages = " | ".join(f"{n:+.3%}" for n in [median(gains), *per_width])
+        assert f"| {name} | {wins} | {ties} | {losses} | {percentages} |" in doc
+        assert f"`{name}` beat both controls in **{wins}/54**" in readme or f"`{name}` in **{wins}/54**" in readme
