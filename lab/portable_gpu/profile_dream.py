@@ -33,14 +33,14 @@ def _digest(value):
     return type(value) is str and DIGEST.fullmatch(value)
 
 
-def _identity(scope):
+def _identity(scope, source):
     hw = scope["hardware"]
     objects = scope["binary"]
     _require(set(scope) == {"version", "hardware", "binary", "model", "torch", "cuda", "oracle", "source",
                             "serving_authorized", "decode_limit", "workload"}
              and scope["version"] == kernel_profile.VERSION and scope["serving_authorized"] is False
              and scope["model"] == paired_watch.MODEL_SHA256
-             and scope["source"] == sha(Path(kernel_profile.__file__).read_bytes())
+             and scope["source"] == source
              and scope["workload"] == [paired_35b.workload_digest(s) for s in paired_35b.SEEDS]
              and _int(scope["decode_limit"], kernel_profile.DECODE_STEPS, kernel_profile.DECODE_STEPS)
              and encode(scope["oracle"]) == encode({"matched": 40, "fallback_batches": 3}), "protocol")
@@ -186,6 +186,16 @@ def nominate(waves):
 
 def analyze(raw, digest):
     """Reconstruct decisions from the pinned capture, never from supplied summary statistics."""
+    return _analyze(raw, digest, sha(Path(kernel_profile.__file__).read_bytes()))
+
+
+def analyze_20261221(raw):
+    """Read the exact pre-timing-extension capture for historical diagnosis only."""
+    return _analyze(raw, "b5e8fa52f0e04d220d8cf865bebefadde38bbaa5d6b24286dc9781ad9ebab8ff",
+                    "e3800e8c761b715e345b4277585dff5d17b603f7607f51ef556b429460e4764a")
+
+
+def _analyze(raw, digest, source):
     _require(sha(raw) == digest, "archive digest")
     expected = {f"{s}-{k}": tasks for s in paired_35b.SEEDS for k, (tasks, _) in kernel_profile.panel(s).items()}
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -201,7 +211,7 @@ def analyze(raw, digest):
             return value
 
         scope = read("scope")
-        _identity(scope)
+        _identity(scope, source)
         waves, prompts = {}, {}
         for key, tasks in expected.items():
             row = read(key)

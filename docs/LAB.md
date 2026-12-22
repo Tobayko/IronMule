@@ -5399,3 +5399,15 @@ original and G1. The controller entered a one-hour cooldown. The
 restart, corrupted-state, identity mismatch and rollback audit passed.
 This host differs from the earlier EPYC host. Compare each plan with
 its local controls. A matched 35B vLLM comparison is unavailable.
+
+## 2026-12-22 — Dense decode on RTX A6000
+
+After the second cooldown, the controller used the two 35B studies and
+the earlier CUPTI capture to select dense Q8_0 decode at low concurrency.
+The [isolated study](KERNEL_PROFILE.md#dense-decode-at-low-concurrency)
+checked two generated variants against the original in both orders.
+All 324 processes returned outputs matching the independent CPU reference.
+Only 17 of 54 comparisons for `warp-owner` and 13 of 54 for `aligned-pair`
+beat the faster control. Both missed the required savings at every width.
+The experiment ended before model transfer. G1 remains the last qualified
+generation. This study has no HTTP results or matched vLLM run.
