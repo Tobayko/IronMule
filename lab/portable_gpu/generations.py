@@ -149,13 +149,15 @@ def binding(args):
     files = (champion_store, generation_build, journal, generation_recovery, watcher_learning, strategy_probe,
              strategy_search)
     sources = [Path(m.__file__) for m in files] + [Path(__file__)]
+    if ("IRONMULE_PROFILE_PAIR" in os.environ) != ("IRONMULE_PROFILE_MMQ" in os.environ):
+        raise ValueError("missing isolated MMQ panel")
     if (panel := os.environ.get("IRONMULE_PROFILE_MMQ")) is not None:
         from . import profile_trial
 
         profile_trial.bind(args, base, panel)
         sources.extend(Path(__file__).with_name(k + ".py") for k in (
             "profile_panel", "profile_panel_worker", "profile_trial", "profile_binding", "profile_mmq",
-            "profile_watch", "kernel_profile", "profile_fixed", "profile_tails", "profile_repeat"))
+            "profile_watch", "kernel_profile", "profile_fixed", "profile_tails", "profile_repeat", "profile_pair", "profile_pair_panel"))
     if adaptive is not None:
         sources.extend(Path(m.__file__) for m in (width_watch, reduction_build, reduce_codegen))
     if "packet_dispatch" in base["runtime"] or "narrow_advice" in base["runtime"]:

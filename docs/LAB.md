@@ -5357,3 +5357,45 @@ and 4.38% over G1, but had lower throughput at two clients and lost
 26.64% in that order. The watcher vetoed all three and kept the journal
 at G1. The controller entered a one-hour cooldown. These comparisons
 measure the complete worker and cannot attribute the change to CUDA alone.
+
+## 2026-12-22 · Two prompt kernels on one RTX A6000
+
+Qwen3.5-35B-A3B Q4_K_M on a separate RTX A6000 with an Intel Xeon Gold
+6342 and driver 595.112.07. The same 0.3.38 bindings, 16 sequences,
+seeds 44021 and 44117, one untimed worker warmup, two waves at each of
+2, 4, 8, 16, 8, 4, 2 clients followed by the two mixed waves of 16 and
+2 clients. A/B/AA then B/A/AA. All comparisons recorded 636 correct
+answers each. A and AA were fresh measurements of the original for
+the first row and of this machine's G1 for every subsequent row.
+
+| Trial | Copy tokens/s | Mixed tokens/s | Mixed median TTFT (ms) | Watcher |
+| --- | ---: | ---: | ---: | --- |
+| G1 | 371.96 / 366.91 | 96.05 / 91.44 | 202.18 / 216.49 | passed |
+| Candidate 1 | 383.27 / 381.36 | 91.49 / 99.19 | 201.87 / 194.59 | veto |
+| Candidate 2 | 383.12 / 386.25 | 96.22 / 101.06 | 204.89 / 189.44 | veto |
+| Candidate 3 | 378.55 / 380.65 | 95.24 / 97.53 | 199.52 / 203.50 | veto |
+
+The [isolated J8 and J16 tests](KERNEL_PROFILE.md#two-specializations-in-one-private-build)
+qualified both functions for a service experiment. The candidate workers
+submitted J8 in all 12 mixed waves and J16 in all 84 copy waves. Both
+controls lacked these markers. Each search ran 15 direct probes including
+two controls and finalist repetitions. It graded 2+14 and 7+9 completions
+and the waiting time from each group's release. Two probes in each search
+used the unordered burst option that regroups short mixed prefixes. None
+of the three selected HTTP plans used it. The [arrival record](../lab/portable_gpu/results/rtx-a6000-dual-arrivals-20261222.json)
+keeps the previous run's split and the three new 16-request waves per
+order. It contains aggregate counts and timings only.
+
+Candidate 2 delivered 3.75% and 4.16% more copy tokens/s than the
+stronger G1 control. Its mixed throughput changed by −0.50% and +5.41%.
+Mixed median TTFT rose by 4.95% and 0.95%, respectively. At two clients
+its copy throughput fell by 0.19% and 0.11%. Every candidate lost at
+two clients in both orders. A small miss still counts. The [complete
+record](../lab/portable_gpu/results/rtx-a6000-dual-35b-20261222.json) retains the timings of both controls and the ordered
+search measurements.
+
+The independent watcher vetoed all three. The journal retained the
+original and G1. The controller entered a one-hour cooldown. The
+restart, corrupted-state, identity mismatch and rollback audit passed.
+This host differs from the earlier EPYC host. Compare each plan with
+its local controls. A matched 35B vLLM comparison is unavailable.

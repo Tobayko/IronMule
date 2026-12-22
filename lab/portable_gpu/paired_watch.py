@@ -413,7 +413,7 @@ def _judge(archive):
     from . import handoff_watch, mmvq_check, width_watch
 
     width_watch.verify(archive)
-    profiled = profile_watch.verify(archive)
+    profiled = profile_watch.inspect(archive)
     handoffs = handoff_watch.verify(archive)
     assigned = arrival_policy.cold_handoff(scope, scope.get("strategy"))
     if ("handoff" in archive) != assigned:
@@ -616,8 +616,10 @@ def _judge(archive):
         comparisons.append({"order": label, "seed": seed, "quality": quality,
                             "performance": performance})
 
-    if any(not delta for period in profiled for delta in period):
+    if any(not delta for period in profiled.mixed for delta in period):
         reasons.append("inactive MMQ profile dispatch in a mixed HTTP wave")
+    if profiled.inactive_pair:
+        reasons.append("inactive MMQ profile dispatch in a paired HTTP wave")
     if partial and not partial_fired:
         reasons.append("inactive partial stream dispatch across both orders")
     if early and not early_fired:

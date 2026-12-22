@@ -53,6 +53,13 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
         if protocol != POOLED or s["baseline"]["tile"] != 0:
             raise ValueError("profiled MMQ needs a native-width parent")
         s["profile_mmq"] = runtime["profile_mmq"]
+    if isinstance(runtime, dict) and "profile_pair" in runtime:
+        pair = runtime["profile_pair"]
+        if ("profile_mmq" not in s or type(pair) is not dict or set(pair) != {"build", "panel"}
+                or any(type(v) is not str or not re.fullmatch("[0-9a-f]{64}", v) for v in pair.values())
+                or s["baseline"]["gather"] != 0 or s["baseline"]["triple"] != 0):
+            raise ValueError("unbound paired MMQ timing protocol")
+        s["profile_pair"] = pair
     if protocol == layout_policy.PROTOCOL:
         native = layout_policy.native(screen_binary)
         if (champion["hardware"]["cc"] != "8.6" or set(screen_binary) != set(layout_policy.NATIVE.values())
@@ -188,13 +195,56 @@ def check_late_pair(sample, *, required):
         raise ValueError("missing or inconsistent late pair holdout")
 
 
+def profile_regroup(plan):
+    """Reuse the next admission only for a zero-wait, unordered burst probe."""
+    return isinstance(plan, dict) and all(
+        type(plan.get(k)) is int and plan[k] == v for k, v in (("burst", 1), ("ordered", 0), ("gather", 0))
+    )
+
+
+def _staggered_metrics(sample):
+    """Keep the leading and joining clients separate in both 16-request waves."""
+    waves = sample.get("staggered")
+    if type(waves) is not list or len(waves) != 2:
+        raise ValueError("missing staggered measurements")
+    metrics = []
+    for split, row in zip((2, 7), waves, strict=True):
+        if (type(row) is not dict or set(row) != {"split", "release_ns", "elapsed_ns", "first_ns", "finish_ns"}
+                or type(row["split"]) is not int or row["split"] != split
+                or type(row["release_ns"]) is not int or type(row["elapsed_ns"]) is not int
+                or not 0 < row["release_ns"] < row["elapsed_ns"] < 120_000_000_000
+                or any(type(row[k]) is not list or len(row[k]) != 16 for k in ("first_ns", "finish_ns"))):
+            raise ValueError("invalid staggered wave")
+        first, finish, release = row["first_ns"], row["finish_ns"], row["release_ns"]
+        if (any(type(t) is not int or type(end) is not int or not 0 < t <= end
+                for t, end in zip(first, finish, strict=True))
+                or not min(first[:split]) < release < max(finish[:split])
+                or max(max(finish[:split]), release + max(finish[split:])) != row["elapsed_ns"]):
+            raise ValueError("inconsistent staggered timestamps")
+        # For both cohorts the nearest-rank p95 is the slowest request.
+        for cohort in (slice(split), slice(split, None)):
+            metrics.append((median(first[cohort]), max(first[cohort]),
+                            median(finish[cohort]), max(finish[cohort]), row["elapsed_ns"]))
+    return metrics
+
+
+def _staggered_cost(sample, control):
+    """Penalize a loss in either cohort, even if an earlier group is faster."""
+    costs = []
+    for own, base in zip(_staggered_metrics(sample), _staggered_metrics(control), strict=True):
+        first, tail, finish, last, elapsed = [math.log(a / b) for a, b in zip(own, base, strict=True)]
+        delay = .4 * first + .3 * tail + .1 * finish + .1 * last + .1 * elapsed
+        costs.append(delay + max(0., first, tail, finish, last, elapsed))
+    return max(costs)
+
+
 def check_sample(sample, reference=None):
     counts = ("pairs", "triples", "bursts", "fallback", "compact")
     fields = {*TIMES, *counts, "digest"}
     mixed = isinstance(sample, dict) and "mixed" in sample
     panel = fields | {"mixed", "first_ms", "execution"}
     allowed = (panel, panel | {"late_pair"}) if mixed else (
-        fields, fields | {"first_ms"}, fields | {"first_ms", "execution"})
+        fields, fields | {"first_ms"}, fields | {"first_ms", "execution"}, fields | {"first_ms", "staggered"})
     if (type(sample) is not dict or set(sample) not in allowed
             or type(sample["digest"]) is not str or not re.fullmatch("[0-9a-f]{64}", sample["digest"])
             or any(type(sample[k]) is not int for k in counts)
@@ -210,6 +260,10 @@ def check_sample(sample, reference=None):
             check_late_pair(sample, required=True)
     if "first_ms" in sample:
         _check_firsts(sample)
+    if "staggered" in sample:
+        _staggered_metrics(sample)
+    if reference and ("staggered" in sample) != ("staggered" in reference):
+        raise ValueError("mixed staggered timing protocols")
     if reference and not mixed_policy.matches(sample, reference):
         raise ValueError("mixed probe changed output or failed greedy comparison")
     if reference and ("first_ms" in reference) != ("first_ms" in sample):
@@ -319,6 +373,10 @@ def _score(screen, samples, controls, *, plan=None):
     # Different widths can regress on different repeats, even with equal overall scores.
     worst = max(_cost(sample, control) for sample in samples for control in controls)
     penalty = ttft_feedback.penalty(screen.get("feedback"), samples, controls, burst=(plan or {}).get("burst"))
+    if "profile_pair" in screen:
+        # The 2+14 and 7+9 completions have matched answers. Their timings
+        # only affect nomination. The original HTTP gates are unchanged.
+        worst += .5 * max(_staggered_cost(s, c) for s in samples for c in controls)
     if "short_bits" in screen.get("layout", {}):
         # Include the two staggered waves when choosing the anchor as well
         # as in the final short-cap search. No direct score grants a pass.
@@ -359,7 +417,9 @@ def _design(screen):
             anchor["gather_map"] = list(screen["wave"]["arrival"]["gather_map"])
         options = {k: v for k, v in OPTIONS.items() if k not in ("tile", "triple")}
     else:
-        gather = (2, 0, 4)[sum("triple" in p for p in screen["tried"]) % 3]
+        # A paid HTTP queue wait is invisible to a direct probe. Keep the
+        # incumbent's zero delay throughout the dual MMQ search.
+        gather = 0 if "profile_pair" in screen else (2, 0, 4)[sum("triple" in p for p in screen["tried"]) % 3]
         anchor = dict(base, stripe=8, gather=gather)
     # First measure a change to the decode layout, then one edit at a time around it.
     seeds = [base, anchor] + [dict(anchor, **{k: v}) for k, vs in options.items()
@@ -834,7 +894,7 @@ def validate_screen(screen, plan, champion, *, history=None):
             raise ValueError("missing latency feedback")
         extra.update(active=screen["feedback"].get("parent"), history=history)
     replay = start(champion, [], protocol=screen.get("protocol"), **extra)
-    if encode(replay.get("profile_mmq")) != encode(screen.get("profile_mmq")):
+    if any(encode(replay.get(k)) != encode(screen.get(k)) for k in ("profile_mmq", "profile_pair")):
         raise ValueError("profile panel identity changed")
     if encode(replay.get("wave")) != encode(screen.get("wave")):
         raise ValueError("wave policy differs from verified history")
@@ -872,7 +932,8 @@ def validate_screen(screen, plan, champion, *, history=None):
             if mixed and (("split_digests" in row["sample"].get("mixed", {}))
                           != (replay["wave"].get("lead") in (mixed_policy.DEEP, mixed_policy.SPLIT))):
                 raise ValueError("unbound split fingerprints")
-            if (("first_ms" in row["sample"]) != (screen["protocol"] != PROTOCOL)
+            if (("staggered" in row["sample"]) != ("profile_pair" in replay)
+                    or ("first_ms" in row["sample"]) != (screen["protocol"] != PROTOCOL)
                     or ("execution" in row["sample"]) != specialized
                     or ("mixed" in row["sample"]) != mixed
                     or (mixed and replay["wave"]["mixed"] == mixed_policy.LEGACY

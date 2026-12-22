@@ -27,6 +27,7 @@ from . import (
     mmvq_check,
     paired_35b,
     paired_watch,
+    profile_watch,
     reduction_session,
     watcher_learning,
     wave_watch,
@@ -502,6 +503,15 @@ def check_pair(snapshot, scope):
     paired_watch.check_worker(snapshot, scope, "B", 2)
     if arrival_policy.enabled(scope) and snapshot["arrivals"]["groups"] != 1:
         raise ValueError("startup prefill pair spans separate FIFO groups")
+    if "profile_pair" in scope["runtime"] and "strategy" in scope:
+        # A fresh worker may already have submitted CUDA work during qualification.
+        # This is an absolute host count. Only the measured waves prove deltas.
+        prefill = snapshot["prefill"]
+        submitted = prefill[profile_watch.PAIR_FIELD]
+        if (not arrival_policy.enabled(scope) or scope["runtime"].get("group_equal_prompts") is not True
+                or (prefill["calls"], prefill["prompts"], prefill["rows"]) != (1, 2, 298)
+                or not submitted or submitted % profile_watch.LAYERS):
+            raise ValueError("missing paired J16 startup evidence")
     if wave_watch.short_mmq_enabled(scope, scope.get("strategy")):
         start, calls = wave_watch.short_mmq_snapshot(snapshot["prefill"], True)
         if start != calls:

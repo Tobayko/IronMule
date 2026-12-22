@@ -1,4 +1,4 @@
-"""Private serving trial of the fixed-depth J=8 kernel.
+"""Private serving trial of the fixed-depth J=8 and J=16 kernels.
 
 An earlier panel is only a nomination. Regrade a fresh panel from this
 card before allowing candidate builds. Controls never see the new unit.
@@ -12,16 +12,19 @@ from pathlib import Path
 
 from ironmule._experience_store import DIGEST, encode, sha
 
-from . import profile_panel, profile_repeat
+from . import profile_pair_panel, profile_panel, profile_repeat
 
-VERSION = "j8-fixed-depth-v1"
-HEADER = "d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f"
+VERSION = "j8-j16-fixed-v1"
+HEADER = "98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
 BUILD = "c51ca9f072050f994bd3164b90c65a95db1db2e6b9b25aa84bb54d9dcd6fbac6"
 PRIOR = "a20b4443df3bb15817da7831a34ed0dd709141bf797596228a78dd9e58d5c57d"
 REPEAT = "38f61415ebf083add432a86284d257cb9733496bd9d19332b6ef2e6c0e26de1d"
 THIRD = "1287e0b219126094377ca840b8376f1d64d839d74fbf62f7a829bf9ff734da7f"
 
 
+FOURTH = "a610e2419c98de2c80eee73542bea55795e8e629761f4bd3b0b97c69a99e5cc7"
+PAIR_BUILD = "c1c9ad2f91791e1e9c1c5ba5abb945689f646fa20fa7ce83a62f72ecc6fddda4"
+HISTORICAL = (PRIOR, REPEAT, THIRD, FOURTH)
 MODE = profile_repeat.MODE
 HISTORY = Path(__file__).with_name("results") / "rtx-a6000-j8-20261222.json"
 HISTORY_SHA = "302ac3a54e64abaa3639cd21b117e31c8e0aed4dabcafa715963c57f12a362a6"
@@ -63,7 +66,7 @@ def regression_rows():
 
 def nominate(local):
     """Only the new implementation can advance. Retain every prior loss."""
-    if local["receipt"] in (PRIOR, REPEAT, THIRD) or local["build"] != BUILD:
+    if local["receipt"] in HISTORICAL or local["build"] != BUILD:
         raise ValueError("stale panel or changed MMQ inputs")
     if not regression_rows():
         raise ValueError("missing common MMQ regression")
@@ -77,7 +80,7 @@ def nominate(local):
 def validate(entry, hardware):
     if (type(entry) is not dict or set(entry) != {"version", "header", "build", "panel", "device"}
             or entry["version"] != VERSION or entry["header"] != HEADER or entry["build"] != BUILD
-            or not DIGEST.fullmatch(entry["panel"]) or entry["panel"] in (PRIOR, REPEAT, THIRD)
+            or not DIGEST.fullmatch(entry["panel"]) or entry["panel"] in HISTORICAL
             or entry["device"] != hardware["device_sha256"] or not DIGEST.fullmatch(entry["device"])
             or hardware["gpu"] != "NVIDIA RTX A6000" or hardware["cc"] != "8.6"):
         raise ValueError("unbound profile trial")
@@ -88,6 +91,17 @@ def _regrade(root, digest):
     proof = profile_repeat.verify(root / "panel.zip", digest, root, spec_digest=BUILD)
     if nominate(proof) != MODE:
         raise ValueError("profile nominee did not win locally")
+    return proof["hardware"]
+
+
+@functools.lru_cache(maxsize=1)
+def _regrade_pair(root, digest):
+    proof = profile_pair_panel.verify(root / "panel.zip", digest, root, spec_digest=PAIR_BUILD)
+    mode = profile_pair_panel.MODE
+    scores = proof["summary"][mode]
+    if (proof["isolated_pick"] != mode or scores["wins"] != profile_pair_panel.CELLS
+            or scores["ties"] or scores["losses"] or not scores["worst"] > 0):
+        raise ValueError("paired MMQ candidate did not win locally")
     return proof["hardware"]
 
 
@@ -105,10 +119,36 @@ def bind(args, base, digest):
     validate(entry, hw)
     if hw.get("arch") != "x86_64" or _regrade(root, digest) != {k: v for k, v in hw.items() if k != "arch"}:
         raise ValueError("device changed after isolation")
-    base["runtime"]["profile_mmq"] = entry
+    pair_root = root.parent / "pair"
+    pair_archive = pair_root / "panel.zip"
+    pair = os.environ.get("IRONMULE_PROFILE_PAIR", "")
+    if (not DIGEST.fullmatch(pair) or pair in HISTORICAL or pair == digest
+            or pair_archive.is_symlink() or pair_archive.stat().st_size > 20 << 20
+            or sha(pair_archive.read_bytes()) != pair
+            or sha((pair_root / "panel.json").read_bytes()) != PAIR_BUILD
+            or _regrade_pair(pair_root, pair) != _regrade(root, digest)):
+        raise ValueError("wrong paired MMQ panel or changed device")
+    base["runtime"].update(profile_mmq=entry, profile_pair={"build": PAIR_BUILD, "panel": pair})
 
 
-def challenge(engine, tokenizer, digest):
+def _regroup_probe(engine, role):
+    """Match the worker assignment only after verifying the frozen CUDA library."""
+    from ironmule.ttft_policy import profile_regroup
+
+    if role == "control":
+        return False
+    values = {k: os.environ.get("IRONMULE_MOE_" + k.upper()) for k in ("burst", "ordered", "gather")}
+    if any(v not in ("0", "1") for v in values.values()) or values["gather"] != "0":
+        raise ValueError("unbound direct MMQ scheduling plan")
+    if not profile_regroup({k: int(v) for k, v in values.items()}):
+        return False
+    if type(engine.profile_regroups) is not int or engine.profile_regroups != 0:
+        raise ValueError("stale direct regroup history")
+    engine.enable_profile_regroup()
+    return True
+
+
+def challenge(engine, tokenizer, digest, *, staggered=None):
     """Add graded 2+14 and 7+9 completions to the direct screening fingerprint."""
     from ironmule.ggml_binary import loaded_objects
     from ironmule_product.ggml_bridge import _cuda_image
@@ -124,11 +164,19 @@ def challenge(engine, tokenizer, digest):
     calls = getattr(image, "ironmule_profile_mmq_calls", None)
     if not loaded or (marker is not None) != (role == "candidate") or (marker is None) != (calls is None):
         raise ValueError("unexpected profile exports")
+    paired = getattr(image, "ironmule_profile_pair_calls", None)
+    if (paired is None) != (marker is None):
+        raise ValueError("unexpected paired profile exports")
     if marker is not None:
+        paired.argtypes, paired.restype = [], ctypes.c_uint64
+        copy_calls = paired()
+        if not 0 < copy_calls < 2**63 or copy_calls % 39:
+            raise ValueError("missing J16 execution on paired workloads")
         marker.argtypes, marker.restype = [], ctypes.c_char_p
         calls.argtypes, calls.restype = [], ctypes.c_uint64
         if marker() != HEADER.encode("ascii"):
             raise ValueError("wrong J8 kernel")
+    regroup = staggered is not None and _regroup_probe(engine, role)
     answers = []
     for seed, case in zip(paired_35b.SEEDS, ("2+14", "7+9"), strict=True):
         tasks, split = kernel_profile.panel(seed)[case]
@@ -136,7 +184,15 @@ def challenge(engine, tokenizer, digest):
                    tokenize=True, add_generation_prompt=True, enable_thinking=False) for task in tasks]
         engine._clear()
         before = calls() if calls is not None else 0
-        rows = kernel_profile._run(engine, tokenizer, tasks, split, prompts)
+        kwargs = {"staggered": staggered} if staggered is not None else {}
+        rows = kernel_profile._run(engine, tokenizer, tasks, split, prompts, **kwargs)
+        if regroup:
+            prefix = [len(ids) for ids in prompts[:split]]
+            expected_regroups = int(split == 7 and 1 < len(set(prefix)) < len(prefix))
+            if type(engine.profile_regroups) is not int or engine.profile_regroups != expected_regroups:
+                raise ValueError("missing or unexpected staggered regroup")
+        if paired is not None and paired() != copy_calls:
+            raise ValueError("unexpected J16 submission on a staggered workload")
         if calls is not None:
             delta = calls() - before
             if not 0 < delta <= 39*len(tasks) or delta % 39:

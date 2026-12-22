@@ -31,7 +31,7 @@ def _prompts(tokenizer, width, mixed, repeat, *, modern=False):
     return result
 
 
-def _stagger(engine, jobs, split):
+def _stagger(engine, jobs, split, *, staggered=None, clock=time.monotonic_ns):
     """Release the suffix only on the next admission after real first-token dispatch."""
     from ironmule.wave_policy import PREFIXES
 
@@ -39,20 +39,37 @@ def _stagger(engine, jobs, split):
         raise ValueError('invalid staggered probe')
     first, late = jobs[:split], jobs[split:]
     joined = False
+    release = None
 
     def admit(room):
-        nonlocal joined
+        nonlocal joined, release
         if joined or not any(job.first_ns for job in first):
             return []
         if room < len(late):
             raise RuntimeError('partial admission in staggered probe')
         joined = True
+        if staggered is not None:
+            release = clock()
         return late
 
+    start = clock() if staggered is not None else None
     served = engine.run(first, admit=admit)
     if (not joined or len(served) != len(jobs) or any(a is not b for a, b in zip(served, jobs, strict=True))
             or min(j.first_ns for j in late) <= min(j.first_ns for j in first)):
         raise RuntimeError('incomplete staggered probe')
+    if staggered is not None:
+        # Keep request order. The late jobs' clocks start when they become
+        # eligible, not at the beginning of the first batch.
+        origins = [start] * split + [release] * len(late)
+        if (min(j.first_ns for j in first) >= release or
+                any(not origin < j.first_ns <= j.finished_ns for j, origin in zip(jobs, origins, strict=True))):
+            raise RuntimeError("invalid staggered request clocks")
+        staggered.append({
+            "split": split, "release_ns": release - start,
+            "elapsed_ns": max(j.finished_ns for j in jobs) - start,
+            "first_ns": [j.first_ns - t for j, t in zip(jobs, origins, strict=True)],
+            "finish_ns": [j.finished_ns - t for j, t in zip(jobs, origins, strict=True)],
+        })
 
 
 def _late_four(engine, jobs):
@@ -457,7 +474,11 @@ def probe(model):
         if "IRONMULE_J8_PROBE" in os.environ:
             from . import profile_trial
 
-            result["digest"] = profile_trial.challenge(engine, tokenizer, digest)
+            if "IRONMULE_PROFILE_PAIR" in os.environ:
+                result["staggered"] = []
+                result["digest"] = profile_trial.challenge(engine, tokenizer, digest, staggered=result["staggered"])
+            else:
+                result["digest"] = profile_trial.challenge(engine, tokenizer, digest)
         if trace:
             if identity()["sha256"] != native:
                 raise ValueError("probe native libraries changed")

@@ -1,9 +1,8 @@
-"""Reversible private binding of the J=8 MMQ fixed-K kernel.
+"""Reversible private binding of the J=8 and J=16 MMQ fixed-K kernels.
 
-The header remains exactly the isolated generator output. The submit hook
-counts accepted mixed-size host submissions, including graph capture.
-Replaying an existing graph does not run the hook or increment the counter.
-It cannot attest completion, numerical accuracy or serving performance.
+The two host hooks count successful mixed and paired submissions separately,
+including graph capture. They do not count graph replay or attest completion,
+numerical accuracy or serving performance.
 """
 
 from __future__ import annotations
@@ -17,9 +16,11 @@ from pathlib import Path
 from ironmule import layout_codegen as layout
 from ironmule._experience_store import sha
 
-HEADER = "d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f"
+HEADER = "98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
 # Previous generated header -> exact unit digest, accepted only for rollback.
 _RETIRED = {
+    b"d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f":
+        "e300f1dcbed355538baba21ec875d3587bd2e43d7a9d29d66cc120234525ab0d",
     b"f6fc4b34350933ddcfd05482bff8a4fbb2f06a28680060aa7220cb42d9ef3079":
         "80a2a6607b489f4dff7451e455b8b1dd09c3bb7d8d3e1665c19368d143c06c00",
     b"21f55081bda37245d923a538648a657b50a050a6b87dc2be068e19ae8f71dc11":
@@ -27,19 +28,25 @@ _RETIRED = {
 }
 _FOLDER = "ironmule-profile"
 _MARKER = ".ironmule-profile.binding"
-_EXPORTS = ("ironmule_profile_mmq_calls", "ironmule_profile_mmq_sha256")
+_EXPORTS = ("ironmule_profile_mmq_calls", "ironmule_profile_mmq_sha256", "ironmule_profile_pair_calls")
 
-# Only the fixed branch of the pinned host dispatcher invokes this hook.
+# Each hook runs only inside its own guarded launch.
 _UNIT = b"""#include <atomic>
 #include <cstdint>
 static std::atomic<uint64_t> im_profile_count{0};
 #define IRONMULE_FIXED_SUBMITTED() im_profile_count.fetch_add(1, std::memory_order_relaxed)
+static std::atomic<uint64_t> im_pair_count{0};
+#define IRONMULE_FIXED_PAIR_SUBMITTED() im_pair_count.fetch_add(1, std::memory_order_relaxed)
 #include "ironmule-profile/mmq.cuh"
+#undef IRONMULE_FIXED_PAIR_SUBMITTED
 #undef IRONMULE_FIXED_SUBMITTED
 DECL_MMQ_CASE(GGML_TYPE_Q4_K);
 
 extern "C" __attribute__((visibility("default"))) uint64_t ironmule_profile_mmq_calls() {
     return im_profile_count.load(std::memory_order_relaxed);
+}
+extern "C" __attribute__((visibility("default"))) uint64_t ironmule_profile_pair_calls() {
+    return im_pair_count.load(std::memory_order_relaxed);
 }
 extern "C" __attribute__((visibility("default"))) const char *ironmule_profile_mmq_sha256() {
     return "%s";
@@ -48,14 +55,14 @@ extern "C" __attribute__((visibility("default"))) const char *ironmule_profile_m
 
 
 def _files(headers):
-    from . import profile_fixed
+    from . import profile_pair
 
     files = {
         k.removeprefix(layout._PREFIX): v
         for k, v in headers.items()
         if k.startswith(layout._PREFIX)
     }
-    generated = profile_fixed.generate(files["mmq.cuh"])
+    generated = profile_pair.combined(files["mmq.cuh"])
     if sha(generated) != HEADER:
         raise ValueError("unexpected generated profile header")
     files["mmq.cuh"] = generated
@@ -190,7 +197,7 @@ def verify_exports(build, enabled: bool):
             "ironmule_short_mmq_calls",
         ):
             raise ValueError("conflicting profile and layout exports")
-        if name.startswith("ironmule_profile_mmq_"):
+        if name.startswith(("ironmule_profile_mmq_", "ironmule_profile_pair_")):
             if fields[3:6] != ["FUNC", "GLOBAL", "DEFAULT"] or not fields[6].isdigit():
                 raise ValueError("invalid MMQ profile export")
             found.append(fields[7])

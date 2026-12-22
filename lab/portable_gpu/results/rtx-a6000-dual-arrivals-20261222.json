@@ -1,0 +1,808 @@
+{
+  "previous": {
+    "order": [
+      "A,B,AA",
+      "B,A,AA"
+    ],
+    "mixed_width": 16,
+    "reference": "072b58e4852cf09211592d1d25fa9d36fd3487d20c23eb1ad0aaf0727b5f5d0e",
+    "trial": 2,
+    "measurements": [
+      {
+        "A": {
+          "pairs": 6,
+          "rows": 456,
+          "groups": [
+            {
+              "initial": 1,
+              "streamed": 15
+            }
+          ],
+          "elapsed_ms": 531.5279229544103,
+          "ttft_median_ms": 191.26031105406582,
+          "ttft_max_ms": 359.5680729486048,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            30,
+            30,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        },
+        "B": {
+          "pairs": 6,
+          "rows": 456,
+          "groups": [
+            {
+              "initial": 11,
+              "streamed": 5
+            }
+          ],
+          "elapsed_ms": 530.4869769606739,
+          "ttft_median_ms": 189.25640801899135,
+          "ttft_max_ms": 365.1837760116905,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            30,
+            30,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        },
+        "AA": {
+          "pairs": 6,
+          "rows": 456,
+          "groups": [
+            {
+              "initial": 4,
+              "streamed": 12
+            }
+          ],
+          "elapsed_ms": 537.7289939206094,
+          "ttft_median_ms": 209.87261354457587,
+          "ttft_max_ms": 375.4849140532315,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            30,
+            30,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        }
+      },
+      {
+        "B": {
+          "pairs": 4,
+          "rows": 344,
+          "groups": [
+            {
+              "initial": 7,
+              "streamed": 9
+            }
+          ],
+          "elapsed_ms": 570.7964929752052,
+          "ttft_median_ms": 221.337964059785,
+          "ttft_max_ms": 392.1703731175512,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            31,
+            31,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        },
+        "A": {
+          "pairs": 6,
+          "rows": 458,
+          "groups": [
+            {
+              "initial": 1,
+              "streamed": 15
+            }
+          ],
+          "elapsed_ms": 509.8199909552932,
+          "ttft_median_ms": 181.5032314043492,
+          "ttft_max_ms": 356.73180199228227,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            31,
+            31,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        },
+        "AA": {
+          "pairs": 6,
+          "rows": 458,
+          "groups": [
+            {
+              "initial": 1,
+              "streamed": 15
+            }
+          ],
+          "elapsed_ms": 514.9360240902752,
+          "ttft_median_ms": 177.42704402189702,
+          "ttft_max_ms": 354.0087000001222,
+          "prompt_lengths": [
+            26,
+            26,
+            27,
+            30,
+            31,
+            31,
+            31,
+            31,
+            31,
+            31,
+            35,
+            55,
+            55,
+            55,
+            55,
+            55
+          ],
+          "output_tokens": 62
+        }
+      }
+    ]
+  },
+  "latest": {
+    "reference": "17a1d2e712dccb09d3729451bd4fb9794f739ff0ffec5852bb4a1347518fee97",
+    "trials": [
+      [
+        {
+          "A": {
+            "pairs": 5,
+            "rows": 404,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 600.8052579127252,
+            "ttft_median_ms": 220.7250006031245,
+            "ttft_max_ms": 425.1535437069833,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "B": {
+            "pairs": 5,
+            "rows": 394,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 634.7217350266874,
+            "ttft_median_ms": 227.17500710859895,
+            "ttft_max_ms": 440.31579326838255,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 5,
+            "rows": 394,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 603.1669117510319,
+            "ttft_median_ms": 216.77279192954302,
+            "ttft_max_ms": 421.83447908610106,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        },
+        {
+          "B": {
+            "pairs": 5,
+            "rows": 406,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 582.7869330532849,
+            "ttft_median_ms": 218.83389097638428,
+            "ttft_max_ms": 425.24003982543945,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "A": {
+            "pairs": 6,
+            "rows": 458,
+            "groups": [
+              {
+                "initial": 2,
+                "streamed": 14
+              }
+            ],
+            "elapsed_ms": 583.2899282686412,
+            "ttft_median_ms": 202.55472045391798,
+            "ttft_max_ms": 402.4595790542662,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 5,
+            "rows": 396,
+            "groups": [
+              {
+                "initial": 2,
+                "streamed": 14
+              }
+            ],
+            "elapsed_ms": 640.8396153710783,
+            "ttft_median_ms": 235.88918871246278,
+            "ttft_max_ms": 427.9562230221927,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        }
+      ],
+      [
+        {
+          "A": {
+            "pairs": 5,
+            "rows": 394,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 603.5356400534511,
+            "ttft_median_ms": 219.3313459865749,
+            "ttft_max_ms": 423.78478683531284,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "B": {
+            "pairs": 5,
+            "rows": 394,
+            "groups": [
+              {
+                "initial": 2,
+                "streamed": 14
+              }
+            ],
+            "elapsed_ms": 603.3898168243468,
+            "ttft_median_ms": 229.51516648754478,
+            "ttft_max_ms": 432.44121922180057,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 5,
+            "rows": 404,
+            "groups": [
+              {
+                "initial": 4,
+                "streamed": 12
+              }
+            ],
+            "elapsed_ms": 609.3978369608521,
+            "ttft_median_ms": 238.492367323488,
+            "ttft_max_ms": 438.94527899101377,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        },
+        {
+          "B": {
+            "pairs": 6,
+            "rows": 458,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 572.3362877033651,
+            "ttft_median_ms": 207.66609837301075,
+            "ttft_max_ms": 403.0976197682321,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "A": {
+            "pairs": 6,
+            "rows": 458,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 611.45512573421,
+            "ttft_median_ms": 205.63647360540926,
+            "ttft_max_ms": 391.29862282425165,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 6,
+            "rows": 458,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 610.821170732379,
+            "ttft_median_ms": 215.2320749592036,
+            "ttft_max_ms": 401.19464602321386,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        }
+      ],
+      [
+        {
+          "A": {
+            "pairs": 6,
+            "rows": 456,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 585.1800348609686,
+            "ttft_median_ms": 219.1847274079919,
+            "ttft_max_ms": 415.6492780894041,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "B": {
+            "pairs": 6,
+            "rows": 456,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 608.8002808392048,
+            "ttft_median_ms": 217.2608464024961,
+            "ttft_max_ms": 405.6802839040756,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 5,
+            "rows": 394,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 594.3085518665612,
+            "ttft_median_ms": 220.16574046574533,
+            "ttft_max_ms": 424.3179066106677,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              30,
+              30,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        },
+        {
+          "B": {
+            "pairs": 6,
+            "rows": 458,
+            "groups": [
+              {
+                "initial": 2,
+                "streamed": 14
+              }
+            ],
+            "elapsed_ms": 593.5323149897158,
+            "ttft_median_ms": 221.58953524194658,
+            "ttft_max_ms": 409.16897915303707,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "A": {
+            "pairs": 5,
+            "rows": 396,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 605.7574381120503,
+            "ttft_median_ms": 217.8662116639316,
+            "ttft_max_ms": 423.87503245845437,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          },
+          "AA": {
+            "pairs": 5,
+            "rows": 396,
+            "groups": [
+              {
+                "initial": 1,
+                "streamed": 15
+              }
+            ],
+            "elapsed_ms": 633.7790070101619,
+            "ttft_median_ms": 227.79814526438713,
+            "ttft_max_ms": 435.4551578871906,
+            "prompt_lengths": [
+              26,
+              26,
+              27,
+              30,
+              31,
+              31,
+              31,
+              31,
+              31,
+              31,
+              35,
+              55,
+              55,
+              55,
+              55,
+              55
+            ],
+            "output_tokens": 62
+          }
+        }
+      ]
+    ]
+  }
+}
