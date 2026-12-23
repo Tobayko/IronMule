@@ -106,6 +106,35 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 22 December 2026 · A second queue check before sending work
+
+**G1 is still the qualified configuration.** On this A6000 it reached **102.27 / 105.50 output tokens/s** for 18 mixed requests, versus 89.62 / 86.34 for the faster original control. Copy throughput reached **392.75 / 390.31 tokens/s** versus 361.42 / 360.61. Both test orders together across G1 and three proposed successors returned 2,544 correct answers.
+
+Checking the queue again without waiting let the three successors form **138 of 144** possible pairs at four and eight copy clients. The better-paired G1 control in each comparison formed **122** in total. Starting the 26-token prompt first reduced the median wait in all six 55/26 comparisons. The longer prompt waited more, and the maximum rose in five. The best mixed-throughput candidate across both orders gained 3.46% / 6.47% over G1 and lost 0.72% in each two-client copy test. **No G2 qualified.**
+
+**vLLM comparison.** There is no matched 35B run on this GPU. [HTTP results](lab/portable_gpu/results/rtx-a6000-before-35b-20261222.json) · [Queue counts and follow-up CPU experiment](docs/KERNEL_PROFILE.md#checking-the-queue-before-sending-work)
+
+#### 22 December 2026 · When do late requests reach the worker?
+
+**No G2 qualified.** On a fresh RTX A6000, G1 achieved **402.21 / 404.03 tokens/s** on copy tasks versus 371.77 / 373.23 for the faster original control. Mixed throughput reached **108.39 / 109.22** versus 90.75 / 90.21. All 2,544 HTTP answers passed.
+
+The second successor gained **2.00% / 3.01%** on mixed throughput against fresh G1. Its median time to first token rose **7.99%** in the second order. The new queue notification missed the first arrivals in all six 16-client mixed comparisons. All three plans improved the median for the 55- and 26-token pair in both orders. None held its maximum in both.
+
+**No matched vLLM run** is available for this configuration. [Service results](lab/portable_gpu/results/rtx-a6000-wake-35b-20261222.json) · [Isolated tests and queue timing](docs/KERNEL_PROFILE.md#notification-before-the-first-response)
+
+#### 22 December 2026 · Shorter waits for the 26-token request
+
+**G1 remains the last qualified generation.** The controller tried three plans for the final 55- and 26-token prompts. All 2,544 HTTP answers passed. Each plan reduced the pair's median time to first token (TTFT) in both orders. Only the first also held the maximum in both. The 26-token request started in **33.09 / 33.16 ms** instead of 66.25 / 67.53 ms. The 55-token request waited longer, **66.11 / 66.31 ms** instead of 41.17 / 42.29 ms. Mixed throughput fell in one order and two-client throughput fell in both. **No G2 qualified.**
+
+| Workload | Fresh G1 tokens/s | Faster original control | G1 gain |
+| --- | ---: | ---: | ---: |
+| Copy, all loads | 412.02 / 415.39 | 376.83 / 378.13 | +9.34% / +9.86% |
+| Copy, 2 clients | 230.62 / 230.87 | 218.54 / 218.92 | +5.53% / +5.46% |
+| Copy, 4 clients | 313.78 / 321.51 | 293.66 / 297.38 | +6.85% / +8.11% |
+| Mixed tasks | 112.93 / 108.26 | 93.30 / 93.82 | +21.04% / +15.39% |
+
+Values follow A/B/AA and B/A/AA order. **No matched vLLM run** exists for this 35B model, quantization, GPU and workload. [HTTP results](lab/portable_gpu/results/rtx-a6000-short-35b-20261222.json) · [Isolated CUDA checks](lab/portable_gpu/results/rtx-a6000-short-20261222.json) · [How the controller chose](docs/KERNEL_PROFILE.md#shorter-prompts-in-the-last-mixed-pair)
+
 #### 22 December 2026 · Two more decode kernels tested in isolation
 
 **G1 remains the last qualified generation.** All six 35B successors below lost throughput with two clients in at least one measurement order. IronMule used the earlier GPU profile to target a dense Q8 decode kernel. In [isolated RTX A6000 tests](docs/KERNEL_PROFILE.md#dense-decode-at-low-concurrency), both variants matched the CPU reference bit for bit. `warp-owner` beat both controls in **17/54** comparisons and `aligned-pair` in **13/54**. Neither qualified for a new 35B run. These synthetic inputs give no HTTP throughput, TTFT or vLLM comparison.

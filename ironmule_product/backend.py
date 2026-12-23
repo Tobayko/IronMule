@@ -253,6 +253,19 @@ class MLXWorkerClient:
                 and payload.get("device") == "gpu" and (ggml.get("trial") or {}).get("argmax_on_device") is True
                 and _parity_profile(ggml.get("strategy"), ggml.get("gguf_sha256")))
 
+    def _wake_ready(self):
+        from .ggml_bridge import _PAIR_MODEL
+        from .queue_arrivals import wake_trial
+
+        payload = self._ready_payload or {}
+        ggml = (payload.get("engine") or {}).get("ggml") or {}
+        plan = ggml.get("strategy") or {}
+        return (wake_trial() and self.reuses_slots and self.engine_configuration == "ggml"
+                and self.batch_capacity == 16 and payload.get("device") == "gpu"
+                and ggml.get("gguf_sha256") == _PAIR_MODEL and (ggml.get("trial") or {}).get("argmax_on_device") is True
+                and not ({"layout", "gather_map"} & plan.keys())
+                and all(type(plan.get(k)) is int and plan[k] == 0 for k in ("tile", "triple", "ordered", "gather")))
+
     @property
     def ready_payload(self) -> dict[str, Any] | None:
         """A copy of the worker's validated ready event; it holds no request data."""
@@ -418,6 +431,7 @@ class MLXWorkerClient:
         on_cancel: Any = None,
         on_tick: Any = None,
         early_join: bool = False,
+        fifo_wake=None,
     ) -> dict[str, Any]:
         process = self._process
         if process is None or process.stdout is None:
@@ -428,6 +442,10 @@ class MLXWorkerClient:
         early_join = early_join and on_tick is not None
         selector = selectors.SelectSelector() if early_join and fd < 1024 else selectors.DefaultSelector()
         try:
+            notified = False
+            if fifo_wake is not None:
+                fifo_fd, record_join = fifo_wake
+                selector.register(fifo_fd, selectors.EVENT_READ)
             os.set_blocking(fd, False)
             while True:
                 # Buffered output does not suspend the caller's deadline or
@@ -438,7 +456,10 @@ class MLXWorkerClient:
                 if cancel is not None and cancel.is_set() and on_cancel is not None:
                     on_cancel()
                 if on_tick is not None:
-                    on_tick()
+                    sent = on_tick()
+                    if notified and sent:
+                        record_join(sent)
+                    notified = False
                 frame = self._frame_from_buffer(self._stdout_buffer)
                 if frame is not None:
                     try:
@@ -496,6 +517,11 @@ class MLXWorkerClient:
                     events = selector.select(wait)
                 finally:
                     selector.unregister(fd)
+                if fifo_wake is not None and any(key.fd == fifo_fd for key, _ in events):
+                    # The normal tick does all cancellation and FIFO work. Do
+                    # not credit a wake if stdout also made progress.
+                    os.read(fifo_fd, 65536)
+                    notified = len(events) == 1
                 if not events:
                     if deadline is not None and time.monotonic() >= deadline:
                         raise RequestTimeout("backend worker timed out")
@@ -836,6 +862,7 @@ class MLXWorkerClient:
         pre_reader=False,
         full_packet=False,
         packet_current=None,
+        fifo_wake=None,
     ) -> list[dict[str, Any]]:
         """Complete one real grouped engine session and return buffered events.
 
@@ -882,13 +909,13 @@ class MLXWorkerClient:
             cancel_sent: set[str] = set()
             dispatched = False
 
-            def poll_cancels() -> None:
+            def poll_cancels() -> int:
                 for request, cancel in zip(request_list, cancel_list):
                     if (cancel is not None and cancel.is_set() and request.request_id not in cancel_sent
                             and request.request_id not in terminals):  # an ended request has nothing to stop
                         self._send({"type": "cancel", "request_id": request.request_id}, deadline)
                         cancel_sent.add(request.request_id)
-                send_joins()
+                return send_joins()
 
             def register(fresh):
                 for request, cancel in fresh:
@@ -926,6 +953,15 @@ class MLXWorkerClient:
                     raise BackendUnavailable("unbound full packet transport")
                 if not self.ready:
                     self.start()
+                if fifo_wake is not None:
+                    from .queue_arrivals import ArrivalLog, TrialQueue
+
+                    fifo, trace = fifo_wake
+                    if (not isinstance(fifo, TrialQueue) or not isinstance(trace, ArrivalLog) or not trace.wake_enabled
+                            or not self._wake_ready() or pre_reader or on_dispatched is not None or not callable(joins)
+                            or not 1 <= initial < 16 or any(r.stream is not True or r.hardware_probe
+                                or type(r.max_tokens) is not int or not 1 <= r.max_tokens <= 128 for r in request_list)):
+                        raise BackendUnavailable("unbound FIFO notification trial")
                 if pre_reader:
                     from ironmule import wave_policy
 
@@ -968,6 +1004,8 @@ class MLXWorkerClient:
                     command = _PacketCommand(command, packet_current, cancel_list)
                 self._send(command, deadline)
                 dispatched = True
+                if fifo_wake is not None:
+                    trace.wake_sent()
                 # A trial may overlap stream setup with work in the separate
                 # model process. A failing callback after a successful write
                 # takes the same fail-closed path as a failed frame reader.
@@ -982,7 +1020,16 @@ class MLXWorkerClient:
                 poll_cancels()
                 while True:
                     try:
-                        if early_join:
+                        if fifo_wake is not None:
+                            # Register before the normal initial tick, which
+                            # also covers arrivals between send and registration.
+                            with fifo.notifications() as fd:
+                                event = self._read_progress(
+                                    deadline, on_tick=poll_cancels,
+                                    fifo_wake=(fd, lambda n: trace.wake_joined(request_list[-n:])))
+                                trace.wake_frame()
+                            fifo_wake = None
+                        elif early_join:
                             event = self._read_progress(deadline, on_tick=poll_cancels, early_join=True)
                             early_join = False
                         else:

@@ -84,7 +84,8 @@ def _environment(candidate):
     grouped = candidate and env.get('IRONMULE_TRIAL_GROUP_PREFILL') == '1'
     env['IRONMULE_GGML_PREFILL_BATCH'] = '1' if grouped else '0'
     env['IRONMULE_W4'] = '0'
-    for key in ('IRONMULE_KG_LIB', 'IRONMULE_GGML_COMPACT_PROPOSAL'):
+    for key in ('IRONMULE_KG_LIB', 'IRONMULE_GGML_COMPACT_PROPOSAL', 'IRONMULE_PROFILE_WAKE',
+                'IRONMULE_PROFILE_BEFORE'):
         env.pop(key, None)
     return env
 

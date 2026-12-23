@@ -12,6 +12,72 @@ _DRAIN = {"scan_us", "drain_us", "drained", "drain_gaps_us"}
 _TOTALS = {"drain_checks", "drained"}
 
 
+def _wake_enabled(scope, plan, *states):
+    """The trial scope is shared by all three arms. Only B gets its strategy."""
+    runtime = scope.get("runtime")
+    if not isinstance(runtime, dict):
+        return False
+    receipt = runtime.get("profile_mmq")
+    if "fifo_wake" not in runtime:
+        if "wake_costs" in runtime or type(receipt) is dict and receipt.get("version") == "j8-j16-wake-v1":
+            raise ValueError("missing FIFO wake protocol")
+        return False
+    from ironmule import evolution
+
+    from . import profile_watch
+
+    conflicts = {"stream_dispatch", "dual_dispatch", "prefill_rendezvous", "parity_dispatch",
+                 "partial_dispatch", "early_dispatch", "packet_dispatch", "late_pair_dispatch",
+                 "stagger_prefix", "tail_dispatch", "cold_handoff", "mixed_cuda"}
+    if (runtime["fifo_wake"] != profile_watch.FIFO_WAKE or runtime.get("arrival_policy") != arrival_policy.DRAIN
+            or runtime.get("short_wave") != profile_watch.SHORT_WAVE or conflicts.intersection(runtime)
+            or type(receipt) is not dict or type(runtime.get("profile_pair")) is not dict
+            or type(scope.get("hardware")) is not dict):
+        raise ValueError("unbound FIFO wake protocol")
+    assigned = profile_watch.assigned(scope)  # includes the two fresh panel receipts
+    if plan:
+        if not assigned or encode(plan) != encode(scope["strategy"]):
+            raise ValueError("unassigned FIFO wake strategy")
+        evolution.validate(plan)
+        if plan["gather"] or plan["ordered"]:
+            raise ValueError("ineligible FIFO wake strategy")
+    for state in states:
+        if "strategy" in state and encode(state["strategy"]) != encode(plan or None):
+            raise ValueError("FIFO wake worker strategy changed")
+        if "admission" in state:
+            admission = state["admission"]
+            if (type(admission) is not dict or any(type(admission.get(k)) is not int or admission[k]
+                                                  for k in ("limit_ms", "waits", "joins"))):
+                raise ValueError("paid admission in FIFO wake trial")
+    return bool(plan)
+
+
+def _wake(row, prefix):
+    """A wake receipt counts only FIFO writes completed before the first frame."""
+    marker = row["wake"]
+    if row["joined"] or row["limit_ms"] or row["waited_us"]:
+        raise ValueError("unexpected paid FIFO wake")
+    if prefix == row["capacity"]:
+        if marker is not None:
+            raise ValueError("FIFO wake after full dispatch")
+        return
+    if (type(marker) is not dict or set(marker) != {"sent_us", "frame_us", "joins"}
+            or type(marker["sent_us"]) is not int or type(marker["frame_us"]) is not int
+            or type(marker["joins"]) is not list or len(marker["joins"]) > row["streamed"]):
+        raise ValueError("malformed FIFO wake evidence")
+    last, frame = marker["sent_us"], marker["frame_us"]
+    if not (row["drain_us"] or 0) <= last <= frame < 2**53:
+        raise ValueError("inconsistent FIFO wake command timing")
+    sent = 0
+    for entry in marker["joins"]:
+        if (type(entry) is not list or len(entry) != 2 or any(type(v) is not int for v in entry)
+                or not max(last, row["first_us"]) <= entry[0] <= frame
+                or not 1 <= entry[1] <= row["streamed"] - sent):
+            raise ValueError("invalid FIFO wake stream write")
+        last = entry[0]
+        sent += entry[1]
+
+
 def _direct(row, plan):
     """Reconstruct the only permitted second check from the original FIFO depth."""
     n, paid, limit = row["depth"], row["joined"], row["limit_ms"]
@@ -126,8 +192,13 @@ def _early(row, *, packet=False):
             raise ValueError("inconsistent full packet dispatch")
 
 
-def _event(row, plan, *, drain=False, dispatch=False, dual=False, partial=0, early=False, packet=False):
+def _event(row, plan, *, drain=False, dispatch=False, dual=False, partial=0, early=False, packet=False, wake=False):
     fields = _FIELDS | _DRAIN if drain else _FIELDS
+    if type(wake) is not bool or wake and (not drain or dispatch or plan.get("ordered") or plan.get("gather")
+                                           or "gather_map" in plan):
+        raise ValueError("unbound FIFO wake evidence")
+    if wake:
+        fields = fields | {"wake"}
     if type(partial) is not int or partial and (
             not 4 <= partial <= 12 or not dual or plan.get("burst") != 1
             or plan.get("gather") or any(plan.get("gather_map", ()))):
@@ -176,6 +247,8 @@ def _event(row, plan, *, drain=False, dispatch=False, dual=False, partial=0, ear
         _partial(row, partial)
     if early:
         _early(row, packet=packet)
+    if wake:
+        _wake(row, n + direct)
     return n + added + direct + late
 
 
@@ -189,6 +262,7 @@ def _totals(trace, rows):
 
 def snapshot(state, scope, plan, count):
     active = arrival_policy.enabled(scope)
+    wake = _wake_enabled(scope, plan, state)
     partial = arrival_policy.partial_threshold(scope, plan)
     if active != ("arrivals" in state) or "gather_map" in plan and not active:
         raise ValueError("unexpected or missing FIFO evidence")
@@ -214,7 +288,7 @@ def snapshot(state, scope, plan, count):
     early = arrival_policy.early_dispatch(scope, plan)
     packet = arrival_policy.packet_dispatch(scope, plan)
     left = count - sum(_event(row, plan, drain=drain, dispatch=dispatch, dual=dual, partial=partial,
-                              early=early, packet=packet) for row in events)
+                              early=early, packet=packet, wake=wake) for row in events)
     if not earlier <= left <= 16 * earlier:
         raise ValueError("invalid FIFO group size")
     waits = sum(row["limit_ms"] > 0 for row in events)
@@ -263,13 +337,14 @@ def wave(previous, current, plan, width, missed, *, elapsed_s, scope=None):
     if a["version"] != b["version"]:
         raise ValueError("FIFO version changed")
     drain = b["version"] == arrival_policy.DRAIN
+    wake = _wake_enabled(scope or {}, plan, previous, current)
     dispatch = arrival_policy.native_first(scope or {}, plan)
     dual = arrival_policy.dual_dispatch(scope or {}, plan)
     partial = arrival_policy.partial_threshold(scope or {}, plan)
     early = arrival_policy.early_dispatch(scope or {}, plan)
     packet = arrival_policy.packet_dispatch(scope or {}, plan)
     sizes = [_event(row, plan, drain=drain, dispatch=dispatch, dual=dual, partial=partial,
-                    early=early, packet=packet) for row in rows]
+                    early=early, packet=packet, wake=wake) for row in rows]
     if drain and _totals(b, rows) != _totals(a, []):
         raise ValueError("wrong per-wave FIFO dispatch counts")
     if len(sizes) != count or sum(sizes) != width:
@@ -295,6 +370,13 @@ def wave(previous, current, plan, width, missed, *, elapsed_s, scope=None):
     if type(elapsed_s) not in (int, float) or not math.isfinite(elapsed_s) or elapsed_s <= 0:
         raise ValueError("invalid FIFO wave duration")
     span = math.ceil(elapsed_s * 1e6)
+    if wake:
+        # Groups cannot overlap. A frame includes any preceding FIFO drain.
+        # A regular poll may still admit a later request after that frame.
+        ends = [max(r["wake"]["frame_us"] if r["wake"] else r["drain_us"] or 0,
+                    r["first_us"] or 0) for r in rows]
+        if any(end > span for end in ends) or sum(ends) > span + len(rows) - 1:
+            raise ValueError("FIFO wake timeline exceeds the HTTP wave")
     if dispatch:
         timelines = [row["dispatch"] for row in rows]
         if dual and any(timing["second_us"] > span for timing in timelines):

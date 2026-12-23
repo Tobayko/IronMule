@@ -407,6 +407,31 @@ def _early_activity(arm):
     return fired
 
 
+def _short_wave(arms, label, reasons):
+    """Recompute the final two TTFTs independently of the 18-request pool."""
+    times = {}
+    for arm in arms:
+        first, tail = arm["result"]["quality_waves"]
+        rows = tail["requests"]
+        # Replay has already checked the expected tasks, token lengths,
+        # clocks and cumulative counters, including any earlier activation.
+        long, short = (r["ttft_ms"] for r in rows)
+        times[arm["name"]] = {"26": short, "55": long, "median": (short + long) / 2, "max": max(short, long)}
+        if arm["name"] == "B":
+            key = profile_watch.SHORT_FIELD
+            if tail["worker"]["prefill"][key] - first["worker"]["prefill"][key] != 1:
+                reasons.append(f"{label}: inactive short-first dispatch on final two requests")
+            elif short >= long:
+                reasons.append(f"{label}: shorter prompt did not receive the first token earlier")
+    median = min(times[a]["median"] for a in ("A", "AA"))
+    worst = min(times[a]["max"] for a in ("A", "AA"))
+    if times["B"]["median"] >= median:
+        reasons.append(f"{label}: short wave median TTFT did not improve")
+    if times["B"]["max"] > worst:
+        reasons.append(f"{label}: short wave maximum TTFT regressed")
+    return times, times["B"]["median"] > median or times["B"]["max"] > worst
+
+
 def _judge(archive):
     scope, rounds = archive["scope"], archive["rounds"]
     _scope(scope)
@@ -414,6 +439,7 @@ def _judge(archive):
 
     width_watch.verify(archive)
     profiled = profile_watch.inspect(archive)
+    short_wave = "strategy" in scope and "short_wave" in scope["runtime"]
     handoffs = handoff_watch.verify(archive)
     assigned = arrival_policy.cold_handoff(scope, scope.get("strategy"))
     if ("handoff" in archive) != assigned:
@@ -443,6 +469,10 @@ def _judge(archive):
             if not champion or scope["shape"] != champion["shape"]:
                 raise ValueError("strategy must inherit its champion reduction")
             evolution.check_sample(archive["confirmation"], screen["rows"][0]["sample"])
+            if short_wave:
+                first, second = archive["confirmation"]["short_wave"]
+                if first[1] >= second[1]:
+                    raise ValueError("unconfirmed short-first dispatch")
             ttft_policy.check_late_pair(archive["confirmation"],
                                         required=arrival_policy.late_pair_dispatch(scope, scope["strategy"]))
             mixed = archive["confirmation"].get("mixed", {})
@@ -613,8 +643,29 @@ def _judge(archive):
                     reasons.append(f"{label}: aggregate output_tps gain does not exceed the 2% TTFT trial floor")
                 if performance["aggregate"]["ttft_p50_ms"]["relative_gain"] <= .01:
                     reasons.append(f"{label}: aggregate median TTFT improvement does not exceed 1%")
-        comparisons.append({"order": label, "seed": seed, "quality": quality,
-                            "performance": performance})
+        comparison = {"order": label, "seed": seed, "quality": quality, "performance": performance}
+        if short_wave:
+            comparison["short_wave"], regressed = _short_wave(arms, label, reasons)
+            performance_regression |= regressed
+            if "fifo_wake" in scope["runtime"]:
+                candidate = next(a for a in arms if a["name"] == "B")
+                counts = profile_watch.wake_counts(candidate)
+                comparison["wake_joins"] = counts
+                if not any(n and w["width"] in (4, 8) for w, n in zip(
+                        candidate["result"]["copy_waves"], counts[:-2], strict=True)):
+                    reasons.append(f"{label}: no FIFO wake join at four or eight clients")
+                if not counts[-2]:
+                    reasons.append(f"{label}: no FIFO wake join in the mixed group of sixteen")
+            if "before_send" in scope["runtime"]:
+                candidate = next(a for a in arms if a["name"] == "B")
+                counts, capacity = profile_watch.before_counts(candidate)
+                comparison.update(before_joins=counts, extra_pair_capacity=capacity)
+                if not any(n and w["width"] in (4, 8) for w, n in zip(
+                        candidate["result"]["copy_waves"], capacity, strict=True)):
+                    reasons.append(f"{label}: no additional pre-send pair capacity at four or eight clients")
+                if not counts[-2]:
+                    reasons.append(f"{label}: no pre-send admission in the mixed group of sixteen")
+        comparisons.append(comparison)
 
     if any(not delta for period in profiled.mixed for delta in period):
         reasons.append("inactive MMQ profile dispatch in a mixed HTTP wave")

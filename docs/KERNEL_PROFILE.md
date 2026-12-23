@@ -359,3 +359,196 @@ The predeclared rule required 54 wins and a median saving above 2%
 at every width. Neither variant qualified. The [full comparison table](../lab/portable_gpu/results/rtx-a6000-dense-20261222.json)
 includes the three unrounded medians in microseconds for every comparison.
 These small differences do not establish a service regression or a gain.
+
+## Shorter prompts in the last mixed pair
+
+In six rejected successors the longer of two requests got its first token
+earlier in [all twelve measured orders](../lab/portable_gpu/results/rtx-a6000-short-history-20261222.json).
+The median time to first token (TTFT) of that pair was worse than the
+stronger G1 control in each order. The queue already sorted by length.
+The engine held the 26-token prefill for the final native call while it
+ran the 55-token prefill separately.
+
+### What changes in the candidate
+
+The controller checks the archived evidence before enabling the experiment.
+A candidate with two eligible cold requests, no active users and unequal
+prompt lengths from 2 through 64 tokens can run the short prefill immediately.
+It keeps the stream assignments, token positions and native shapes. The
+rule introduces no extra waiting window. Equal-length prompts keep their
+paired execution. The original, G1 and the default server stay unchanged.
+
+Direct probes measure first token and completion separately for each request.
+The ranking also accounts for two-client copy cost, 2+14 and 7+9 arrivals.
+The probe uses the same tasks as the final mixed pair. Its timing informs
+selection and supplies no independent evidence of generalization.
+
+The HTTP watcher requires the new path to fire exactly once in the last
+pair, with 26 answered first, a strictly lower median TTFT and a maximum
+TTFT no higher than the better control in each order. A median over two
+requests is their arithmetic mean. This permits one request to wait
+longer, so we publish both individual times. The 18-task mixed comparison,
+copy checks at every concurrency, learned threshold and matching answers
+are still required. Each full trial covers 636 answers across six arms.
+
+### Qualification before serving
+
+Two separate RTX A6000 allocations used a Xeon Gold 6342 host and driver
+595.112.07. Each [isolated panel](../lab/portable_gpu/results/rtx-a6000-short-20261222.json)
+compares synthetic inputs against the faster of two stock timings.
+Percentages are median reductions in kernel time.
+
+| Run | J8, 180 comparisons | 26 rows | 55 rows | J16, 18 comparisons |
+| --- | ---: | ---: | ---: | ---: |
+| V27 | 19.14% | 19.01% | 22.08% | 1.25% |
+| V28 | 19.10% | 18.18% | 21.26% | 1.24% |
+
+V27 stopped before the model download because the local J16 host reference
+was missing. Its captured output passed replay after restoring the pinned
+reference. V28 first checked all host files and replayed the prior archives,
+then repeated both panels on the serving GPU. Both kernels beat both controls
+in every isolated comparison. These kernels already existed. This experiment
+changes when the engine runs them.
+
+### Final mixed pair on the 35B service
+
+Each row shows the candidate followed by the stronger fresh G1
+measurement for each metric. The two controls need not be the same arm.
+Times are milliseconds from the HTTP client. Throughput covers all
+18 mixed tasks and is measured in output tokens per second.
+
+| Trial | Order | 26 TTFT | 55 TTFT | Pair median | Pair maximum | Mixed tokens/s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | A/B/AA | 33.09 / 66.25 | 66.11 / 41.17 | 49.60 / 53.71 | 66.11 / 66.25 | 106.07 / 110.40 |
+| 1 | B/A/AA | 33.16 / 67.53 | 66.31 / 42.29 | 49.74 / 54.91 | 66.31 / 67.53 | 108.24 / 106.72 |
+| 2 | A/B/AA | 34.48 / 66.87 | 67.33 / 42.35 | 50.91 / 54.65 | 67.33 / 66.87 | 106.27 / 114.18 |
+| 2 | B/A/AA | 36.74 / 68.06 | 73.39 / 43.52 | 55.07 / 55.79 | 73.39 / 68.06 | 100.79 / 106.85 |
+| 3 | A/B/AA | 34.67 / 67.85 | 68.51 / 43.31 | 51.59 / 55.58 | 68.51 / 67.85 | 107.82 / 108.80 |
+| 3 | B/A/AA | 35.73 / 67.42 | 68.57 / 43.10 | 52.15 / 55.26 | 68.57 / 67.42 | 111.39 / 111.43 |
+
+The [service record](../lab/portable_gpu/results/rtx-a6000-short-35b-20261222.json)
+includes all proposals that reached HTTP, their direct probes, both controls,
+activation counts and veto reasons. None qualified. The 26-token request
+started earlier in all six orders and the 55-token request waited longer in
+all six. Only trial 1 satisfied both pair-level timing requirements in both
+orders. Its two-client copy throughput fell 1.82% and 0.04%.
+
+The [per-wave counters](../lab/portable_gpu/results/rtx-a6000-short-waves-20261222.json)
+show fewer than the theoretical number of equal-length prefill pairs in
+17 of 24 four-client and 22 of 24 eight-client candidate waves. Some
+requests arrived after work began. These counts describe the opportunity
+if all requests were present together. They cannot establish that waiting
+would help. Even when all two-client prompts paired in trial 2, both
+orders lost throughput. Scheduling alone has yet to resolve that loss.
+
+## Notification before the first response
+
+V29 tested a candidate-only wakeup on the existing FIFO. While waiting
+for the first response from the model worker, a nonblocking pipe signals
+a newly queued request. The original 2 ms timer, cancellation checks and
+queue ordering remain in place. A signal earns credit only when it leads
+to a successful join before the first frame and the member is served.
+
+The controller read V28's incomplete pair counts and calculated the worst
+observed loss for each tested stripe, packing and burst combination. It
+used two-client and mixed throughput, mixed median TTFT and the last
+pair's maximum TTFT. This penalty loses weight with repeated local
+samples. Direct probes do not see the HTTP queue. The service watcher
+required evidence of joins through this path with four or eight users and
+in the mixed group of sixteen, in both orders.
+
+The [fresh CUDA checks](../lab/portable_gpu/results/rtx-a6000-wake-20261222.json)
+passed 180/180 and 18/18 with median kernel-time savings of 18.95% and
+1.23%. A separate Linux pipe test with synthetic arrivals removed a queued
+item faster than both polling controls in 122 of 124 comparisons. That test
+excluded inference, HTTP and the time before the initial worker command.
+
+The [HTTP queue records](../lab/portable_gpu/results/rtx-a6000-wake-timing-20261222.json)
+show why that distinction matters. In the 16-client mixed group the first
+late request reached the queue 1.275–2.764 ms after the FIFO decision.
+The initial worker write completed at 7.997–39.325 ms. The listener starts
+after that write. None of those six groups recorded a notification-driven
+join. The first arrival timestamp does not identify all later arrivals.
+
+| Plan | Stripe | Packed | Mixed tokens/s | Stronger G1 | Wake joins across all measured waves |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 1 | 32 | Off | 102.93 / 101.15 | 103.94 / 102.99 | 0 / 5 |
+| 2 | 8 | Off | 104.58 / 105.26 | 102.52 / 102.18 | 6 / 0 |
+| 3 | 8 | On | 108.46 / 104.12 | 109.41 / 104.89 | 0 / 1 |
+
+All three selected strategies disabled burst mode. The [per-wave
+counts](../lab/portable_gpu/results/rtx-a6000-wake-waves-20261222.json)
+and [complete HTTP results](../lab/portable_gpu/results/rtx-a6000-wake-35b-20261222.json)
+show no qualifying G2. Plan 2 increased mixed throughput in both orders
+but regressed in mixed median TTFT in the second. Its first-order copy
+throughput at two clients fell 0.81%. In the last mixed pair every plan
+improved the median in both orders and failed the maximum in one.
+
+## Checking the queue before sending work
+
+In V29, 30 of 31 incompletely paired four- or eight-client copy groups had a
+late request in the FIFO by the end of the first write. The same was true of
+all six 16-client mixed groups. Those observations triggered V30's second
+queue check immediately before the write. It takes only requests already
+waiting. The original and G1 keep their prior behavior. A candidate must show
+both extra pair capacity at four or eight clients and an actual pre-send
+admission in the 16-client mixed group in each order. The watcher reconstructs
+both from the arrival log independently of the GPU counters.
+
+On a new RTX A6000 with an EPYC 7543, the [isolated J8 and J16 tests](../lab/portable_gpu/results/rtx-a6000-before-20261222.json)
+passed 180/180 and 18/18 comparisons against both controls. Median kernel
+time fell 18.88% and 1.20% on synthetic inputs. G1 then passed against the
+original on Qwen3.5-35B-A3B Q4_K_M. The controller tried stripe width and
+packing choices with pre-send admission and zero queue delay. The [HTTP
+results](../lab/portable_gpu/results/rtx-a6000-before-35b-20261222.json)
+use fresh G1 controls in A/B/AA and B/A/AA order. Deltas use the better
+control for each metric. Negative time deltas mean faster delivery.
+
+| Plan | Stripe | Packed | Mixed tokens/s | Mixed gain | 55/26 median TTFT | 55/26 maximum TTFT | Two-client copy throughput |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 8 | Off | 107.80 / 104.35 | +1.58% / −1.25% | −7.17% / −9.08% | +0.41% / −0.09% | −0.65% / +0.37% |
+| 2 | 8 | On | 107.27 / 105.24 | +3.46% / +6.47% | −3.82% / −4.41% | +3.92% / +3.02% | −0.72% / −0.72% |
+| 3 | 32 | Off | 103.32 / 107.14 | −3.32% / +4.33% | −5.52% / −5.79% | +2.18% / +2.74% | −0.80% / +0.17% |
+
+The [queue records](../lab/portable_gpu/results/rtx-a6000-before-waves-20261222.json)
+show 356 admissions in 85 of 96 candidate waves. The second scan made
+104 more prefix pairs possible at four and eight clients within the candidate
+runs. Actual worker counters showed 138 of 144 possible pairs, versus 122
+for the better-paired control of each order. These comparisons vary other
+settings too. They cannot isolate the speed contribution of the scan.
+
+All six candidate comparisons increased throughput at four, eight and
+sixteen clients. At two clients throughput fell in four. Aggregate copy
+gains of 2.11–3.69% also missed the learned thresholds of 5.15%, 5.48%
+and 5.72% after a noisy original control. All 2,544 responses passed the
+answer checks. No plan qualified as G2. There is no matched vLLM reference.
+
+## Testing an equal prefix on unequal prompts
+
+[The offline controller](../lab/portable_gpu/profile_overlap.py) checks the
+three study digests. Across nine plans the 26-token prompt received its
+first token earlier in all 18 orders and the 55-token prompt later in all
+18. The maximum increased in 12. Five plans beat both direct controls on
+maximum TTFT in both direct repeats. All five missed the HTTP maximum in at
+least one order. A direct win cannot replace the HTTP tests.
+
+The next experiment submits two separate 26-token prefixes in one native
+call. It requests logits only for the complete short prompt, then resumes
+the longer prompt at position 26 for 29 more tokens. The streams share
+neither KV state nor tokens. [Qwen3.5-0.8B on CPU](../lab/portable_gpu/results/overlap-cpu-20261222.json)
+returned identical greedy continuations through EOS with both sequential
+orders for both seeds, with correct answers. Use an empty output path
+with the pinned reference model and GGML bindings to reproduce it.
+
+```bash
+IRONMULE_GGML_GPU_LAYERS=0 python -m lab.portable_gpu.profile_overlap "$CPU_GGUF" --panel-dir "$NEW_PANEL"
+```
+
+The generated files extend the J8 check to 11 sizes including the new
+29-row suffix. In a separate build, NVCC 12.8 cross-compiled both arms for
+SM86. Each matched the CPU oracle over 6,352,896 host values. The ten prior
+fixtures and device kernel code digests stayed unchanged. The dispatch
+guard and build digest changed. The new shape still needs 198/198 isolated
+device wins on the full panel, the paired J16 check and a fresh 35B service
+qualification. Neither the CPU probe nor the new build ran in V30 or in
+the public server.

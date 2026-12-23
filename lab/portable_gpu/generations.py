@@ -151,6 +151,12 @@ def binding(args):
     sources = [Path(m.__file__) for m in files] + [Path(__file__)]
     if ("IRONMULE_PROFILE_PAIR" in os.environ) != ("IRONMULE_PROFILE_MMQ" in os.environ):
         raise ValueError("missing isolated MMQ panel")
+    if "IRONMULE_PROFILE_SHORT" in os.environ and "IRONMULE_PROFILE_PAIR" not in os.environ:
+        raise ValueError("short-wave trial needs both isolated panels")
+    if "IRONMULE_PROFILE_WAKE" in os.environ and "IRONMULE_PROFILE_SHORT" not in os.environ:
+        raise ValueError("FIFO wake trial needs the short-wave guard")
+    if "IRONMULE_PROFILE_BEFORE" in os.environ and "IRONMULE_PROFILE_SHORT" not in os.environ:
+        raise ValueError("pre-send trial needs the short-wave guard")
     if (panel := os.environ.get("IRONMULE_PROFILE_MMQ")) is not None:
         from . import profile_trial
 

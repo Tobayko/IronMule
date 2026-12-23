@@ -476,7 +476,12 @@ def probe(model):
 
             if "IRONMULE_PROFILE_PAIR" in os.environ:
                 result["staggered"] = []
-                result["digest"] = profile_trial.challenge(engine, tokenizer, digest, staggered=result["staggered"])
+                timing = {}
+                if "IRONMULE_PROFILE_SHORT" in os.environ:
+                    result["short_wave"] = []
+                    timing["short_wave"] = result["short_wave"]
+                result["digest"] = profile_trial.challenge(engine, tokenizer, digest,
+                                                           staggered=result["staggered"], **timing)
             else:
                 result["digest"] = profile_trial.challenge(engine, tokenizer, digest)
         if trace:

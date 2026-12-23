@@ -692,6 +692,8 @@ class GgmlEngine:
     moe_cohort_deferrals = 0
     _profile_regroup = False
     profile_regroups = 0
+    _profile_short = False
+    profile_short_steps = 0
     _moe_join = False
     moe_join_steps = moe_join_early = moe_join_late = 0
     _moe_odd = _moe_late_pair = False
@@ -1098,6 +1100,7 @@ class GgmlEngine:
         self._moe_bins = paired_trial and self.prefill_batch and not self.prefix_reuse and _bin_trial()
         self._moe_cohort = _cohort_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
         self._profile_regroup = False  # Opt in separately for each checked context.
+        self._profile_short = False
         self._moe_join = paired_trial and self.prefill_batch and not self.prefix_reuse and _join_trial()
         self._moe_odd = _odd_trial() and paired_trial and self.prefill_batch and not self.prefix_reuse
         self._moe_late_pair = (_late_pair_trial() and paired_trial and seqs == 16
@@ -1823,15 +1826,29 @@ class GgmlEngine:
                 and self._free == list(range(self.seqs)) and not PROMPT_BUDGET
                 and not getattr(self, "admission_budgets", None))
 
-    def _profile_regroup_ready(self) -> bool:
+    def _profile_idle_ready(self) -> bool:
         # The reduction trial caps rectangular prefills at two. Never rely
         # on a caller's earlier check if the context or policy changed.
         return (self.seqs == 16 and self.gpu_layers > 0 and not getattr(self, "shared", False)
-                and self._moe_burst is True and not self._moe_ordered and not self._moe_cohort
+                and not self._moe_ordered and not self._moe_cohort
                 and not self._moe_handoff and not self._moe_join and not self._moe_odd and not self._moe_late_pair
                 and self.collective is None and self.kg4_scope is None and not getattr(self, "pad_to", None)
                 and not self.full_fallback_rows and os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
                 and self._cohort_ready())
+
+    def enable_profile_short(self) -> None:
+        """Respect shortest-first for two unmatched cold prompts in the private MMQ trial."""
+        if not self._profile_idle_ready():
+            raise ValueError("incompatible MMQ profile short trial")
+        self._profile_short = True
+
+    def _profile_short_wave(self, queue: list[Job]) -> bool:
+        return (len(queue) == 2 and 2 <= len(queue[0].ids) < len(queue[1].ids) <= 64
+                and self._profile_idle_ready()
+                and all(not job.finished_ns and self._cold_late_pair_job(job) for job in queue))
+
+    def _profile_regroup_ready(self) -> bool:
+        return self._moe_burst is True and self._profile_idle_ready()
 
     def enable_profile_regroup(self) -> None:
         """Enable one re-pairing poll for the caller's verified, zero-wait MMQ trial."""
@@ -2057,6 +2074,8 @@ class GgmlEngine:
                     # The same actual admission boundary the runtime rule can influence.
                     observed = (time.monotonic_ns(), tuple(pending))
                 queue = sorted(pending, key=lambda j: (j.passed_over < PASSED_OVER, len(j.ids)))
+                short_wave = (self._profile_short and not active and len(served) == 2
+                              and self._profile_short_wave(queue))
                 lead = 0
                 if try_handoff:
                     try_handoff = False
@@ -2372,6 +2391,12 @@ class GgmlEngine:
                     if delayed_groups and len(singles) > len(delayed_groups):
                         self.moe_ordered_steps += 1
                     separate |= not order
+                # With two unequal prompts there is no rectangular pair. Holding
+                # the first single for the final decode would run the longer one
+                # first. Keep both stream assignments and the two native shapes.
+                short_wave = short_wave and len(singles) == 2 and not pending and not order
+                if short_wave:
+                    separate = True
                 for seq, job, keep in singles:
                     if delayed_groups and seq in delayed_groups:
                         deliver_group(delayed_groups[seq])
@@ -2384,7 +2409,13 @@ class GgmlEngine:
                         batched.append((seq, job))
                     else:  # too long to share this call: its own prefill first
                         active[seq] = job
+                        if short_wave and job.cancelled is not None and job.cancelled():
+                            finish(seq, job, "cancelled", keep=False)
+                            continue
                         take(seq, job, self._prefill(job.ids, seq, keep))
+                if (short_wave and self.compact_rows == compact_before + 2 and not self.full_fallback_rows
+                        and all(job.first_ns and job.reason != "cancelled" for _, job, _ in singles)):
+                    self.profile_short_steps += 1
                 # The ordinary admission poll and every prefill above stay in their original order.
                 # While those prompts ran the early streams' first tokens were waiting in rows.
                 # Append the late streams' first tokens once, in place, before that same native call.

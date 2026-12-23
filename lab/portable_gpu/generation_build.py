@@ -343,6 +343,11 @@ def worker(state, scope, model, root, *, candidate: bool, timeout: float):
         overrides["IRONMULE_MOE_DISPATCH"] = arrival_policy.NATIVE_FIRST
     if arrival_policy.enabled(scope):
         overrides["IRONMULE_MOE_ARRIVALS"] = scope["runtime"]["arrival_policy"]
+    if "fifo_wake" in scope["runtime"]:
+        from . import profile_watch
+
+        if profile_watch.assigned(scope) and strategy:
+            overrides["IRONMULE_PROFILE_WAKE"] = scope["runtime"]["fifo_wake"]
     with trial_worker.worker(model, root, candidate=candidate, timeout=timeout, overrides=overrides) as url:
         actual = trial_worker.snapshot(url)
         if actual.get("native") != {key: binary[name] for key, name in NATIVE.items()}:

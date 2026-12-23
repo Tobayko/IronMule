@@ -183,17 +183,22 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
         counter.argtypes, counter.restype = [], ctypes.c_uint64
     expected = b"98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
     lock = threading.Lock()
-    from ironmule.ttft_policy import profile_regroup
+    from ironmule.ttft_policy import SHORT_WAVE, profile_regroup
 
     regroup = profile_regroup(strategy)
-    previous = (0, 0, 0)
+    short = os.environ.get("IRONMULE_PROFILE_SHORT")
+    if short is not None and (short != SHORT_WAVE or any(
+            type(strategy.get(k)) is not int or strategy[k] for k in ("ordered", "gather"))):
+        raise ValueError("unbound short-wave plan")
+    previous = (0, 0, 0, 0)
 
     def read():
         nonlocal previous
         with lock:
             if digest() != expected:
                 raise ValueError("MMQ profile header differs from the device-tested header")
-            counts = calls(), copies(), engine.profile_regroups if regroup else 0
+            counts = (calls(), copies(), engine.profile_regroups if regroup else 0,
+                      engine.profile_short_steps if short else 0)
             if any(type(n) is not int or not old <= n < 2**63 for n, old in zip(counts, previous, strict=True)):
                 raise ValueError("invalid or decreasing MMQ profile counter")
             previous = counts
@@ -201,9 +206,15 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
                       "profile_pair_panel": paired, "profile_mmq_calls": counts[0], "profile_pair_calls": counts[1]}
             if regroup:
                 values["profile_pair_regroups"] = counts[2]
+            if short:
+                values["profile_pair_short"] = counts[3]
             return values
 
     initial = read()
+    if short:
+        if initial["profile_pair_short"]:
+            raise ValueError("unexpected short-wave history")
+        engine.enable_profile_short()
     if regroup:
         if initial["profile_pair_regroups"]:
             raise ValueError("unexpected MMQ regroup history")

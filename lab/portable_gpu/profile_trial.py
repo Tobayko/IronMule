@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import json
 import os
+import time
 from pathlib import Path
 
 from ironmule._experience_store import DIGEST, encode, sha
@@ -15,6 +17,33 @@ from ironmule._experience_store import DIGEST, encode, sha
 from . import profile_pair_panel, profile_panel, profile_repeat
 
 VERSION = "j8-j16-fixed-v1"
+SHORT_VERSION = "j8-j16-short-v1"
+SHORT_WAVE = "short-first-v1"
+WAKE_VERSION = "j8-j16-wake-v1"
+FIFO_WAKE = "fifo-wake-v1"
+WAKE_AFTER_NS = 1797967196064014090
+BEFORE_VERSION = "j8-j16-before-v1"
+BEFORE = "fifo-before-v1"
+BEFORE_AFTER_NS = 1797975808815918819
+PREVIOUS_DUAL = ("b3b894b7e148d7e4a1435564a2b1cf189ced0cb25fde855112a300bb98912f8d",
+                 "c07139cd7f0466a669908e359c61c9d417f248a30fa561a550bb76486462acab")
+SHORT_HISTORY = Path(__file__).with_name("results") / "rtx-a6000-short-history-20261222.json"
+SHORT_SHA = "8145000398b8f566cca07fa8686288275e4563f869356ef098c54152bba168d9"
+WAVES = SHORT_HISTORY.with_name("rtx-a6000-short-waves-20261222.json")
+TIMING = SHORT_HISTORY.with_name("rtx-a6000-wake-timing-20261222.json")
+WAKE_WAVES = SHORT_HISTORY.with_name("rtx-a6000-wake-waves-20261222.json")
+WAKE_RESULT = SHORT_HISTORY.with_name("rtx-a6000-wake-35b-20261222.json")
+PREVIOUS_WAKE = (
+    "57a5097d34c17e1beda2216443e9d06dc9642158bf010fc6502d7cc0edc73ed0",
+    "6c07ea397edf1ef7cbb3af10d49bc552653d533527613363cc66501ef073a01a",
+)
+SERVICE = SHORT_HISTORY.with_name("rtx-a6000-short-35b-20261222.json")
+PREVIOUS_SHORT = (
+    "a1262a08aeb33060ba8f726ad9394f4a21215177de7c514373a093c2c4729d50",
+    "37ad9962c9884fef2523b1641cee6eb5b0b2d95702312602409a69d5c9e793e8",
+    "54c19483cda6b36e523b3b1a6a9e4f242821be008bbc4c76747e8fed6ff7997b",
+    "627ab68868f56c5c18d8c689269ab6977a328c3eef4c7fd6855631c08359e2d1",
+)
 HEADER = "98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
 BUILD = "c51ca9f072050f994bd3164b90c65a95db1db2e6b9b25aa84bb54d9dcd6fbac6"
 PRIOR = "a20b4443df3bb15817da7831a34ed0dd709141bf797596228a78dd9e58d5c57d"
@@ -77,9 +106,95 @@ def nominate(local):
     return None
 
 
-def validate(entry, hardware):
+def short_advice(raw):
+    """Nominate a reversal only for a repeated inversion and loss on both hosts."""
+    import json
+    from statistics import median
+
+    if sha(raw) != SHORT_SHA:
+        raise ValueError("unverified short-wave history")
+    history = json.loads(raw)
+    if history["lengths"] != [55, 26] or history["statistic"] != "ttft_ms":
+        raise ValueError("incorrect short-wave history")
+    seen = set()
+    for record in history["history"]:
+        seen.add(record["archive_sha256"])
+        cases = [(i, s) for i in range(1, 4) for s in (44021, 44117)]
+        if [(r["trial"], r["seed"]) for r in record["measurements"]] != cases:
+            raise ValueError("missing short-wave control")
+        for r in record["measurements"]:
+            arms = r["timings"]
+            if (arms["B"][0] >= arms["B"][1]
+                    or median(arms["B"]) <= min(median(arms["A"]), median(arms["AA"]))):
+                return None
+    return SHORT_WAVE if len(seen) == len(history["history"]) == 2 else None
+
+
+def wake_advice(waves, service):
+    """Nominate a queue experiment only for recurrent incomplete pairing.
+
+    The historical costs affect ranking only. Times and qualification on a
+    previous card never count toward the new machine's performance gates.
+    """
+    if (sha(waves) != "685472ab55f137ea7e600deb6b90c594622bbeaa3a1d0755fcf62b3b35bd097a"
+            or sha(service) != "4bc91620fb9c45cc2426480e10446f8e7a7672a60dea45d49101581c3004c8fe"):
+        raise ValueError("unverified FIFO history")
+    log, results = json.loads(waves), json.loads(service)
+    if (log["source"] != results["artifact"] or results["panel_receipts"] != list(PREVIOUS_SHORT[2:])
+            or [t["status"] for t in results["trials"]] != ["passed", "veto", "veto", "veto"]):
+        raise ValueError("unmatched FIFO history")
+    costs = []
+    for orders, trial in zip(log["trials"][1:], results["trials"][1:], strict=True):
+        for width in (4, 8):
+            batch = [r for period in orders for r in period["B"][:14] if r[0] == width]
+            if len(batch) != 8 or sum(r[2] < r[1] and r[5] is not None for r in batch) < 4:
+                raise ValueError("insufficient evidence for a wake trial")
+        worst = 0.
+        for period in trial["measurements"]:
+            for label, metric in (("2", "output_tps"), ("mixed", "output_tps"),
+                                  ("mixed", "ttft_p50_ms"), ("last2", "ttft_p95_ms")):
+                a, b, aa = period[label][metric]
+                ratio = max(a, aa) / b if metric == "output_tps" else b / min(a, aa)
+                worst = max(worst, ratio - 1)
+        p = trial["strategy"]
+        costs.append([p["stripe"], p["packed"], p["burst"], round(worst * 1_000_000)])
+    return costs
+
+
+def before_advice(timing, service, waves):
+    """Choose pre-send admission only for repeatable misses in both workload classes."""
+    if (sha(timing) != "6d88561d0cce628778a0f83f8c284983ab84acaeb23823774a4f0b3d0742e0a6"
+            or sha(waves) != "c6cd068ec3402f5c32cda7286a4184751399b681ab0cf0ee05f424e069e37ec4"
+            or sha(service) != "aa7ed82d79dda0951058df08574f0bb97970f1cbbb490d4e35f9451efac0e585"):
+        raise ValueError("unverified dispatch history")
+    log, results, jobs = json.loads(timing), json.loads(service), json.loads(waves)
+    if (not log["source"] == results["artifact"] == jobs["source"] or results["panel_receipts"] != list(PREVIOUS_WAKE)
+            or [t["status"] for t in results["trials"]] != ["passed", "veto", "veto", "veto"]):
+        raise ValueError("mismatched dispatch history")
+    widths = [n for n in results["copy_schedule"] for _ in range(results["repetitions_per_step"])]
+    lost, early = 0, 0
+    for orders, trial, snapshots in zip(log["trials"], results["trials"][1:], jobs["trials"][1:], strict=True):
+        for groups, arms in zip(orders, snapshots, strict=True):
+            mixed, = groups[-2]
+            if (trial["strategy"]["burst"] or mixed["wake"]["joins"] or not mixed["streamed"]
+                    or mixed["first_us"] >= mixed["wake"]["sent_us"]):
+                return None
+            for width, events, row in zip(widths, groups[:-2], arms["B"][:-2], strict=True):
+                if width in (4, 8) and row[2] < width // 2:
+                    lost += 1
+                    first = events[0]
+                    early += int(bool(first["streamed"]) and first["first_us"] < first["wake"]["sent_us"])
+    return BEFORE if lost and 2 * early > lost else None
+
+
+def validate(entry, hardware, *, short=False, wake=False, before=False):
+    version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
     if (type(entry) is not dict or set(entry) != {"version", "header", "build", "panel", "device"}
-            or entry["version"] != VERSION or entry["header"] != HEADER or entry["build"] != BUILD
+            or entry["version"] != version
+            or (before and (wake or entry["panel"] in PREVIOUS_WAKE))
+            or ((wake or before) and (not short or entry["panel"] in PREVIOUS_SHORT))
+            or entry["header"] != HEADER or entry["build"] != BUILD
+            or (short and entry["panel"] in PREVIOUS_DUAL)
             or not DIGEST.fullmatch(entry["panel"]) or entry["panel"] in HISTORICAL
             or entry["device"] != hardware["device_sha256"] or not DIGEST.fullmatch(entry["device"])
             or hardware["gpu"] != "NVIDIA RTX A6000" or hardware["cc"] != "8.6"):
@@ -115,20 +230,47 @@ def bind(args, base, digest):
             or any(key in base["runtime"] for key in ("width8", "width_search", "stagger_dispatch", "burst_counterprobe"))):
         raise ValueError("changed panel or conflicting CUDA protocol")
     hw = base["hardware"]
-    entry = {"version": VERSION, "header": HEADER, "panel": digest, "build": BUILD, "device": hw["device_sha256"]}
-    validate(entry, hw)
+    short = os.environ.get("IRONMULE_PROFILE_SHORT")
+    if short is not None and (short != SHORT_WAVE or "short_wave" in base["runtime"]
+                              or short_advice(SHORT_HISTORY.read_bytes()) != short):
+        raise ValueError("unbound short-wave scheduling")
+    wake = os.environ.get("IRONMULE_PROFILE_WAKE")
+    if wake is not None and (wake != FIFO_WAKE or short != SHORT_WAVE
+                             or {"fifo_wake", "wake_costs"} & base["runtime"].keys()
+                             or getattr(args, "action", None) == "learn" and time.time_ns() < WAKE_AFTER_NS):
+        raise ValueError("unbound or premature FIFO wake trial")
+    costs = wake_advice(WAVES.read_bytes(), SERVICE.read_bytes()) if wake else None
+    before = os.environ.get("IRONMULE_PROFILE_BEFORE")
+    if before is not None and (before != BEFORE or short != SHORT_WAVE or wake is not None
+                               or {"before_send", "fifo_wake", "wake_costs"} & base["runtime"].keys()
+                               or getattr(args, "action", None) == "learn" and time.time_ns() < BEFORE_AFTER_NS
+                               or before_advice(TIMING.read_bytes(), WAKE_RESULT.read_bytes(),
+                                                WAKE_WAVES.read_bytes()) != before):
+        raise ValueError("unbound or premature pre-send trial")
+    version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
+    entry = {"version": version, "header": HEADER, "panel": digest,
+             "build": BUILD, "device": hw["device_sha256"]}
+    validate(entry, hw, short=bool(short), wake=bool(wake), before=bool(before))
     if hw.get("arch") != "x86_64" or _regrade(root, digest) != {k: v for k, v in hw.items() if k != "arch"}:
         raise ValueError("device changed after isolation")
     pair_root = root.parent / "pair"
     pair_archive = pair_root / "panel.zip"
     pair = os.environ.get("IRONMULE_PROFILE_PAIR", "")
     if (not DIGEST.fullmatch(pair) or pair in HISTORICAL or pair == digest
+            or (short and pair in PREVIOUS_DUAL)
+            or ((wake or before) and pair in PREVIOUS_SHORT) or (before and pair in PREVIOUS_WAKE)
             or pair_archive.is_symlink() or pair_archive.stat().st_size > 20 << 20
             or sha(pair_archive.read_bytes()) != pair
             or sha((pair_root / "panel.json").read_bytes()) != PAIR_BUILD
             or _regrade_pair(pair_root, pair) != _regrade(root, digest)):
         raise ValueError("wrong paired MMQ panel or changed device")
     base["runtime"].update(profile_mmq=entry, profile_pair={"build": PAIR_BUILD, "panel": pair})
+    if short:
+        base["runtime"]["short_wave"] = short
+    if wake:
+        base["runtime"].update(fifo_wake=wake, wake_costs=costs)
+    if before:
+        base["runtime"]["before_send"] = before
 
 
 def _regroup_probe(engine, role):
@@ -148,7 +290,46 @@ def _regroup_probe(engine, role):
     return True
 
 
-def challenge(engine, tokenizer, digest, *, staggered=None):
+def _short_probe(engine, tokenizer, role, timings, *, clock=time.monotonic_ns):
+    """Run the last two graded jobs together. Bind identities separately from clocks."""
+    from ironmule.ggml_engine import Job
+    from ironmule.ttft_policy import short_metrics
+
+    from . import kernel_profile, paired_35b
+
+    tasks, split = kernel_profile.panel(paired_35b.SEEDS[0])["tail2"]
+    prompts = [tokenizer.apply_chat_template([{"role": "user", "content": task.prompt}],
+               tokenize=True, add_generation_prompt=True, enable_thinking=False) for task in tasks]
+    if (role not in ("control", "candidate") or split is not None or [len(p) for p in prompts] != [55, 26]
+            or type(timings) is not list or timings):
+        raise ValueError("unexpected short-wave tasks")
+    engine._clear()
+    before = engine.compact_rows
+    steps = engine.profile_short_steps
+    jobs = [Job(list(ids), task.limit) for task, ids in zip(tasks, prompts, strict=True)]
+    start = clock()
+    served = engine.run(jobs)
+    stop = clock()
+    if (len(served) != len(jobs) or any(a is not b for a, b in zip(served, jobs, strict=True))
+            or engine._argmax_only is None or engine.full_fallback_rows
+            or engine.compact_rows - before != sum(len(job.tokens) for job in jobs)
+            or type(steps) is not int or type(engine.profile_short_steps) is not int
+            or engine.profile_short_steps - steps != int(role == "candidate")
+            or (role == "candidate" and jobs[1].first_ns >= jobs[0].first_ns)):
+        raise ValueError("unconfirmed short-wave execution")
+    answers = []
+    for task, job in zip(tasks, jobs, strict=True):
+        if (job.reused or not job.tokens or job.reason not in ("length", "eos")
+                or not start < job.first_ns <= job.finished_ns <= stop
+                or not task.grade(tokenizer.decode([t for t in job.tokens if not engine.eog(t)]))):
+            raise ValueError("invalid short-wave output")
+        answers.append(sha(encode([task.key, job.tokens, job.reason])))
+    timings.extend([len(j.ids), j.first_ns - start, j.finished_ns - start] for j in reversed(jobs))
+    short_metrics({"short_wave": timings})
+    return answers
+
+
+def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
     """Add graded 2+14 and 7+9 completions to the direct screening fingerprint."""
     from ironmule.ggml_binary import loaded_objects
     from ironmule_product.ggml_bridge import _cuda_image
@@ -177,6 +358,12 @@ def challenge(engine, tokenizer, digest, *, staggered=None):
         if marker() != HEADER.encode("ascii"):
             raise ValueError("wrong J8 kernel")
     regroup = staggered is not None and _regroup_probe(engine, role)
+    if short_wave is not None:
+        if (staggered is None or os.environ.get("IRONMULE_PROFILE_SHORT") != SHORT_WAVE
+                or os.environ.get("IRONMULE_MOE_ORDERED") != "0" or engine.profile_short_steps):
+            raise ValueError("unbound direct short wave")
+        if role == "candidate":
+            engine.enable_profile_short()
     answers = []
     for seed, case in zip(paired_35b.SEEDS, ("2+14", "7+9"), strict=True):
         tasks, split = kernel_profile.panel(seed)[case]
@@ -200,4 +387,9 @@ def challenge(engine, tokenizer, digest, *, staggered=None):
         if len(rows) != 16 or not all(item["correct"] for item in rows):
             raise ValueError("incorrect staggered answer")
         answers.append(rows)
+    if short_wave is not None:
+        before = calls() if calls is not None else 0
+        answers.append(_short_probe(engine, tokenizer, role, short_wave))
+        if paired is not None and (paired() != copy_calls or calls() - before != 78):
+            raise ValueError("unexpected short-wave MMQ dispatch")
     return sha(encode([digest, answers]))

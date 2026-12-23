@@ -5411,3 +5411,45 @@ Only 17 of 54 comparisons for `warp-owner` and 13 of 54 for `aligned-pair`
 beat the faster control. Both missed the required savings at every width.
 The experiment ended before model transfer. G1 remains the last qualified
 generation. This study has no HTTP results or matched vLLM run.
+
+## 2026-12-22 · The last two mixed requests on RTX A6000
+
+V27 and V28 tested the existing J8 and J16 kernels on a Xeon Gold 6342
+with driver 595.112.07. V27 stopped before the model test because the local
+host reference was missing. The captured results passed replay after restoring
+the file. V28 repeated all 198 isolated comparisons before serving
+Qwen3.5-35B-A3B Q4_K_M. Both kernels beat the two controls throughout.
+
+G1 reached 412.02 / 415.39 output tokens/s on copy tasks against
+376.83 / 378.13 for the faster original control. On mixed tasks it reached
+112.93 / 108.26 against 93.30 / 93.82. The controller tried three plans that
+served the shorter of two unmatched cold prompts first. The first plan cut
+the median TTFT of the last pair by 7.66% / 9.42% against fresh G1. The
+26-token prompt gained time while the 55-token prompt lost time.
+All 2,544 HTTP answers passed. Each trial regressed on other metrics.
+G1 remains the only qualified generation. Investigate partial pairing and
+two-user decode next. [Per-request measurements and limits](KERNEL_PROFILE.md#final-mixed-pair-on-the-35b-service)
+
+## 2026-12-22 · FIFO notification on RTX A6000
+
+V29 used Qwen3.5-35B-A3B Q4_K_M, Xeon Gold 6342 and driver 595.112.07.
+G1 reached 402.21 / 404.03 tokens/s copying versus 371.77 / 373.23
+for the faster original control. Mixed throughput reached 108.39 /
+109.22 versus 90.75 / 90.21. All 2,544 HTTP answers matched. No G2.
+One candidate improved mixed throughput by 2.00% / 3.01% versus G1
+but increased median TTFT in the second order by 7.99%.
+[Queue timestamps](KERNEL_PROFILE.md#notification-before-the-first-response)
+put the first late arrival before the initial write completed in all six
+16-client mixed groups. Check admission before sending the command.
+
+## 2026-12-22 · Pre-send queue check and unequal prompt lengths
+
+V30 used Qwen3.5-35B-A3B Q4_K_M on an RTX A6000 with an EPYC 7543.
+G1 passed against the original. Copy throughput reached 392.75 / 390.31
+tokens/s against 361.42 / 360.61. Mixed throughput reached 102.27 /
+105.50 against 89.62 / 86.34. All 2,544 HTTP answers passed. Each
+[pre-send plan](KERNEL_PROFILE.md#checking-the-queue-before-sending-work)
+improved copy throughput for four, eight and sixteen clients in both
+orders. The short pair still lost maximum TTFT in five of six comparisons.
+All three plans were vetoed. The [paired-prefix follow-up](KERNEL_PROFILE.md#testing-an-equal-prefix-on-unequal-prompts)
+has CPU correctness and compilation results only.

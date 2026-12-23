@@ -767,7 +767,7 @@ class ProductService:
 
     def _trial_plan(self):
         log = getattr(self, "_arrival_log", None)
-        if log is not None and log.dual:
+        if log is not None and (log.dual or log.wake_enabled):
             from .backend import MLXWorkerClient
 
             if type(self.backend) is MLXWorkerClient:
@@ -1847,12 +1847,20 @@ class ProductService:
                           and log.scan_us is not None and not self._strategy_gather_last_ms and not self._gather_waited_ns
                           and (log.held or len(live) % 2) and all(same_stream(item) for item in live))
             full_packet = pre_reader and log.packet_enabled and bool(log.held) and 1 <= len(live) <= 3
+            wake = (log is not None and log.wake_enabled and not native_first and not refused_suffix
+                    and not self._group_refused and refill and 1 <= len(live) < capacity == 16
+                    and self._strategy_choice(log.depth, capacity)[0] == 0
+                    and not self._strategy_gather_last_ms and not self._gather_waited_ns
+                    and all(item.replay is None and _is_foreground(item) and item.request.stream is True
+                            and type(item.request.max_tokens) is int and 1 <= item.request.max_tokens <= 128
+                            and not stopped(item) for item in live))
             rows = self.backend.complete_batch(
                 [item.request for item in live], cancels=[item.backend_cancel for item in live], timeout=timeout,
                 on_event=deliver, joins=joins,
                 **({"on_dispatched": after_send} if native_first else {}),
                 **({"pre_reader": True} if pre_reader else {}),
                 **({"full_packet": True, "packet_current": packet_current} if full_packet else {}),
+                **({"fifo_wake": (pending, log)} if wake else {}),
             )
             if native_first and "frame_us" not in log.dispatch:
                 raise BackendUnavailable("missing initial stream dispatch")

@@ -5,8 +5,20 @@ import os
 import queue
 import time
 from collections import deque
+from contextlib import contextmanager
 
 from ironmule import arrival_policy, wave_policy
+
+
+def wake_trial():
+    """Only the isolated, no-gather successor has these native strategy flags."""
+    env = os.environ
+    return (env.get("IRONMULE_PROFILE_WAKE") == "fifo-wake-v1"
+            and env.get("IRONMULE_PROFILE_SHORT") == "short-first-v1"
+            and env.get("IRONMULE_MOE_ARRIVALS") == arrival_policy.DRAIN
+            and env.get("IRONMULE_MOE_GATHER") == env.get("IRONMULE_MOE_ORDERED") == "0"
+            and all(env.get(key) == "1" for key in ("IRONMULE_GGML_REDUCTION_TRIAL", "IRONMULE_ARGMAX",
+                                                    "IRONMULE_TRIAL_GROUP_PREFILL")))
 
 
 def recording():
@@ -21,6 +33,7 @@ def recording():
     if (os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
             and version in (arrival_policy.VERSION, arrival_policy.QUEUED, arrival_policy.DRAIN)):
         log = ArrivalLog(version)
+        log.wake_enabled = wake_trial()
         log.native_first = (log.dispatch_check and os.environ.get("IRONMULE_ARGMAX") == "1"
                             and os.environ.get("IRONMULE_MOE_DISPATCH") == arrival_policy.NATIVE_FIRST)
         log.dual = log.native_first and os.environ.get("IRONMULE_MOE_DUAL") == arrival_policy.DUAL
@@ -41,9 +54,36 @@ def recording():
 class TrialQueue(queue.Queue):
     """Timestamp under the queue mutex after insertion, before any consumer can take the item."""
 
+    _notify_fd = None
+
     def _put(self, item):
         super()._put(item)
         item.enqueued_ns = time.monotonic_ns()
+        if self._notify_fd is not None:
+            try:
+                os.write(self._notify_fd, b"\x01")
+            except BlockingIOError:
+                pass  # A full pipe already has a pending notification.
+
+    @contextmanager
+    def notifications(self):
+        """One reader during the first frame. No thread, blocking producer or extra gather."""
+        read, write = os.pipe()
+        try:
+            os.set_blocking(read, False)
+            os.set_blocking(write, False)
+            with self.mutex:
+                if self._notify_fd is not None:
+                    raise RuntimeError("concurrent FIFO reader")
+                self._notify_fd = write
+            yield read
+        finally:
+            # Serialize disarming with _put before either descriptor can be reused.
+            with self.mutex:
+                if self._notify_fd == write:
+                    self._notify_fd = None
+            os.close(write)
+            os.close(read)
 
 
 class ArrivalLog:
@@ -57,6 +97,7 @@ class ArrivalLog:
         self.groups = self.covered = 0
         self.dispatch_check = version == arrival_policy.DRAIN
         self.native_first = self.dual = False
+        self.wake_enabled = False
         self.partial_threshold = 0
         self.early_enabled = self.packet_enabled = False
         self.early_members = ()
@@ -72,6 +113,8 @@ class ArrivalLog:
         self.start = now_ns
         self._first_token_member = None
         self.dispatch = None
+        self.wake = None
+        self._wake_writes = []
         self.defer_consumers = False
         self.depth = depth
         self.capacity = capacity
@@ -87,6 +130,16 @@ class ArrivalLog:
 
     def _us(self):
         return (time.monotonic_ns() - self.start + 999)//1000
+
+    def wake_sent(self):
+        self.wake = {"sent_us": self._us(), "joins": []}
+
+    def wake_joined(self, requests):
+        # A write can be handed back unused. Retain identities until later().
+        self._wake_writes.append((self._us(), tuple(map(id, requests))))
+
+    def wake_frame(self):
+        self.wake["frame_us"] = self._us()
 
     def batch(self):
         self.dispatch = {"batch_us": self._us()}
@@ -152,6 +205,13 @@ class ArrivalLog:
     def later(self, joined):
         # Called only after the backend has handed back any unserved streams.
         self.streamed = len(joined)
+        if self._wake_writes:
+            served = {id(item.request) for item in joined}
+            for at, sent in self._wake_writes:
+                count = sum(key in served for key in sent)
+                if count:
+                    self.wake["joins"].append([at, count])
+            self._wake_writes.clear()
         if joined:
             self.gap = self._gap(joined[0])
         for prefix, receipt in ((self.held, self.partial), (self.early_members, self.early)):
@@ -185,6 +245,9 @@ class ArrivalLog:
             row["partial"] = self.partial
         if self.early_enabled:
             row["early"] = self.early
+        if self.wake_enabled:
+            row["wake"] = self.wake
+            self._wake_writes.clear()
         self.held = self.early_members = ()
         self._first_token_member = None
         self.events.append(row)

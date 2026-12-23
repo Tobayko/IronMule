@@ -23,6 +23,13 @@ PROTOCOL = "ttft-v1"
 POOLED = "ttft-pooled-v2"
 CONTINUATION = "paired-continuation-v1"
 WIDTH_SEARCH = "two-countermap-v1"
+SHORT_WAVE = "short-first-v1"
+SHORT_VERSION = "j8-j16-short-v1"
+WAKE_VERSION = "j8-j16-wake-v1"
+BEFORE_VERSION = "j8-j16-before-v1"
+BEFORE = "fifo-before-v1"
+FIFO_WAKE = "fifo-wake-v1"
+WAKE_COST_SHA = "95a850e820bb8185d2c97cb103e084d0a1f8a1433aace2b0b0272ea115b5483a"
 DEFAULT = dict(evolution.BASE, burst=0, triple=0, gather=0)
 # Use the two striped decode layouts that improved both previous HTTP orders.
 # Vary the queue delay only between full trials. Direct probes do not see HTTP arrivals.
@@ -60,6 +67,24 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
                 or s["baseline"]["gather"] != 0 or s["baseline"]["triple"] != 0):
             raise ValueError("unbound paired MMQ timing protocol")
         s["profile_pair"] = pair
+    if isinstance(runtime, dict):
+        version = (s.get("profile_mmq") or {}).get("version")
+        marked = version in (SHORT_VERSION, WAKE_VERSION, BEFORE_VERSION)
+        if marked or "short_wave" in runtime:
+            if (not marked or "profile_pair" not in s or runtime.get("short_wave") != SHORT_WAVE
+                    or s["baseline"]["ordered"] != 0):
+                raise ValueError("unbound short-wave trial")
+            s["short_wave"] = SHORT_WAVE
+        if version == WAKE_VERSION or {"fifo_wake", "wake_costs"} & runtime.keys():
+            if (version != WAKE_VERSION or runtime.get("fifo_wake") != FIFO_WAKE
+                    or sha(encode(runtime.get("wake_costs"))) != WAKE_COST_SHA):
+                raise ValueError("unbound FIFO wake feedback")
+            s.update(fifo_wake=FIFO_WAKE, wake_costs=runtime["wake_costs"])
+        if version == BEFORE_VERSION or "before_send" in runtime:
+            if (version != BEFORE_VERSION or runtime.get("before_send") != BEFORE
+                    or s["baseline"]["burst"] != 0):
+                raise ValueError("unbound pre-send admission")
+            s["before_send"] = BEFORE
     if protocol == layout_policy.PROTOCOL:
         native = layout_policy.native(screen_binary)
         if (champion["hardware"]["cc"] != "8.6" or set(screen_binary) != set(layout_policy.NATIVE.values())
@@ -238,13 +263,34 @@ def _staggered_cost(sample, control):
     return max(costs)
 
 
+def short_metrics(sample):
+    """Keep the two cold requests separate from staggered arrivals and copy pairs."""
+    rows = sample.get("short_wave")
+    if (type(rows) is not list or len(rows) != 2 or any(
+            type(row) is not list or len(row) != 3 or any(type(v) is not int for v in row)
+            or row[0] != length or not 0 < row[1] <= row[2] < 120_000_000_000
+            for row, length in zip(rows, (26, 55), strict=True))):
+        raise ValueError("invalid short-wave measurements")
+    first = [row[1] for row in rows]
+    return median(first), max(first), max(row[2] for row in rows)
+
+
+def _short_cost(sample, control):
+    # Shorter first can hide a regression on the later response. Also charge
+    # the maximum time to first token and the slowest completion independently.
+    mid, last, end = [math.log(t / base) for t, base in
+                      zip(short_metrics(sample), short_metrics(control), strict=True)]
+    return .5 * mid + .3 * last + .2 * end + max(0., mid, last, end)
+
+
 def check_sample(sample, reference=None):
     counts = ("pairs", "triples", "bursts", "fallback", "compact")
     fields = {*TIMES, *counts, "digest"}
     mixed = isinstance(sample, dict) and "mixed" in sample
     panel = fields | {"mixed", "first_ms", "execution"}
     allowed = (panel, panel | {"late_pair"}) if mixed else (
-        fields, fields | {"first_ms"}, fields | {"first_ms", "execution"}, fields | {"first_ms", "staggered"})
+        fields, fields | {"first_ms"}, fields | {"first_ms", "execution"}, fields | {"first_ms", "staggered"},
+        fields | {"first_ms", "staggered", "short_wave"})
     if (type(sample) is not dict or set(sample) not in allowed
             or type(sample["digest"]) is not str or not re.fullmatch("[0-9a-f]{64}", sample["digest"])
             or any(type(sample[k]) is not int for k in counts)
@@ -262,6 +308,10 @@ def check_sample(sample, reference=None):
         _check_firsts(sample)
     if "staggered" in sample:
         _staggered_metrics(sample)
+    if "short_wave" in sample:
+        short_metrics(sample)
+    if reference and ("short_wave" in sample) != ("short_wave" in reference):
+        raise ValueError("mixed short-wave timing protocols")
     if reference and ("staggered" in sample) != ("staggered" in reference):
         raise ValueError("mixed staggered timing protocols")
     if reference and not mixed_policy.matches(sample, reference):
@@ -369,6 +419,17 @@ def _dual_penalty(screen, samples, controls, plan):
     return worst
 
 
+def _wake_penalty(screen, plan):
+    """Discount a measured loss on a previous host as local evidence grows."""
+    if "wake_costs" not in screen or not plan:
+        return 0.
+    for stripe, packed, burst, ppm in screen["wake_costs"]:
+        if (stripe, packed, burst) == (plan["stripe"], plan["packed"], plan["burst"]):
+            repeats = sum(row["plan"] == plan and "sample" in row for row in screen["rows"])
+            return math.log1p(ppm / 1_000_000) / (1 + repeats)
+    return 0.
+
+
 def _score(screen, samples, controls, *, plan=None):
     # Different widths can regress on different repeats, even with equal overall scores.
     worst = max(_cost(sample, control) for sample in samples for control in controls)
@@ -377,12 +438,19 @@ def _score(screen, samples, controls, *, plan=None):
         # The 2+14 and 7+9 completions have matched answers. Their timings
         # only affect nomination. The original HTTP gates are unchanged.
         worst += .5 * max(_staggered_cost(s, c) for s in samples for c in controls)
+    if "short_wave" in screen:
+        worst += max(_short_cost(s, c) for s in samples for c in controls)
+        # Two-client copy throughput also regressed repeatedly. Compare
+        # each measured repeat with both parents, not a pooled average.
+        worst += max(0., *(math.log((s["elapsed"][i] + 108 * s["decode"][i]) /
+                                    (c["elapsed"][i] + 108 * c["decode"][i]))
+                           for s in samples for c in controls for i in (0, 1)))
     if "short_bits" in screen.get("layout", {}):
         # Include the two staggered waves when choosing the anchor as well
         # as in the final short-cap search. No direct score grants a pass.
         worst += 0.5 * mixed_policy.rank(samples, controls)
     penalty += tail_policy.penalty(screen, samples, controls)
-    return round(worst + penalty + _dual_penalty(screen, samples, controls, plan), 9)
+    return round(worst + penalty + _dual_penalty(screen, samples, controls, plan) + _wake_penalty(screen, plan), 9)
 
 
 def _mixed_score(screen, samples, refs, plan):
@@ -405,6 +473,9 @@ def _design(screen):
         # Keep the J8 launch that was actually qualified. A forced tile
         # bypasses it and a triple can change the routed kernel family.
         options = {k: v for k, v in OPTIONS.items() if k not in ("tile", "triple")}
+        if "short_wave" in screen:
+            # Global ordered delivery would also change the wider waves.
+            options.pop("ordered")
     if "layout" in screen:
         # Changing J or splitting into triples can route around the fused J=16 kernel.
         # The HTTP policy stays fixed within a direct search.
@@ -421,6 +492,11 @@ def _design(screen):
         # incumbent's zero delay throughout the dual MMQ search.
         gather = 0 if "profile_pair" in screen else (2, 0, 4)[sum("triple" in p for p in screen["tried"]) % 3]
         anchor = dict(base, stripe=8, gather=gather)
+        if "before_send" in screen:
+            # HTTP joins are invisible to the direct probe. Measure the
+            # incumbent twice, then rank only plans that can drain the FIFO.
+            anchor["burst"] = 1
+            options["burst"] = (1,)
     # First measure a change to the decode layout, then one edit at a time around it.
     seeds = [base, anchor] + [dict(anchor, **{k: v}) for k, vs in options.items()
                             for v in vs if anchor[k] != v]
@@ -894,7 +970,8 @@ def validate_screen(screen, plan, champion, *, history=None):
             raise ValueError("missing latency feedback")
         extra.update(active=screen["feedback"].get("parent"), history=history)
     replay = start(champion, [], protocol=screen.get("protocol"), **extra)
-    if any(encode(replay.get(k)) != encode(screen.get(k)) for k in ("profile_mmq", "profile_pair")):
+    if any(encode(replay.get(k)) != encode(screen.get(k))
+           for k in ("profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send")):
         raise ValueError("profile panel identity changed")
     if encode(replay.get("wave")) != encode(screen.get("wave")):
         raise ValueError("wave policy differs from verified history")
@@ -933,6 +1010,9 @@ def validate_screen(screen, plan, champion, *, history=None):
                           != (replay["wave"].get("lead") in (mixed_policy.DEEP, mixed_policy.SPLIT))):
                 raise ValueError("unbound split fingerprints")
             if (("staggered" in row["sample"]) != ("profile_pair" in replay)
+                    or ("short_wave" in row["sample"]) != ("short_wave" in replay)
+                    or ("short_wave" in replay and row["plan"] != replay["baseline"]
+                        and row["sample"]["short_wave"][0][1] >= row["sample"]["short_wave"][1][1])
                     or ("first_ms" in row["sample"]) != (screen["protocol"] != PROTOCOL)
                     or ("execution" in row["sample"]) != specialized
                     or ("mixed" in row["sample"]) != mixed
