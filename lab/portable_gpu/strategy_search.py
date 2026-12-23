@@ -22,8 +22,10 @@ from ironmule import (
 from . import generation_build, reduction_build, trial_worker
 
 
-def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width8=False, profile=False):
+def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width8=False, profile=False, scalar=False):
     """Protect both private edits with one checkout lock, including the compiler lifetime."""
+    if type(scalar) is not bool or scalar and (not profile or not moe_codegen.scalar_plan(plan)):
+        raise ValueError("unassigned scalar MMVQ image")
     if width8 and not plan:
         raise ValueError("width8 cannot alter parent and calibration builds")
     descriptor = plan.get("layout") if isinstance(plan, dict) else screen_layout
@@ -56,9 +58,11 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
             elif (Path(tree) / layout_codegen.TARGET).parent.is_dir():
                 layout_codegen.recover(tree)
             stack.callback(moe_codegen.patch, tree, None)
-            moe_codegen.patch(tree, plan)
+            moe_codegen.patch(tree, plan, **({"scalar": True} if scalar else {}))
             options = {"width8": True} if width8 else {}
             source = reduction_build.build(tree, build, shape, jobs, log, **options)
+            if scalar:
+                options["scalar"] = True
             generation_build.strategy_exports(build, moe_codegen._plan(plan), descriptor, **options)
             if profile or "IRONMULE_PROFILE_MMQ" in os.environ:
                 profile_binding.verify_exports(build, profile)
@@ -67,13 +71,30 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
         os.close(fd)
 
 
-def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=None, stagger=None, scope=None, profile_role=None):
+def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=None, stagger=None, scope=None,
+           profile_role=None, paired_prefix=None, mixed_decode=False):
     env = trial_worker._environment(True)
+    if paired_prefix is not None:
+        from . import profile_trial
+
+        if (frozen is None or profile_role not in ("control", "candidate") or paired_prefix != profile_trial.PREFIX
+                or env.get("IRONMULE_PROFILE_SHORT") != profile_trial.SHORT_WAVE
+                or plan.get("burst") != int(profile_role == "candidate")):
+            raise ValueError("unbound prefix probe")
+        env["IRONMULE_PROFILE_PREFIX"] = paired_prefix
+    checks = {}
+    if mixed_decode:
+        if paired_prefix is None or (label == "confirmation" and profile_role != "candidate"):
+            raise ValueError("unbound mixed decode probe")
+        # A screen contains all routes. The confirmation must instead be
+        # linked against the chosen specialization. Neither is a G1 control.
+        checks["mixed_plan"] = (plan if label == "confirmation" else
+                                None if profile_role == "control" else "screen")
     env['IRONMULE_GGML_BINDINGS'] = str(args.bindings)
     directory = Path(args.build) / "bin"
     if frozen is not None:
         destination = generation_build._destination(args.state, frozen)
-        directory = generation_build._verified(destination, frozen)
+        directory = generation_build._verified(destination, frozen, **checks)
         if profile_role is not None:
             if "layout" in plan or profile_role not in ("control", "candidate"):
                 raise ValueError("bad profile probe role")
@@ -191,6 +212,9 @@ def search(args, folder, h):
         layout = layout_policy.select(routes, h.state.active, champion=h.champion, history=getattr(h, "watch", None))
     opts = {"screen_layout": layout} if layout else {}
     profile = "profile_mmq" in h.champion.get("runtime", {})
+    mixed_decode = "mixed_decode" in h.champion.get("runtime", {})
+    if mixed_decode and not profile:
+        raise ValueError("unbound mixed decode screen")
     if profile:
         if layout or not getattr(args, "ttft", False):
             raise ValueError("profile trial requires an isolated TTFT screen")
@@ -235,6 +259,10 @@ def search(args, folder, h):
                 baseline = plan == screen["baseline"]
                 opts["frozen"] = h.champion["binary"] if baseline else binary
                 opts["profile_role"] = "control" if baseline else "candidate"
+                if "paired_prefix" in screen:
+                    opts["paired_prefix"] = screen["paired_prefix"]
+                if mixed_decode:
+                    opts["mixed_decode"] = True
             if "odd_triple" in plan:
                 opts["scope"] = h.champion
             row = {'plan': plan, 'sample': _probe(args, folder, plan, f'screen-{index}', **opts)}
@@ -245,6 +273,11 @@ def search(args, folder, h):
             row = {'plan': plan, 'error': type(exc).__name__}
         screen['rows'].append(row)
         _write(folder / 'screen.json', screen)
+        # These two geometries and any finalist repeats are mandatory
+        # in profile_front.require_search. Preserve the failed row, then
+        # stop before another model load or a redundant specialized build.
+        if mixed_decode and moe_codegen.scalar_plan(plan) and not ttft_policy._matching(row, screen["rows"][0]["sample"]):
+            raise RuntimeError(f'aborted mixed screen after invalid required probe {index}')
         if 'error' in row:
             if not index:
                 raise RuntimeError('failed held-out reference probe')
@@ -281,6 +314,14 @@ def confirm(args, folder, plan, screen, *, scope=None, comparison=None):
         if scope.get("strategy") != plan or "layout" in plan:
             raise ValueError("stale profile confirmation")
         opts.update(frozen=scope["binary"], profile_role="candidate")
+        if "paired_prefix" in scope["runtime"]:
+            opts["paired_prefix"] = scope["runtime"]["paired_prefix"]
+        if "mixed_decode" in scope["runtime"]:
+            from ironmule import ttft_policy
+
+            if ttft_policy.winner(screen) != plan:
+                raise ValueError("mixed confirmation differs from selected strategy")
+            opts["mixed_decode"] = True
     if "odd_triple" in plan or late or adaptive:
         if (scope is None or scope.get("binary") != opts.get("frozen")
                 or scope.get("strategy") != plan):

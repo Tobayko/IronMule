@@ -166,11 +166,13 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
 
     panel = os.environ.get("IRONMULE_PROFILE_MMQ")
     paired = os.environ.get("IRONMULE_PROFILE_PAIR")
+    prefix = os.environ.get("IRONMULE_PROFILE_PREFIX")
     image, mapped = _cuda_image(engine)
     digest = getattr(image, "ironmule_profile_mmq_sha256", None)
     calls = getattr(image, "ironmule_profile_mmq_calls", None)
     copies = getattr(image, "ironmule_profile_pair_calls", None)
-    if calls is None and digest is None and copies is None and (strategy is None or panel is paired is None):
+    if (calls is None and digest is None and copies is None and prefix is None
+            and (strategy is None or panel is paired is None)):
         return None
     if (not mapped or calls is None or digest is None or copies is None or panel == paired
             or not all(re.fullmatch("[a-f0-9]{64}", s or "") for s in (panel, paired))
@@ -183,14 +185,18 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
         counter.argtypes, counter.restype = [], ctypes.c_uint64
     expected = b"98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
     lock = threading.Lock()
-    from ironmule.ttft_policy import SHORT_WAVE, profile_regroup
+    from ironmule.ttft_policy import PREFIX, SHORT_WAVE, profile_regroup
 
     regroup = profile_regroup(strategy)
     short = os.environ.get("IRONMULE_PROFILE_SHORT")
     if short is not None and (short != SHORT_WAVE or any(
             type(strategy.get(k)) is not int or strategy[k] for k in ("ordered", "gather"))):
         raise ValueError("unbound short-wave plan")
-    previous = (0, 0, 0, 0)
+    if prefix is not None:
+        if prefix != PREFIX or short != SHORT_WAVE or not regroup:
+            raise ValueError("unbound paired prefix plan")
+        expected = b"aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
+    previous = (0, 0, 0, 0, 0)
 
     def read():
         nonlocal previous
@@ -198,8 +204,9 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
             if digest() != expected:
                 raise ValueError("MMQ profile header differs from the device-tested header")
             counts = (calls(), copies(), engine.profile_regroups if regroup else 0,
-                      engine.profile_short_steps if short else 0)
-            if any(type(n) is not int or not old <= n < 2**63 for n, old in zip(counts, previous, strict=True)):
+                      engine.profile_short_steps if short else 0, engine.profile_prefix_steps if prefix else 0)
+            if (any(type(n) is not int or not old <= n < 2**63 for n, old in zip(counts, previous, strict=True))
+                    or counts[4] > counts[3]):
                 raise ValueError("invalid or decreasing MMQ profile counter")
             previous = counts
             values = {"profile_mmq_sha256": expected.decode("ascii"), "profile_mmq_panel": panel,
@@ -208,6 +215,8 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
                 values["profile_pair_regroups"] = counts[2]
             if short:
                 values["profile_pair_short"] = counts[3]
+            if prefix:
+                values["profile_pair_prefix"] = counts[4]
             return values
 
     initial = read()
@@ -219,6 +228,8 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
         if initial["profile_pair_regroups"]:
             raise ValueError("unexpected MMQ regroup history")
         engine.enable_profile_regroup()
+    if prefix:
+        engine.enable_profile_prefix()
     return read
 
 
@@ -246,6 +257,41 @@ def _width8_counter(engine, strategy) -> Callable[[], int] | None:
                 raise ValueError("invalid or decreasing width8 CUDA counter")
             previous = count
             return count
+
+    read()
+    return read
+
+
+def _scalar_counter(engine, strategy):
+    """Read the launch histogram from the live candidate's mapped device image."""
+    requested = os.environ.get("IRONMULE_MOE_SCALAR_ROWS")
+    if requested is None:
+        return None
+
+    import ctypes
+
+    from ironmule import moe_codegen, ttft_policy
+
+    if (not moe_codegen.scalar_plan(strategy) or requested != str(strategy["rows"])
+            or os.environ.get("IRONMULE_PROFILE_PREFIX") != ttft_policy.PREFIX):
+        raise ValueError("unbound scalar MMVQ worker")
+    image, mapped = _cuda_image(engine)
+    calls = getattr(image, "ironmule_scalar_mmvq_calls", None)
+    if not mapped or calls is None:
+        raise ValueError("missing mapped scalar MMVQ counter")
+    calls.argtypes, calls.restype = [ctypes.POINTER(ctypes.c_ulonglong)], ctypes.c_int
+    width = strategy["rows"]
+    lock = threading.Lock()
+    previous = [0]*9
+
+    def read():
+        with lock:
+            data = (ctypes.c_ulonglong * 9)()
+            if (calls(data) != width or data[0] or data[1]
+                    or any(not a <= b < 2**63 for a, b in zip(previous, data, strict=True))):
+                raise ValueError("invalid or decreasing scalar MMVQ counters")
+            previous[:] = data
+            return {"rows": width, "stripe": 8, "calls": list(data)}
 
     read()
     return read
@@ -313,10 +359,60 @@ def _parity_profile(strategy, gguf_sha256):
     return strategy["gather"] == 0
 
 
+class _TrialGguf:
+    """One mixed-study worker, one local GGUF. Join the full independent read before serving."""
+
+    def __init__(self, path, revision, stack):
+        import stat
+        from concurrent.futures import ThreadPoolExecutor
+        from pathlib import Path
+
+        from ironmule.ggml_engine import _file_identity, _hash_contents
+
+        if str(Path(path).resolve(strict=True)) != path:
+            raise ValueError("expected a direct absolute trial GGUF path")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        stack.callback(os.close, fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+            raise ValueError("expected a nonempty regular trial GGUF")
+        self.path, self.revision = path, revision
+        self._fd, self._identity = fd, _file_identity(info)
+        # Each open of this Linux descriptor path gets its own offset. A path
+        # substitution cannot give the vocabulary and engine different files.
+        self.native = f"/proc/self/fd/{fd}"
+        self.check()
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=1, thread_name_prefix="gguf-sha"))
+        # Bypass the process cache. The parent revision is only a comparison
+        # target, never a substitute for reading the weights in the backend.
+        self._result = pool.submit(_hash_contents, self.native, self._identity)
+
+    def check_path(self):
+        from ironmule.ggml_engine import _file_identity
+
+        if _file_identity(os.lstat(self.path)) != self._identity:
+            raise OSError("trial GGUF changed during startup")
+
+    def check(self):
+        from ironmule.ggml_engine import _file_identity
+
+        if any(_file_identity(st) != self._identity for st in (os.fstat(self._fd), os.stat(self.native))):
+            raise OSError("trial GGUF descriptor changed during startup")
+        self.check_path()
+
+    def digest(self):
+        digest = self._result.result()
+        self.check()
+        if self.revision != "sha256:" + digest:
+            raise ValueError("the GGUF changed since the server named it")
+        return digest
+
+
 class GgmlBridge:
     configuration = "ggml"
 
-    def __init__(self, gguf: str, tokenizer: Any, *, speculate: bool, gate: dict[str, Any] | None = None):
+    def __init__(self, gguf: str, tokenizer: Any, *, speculate: bool, gate: dict[str, Any] | None = None,
+                 _trial: _TrialGguf | None = None):
         from ironmule.ggml_engine import CHECK_TEXT, GgmlEngine, file_sha256
 
         settings = {k: bool(v) for k, v in ((gate or {}).get("settings") or {}).items()
@@ -334,7 +430,9 @@ class GgmlBridge:
             settings = {**settings, **{k: bool(v) for k, v in shared["settings"].items()
                                        if k in ("flash_attn", "kv_unified", "kv_f32", "kv_q8")}}
         width = int(start["seqs"]) if start else int(((gate or {}).get("sequences") or {}).get("sequences") or 0)
-        self._engine = GgmlEngine(gguf, speculate=speculate, **settings,
+        if _trial is not None and (_trial.path != gguf or speculate):
+            raise ValueError("unexpected mixed trial model")
+        self._engine = GgmlEngine(gguf if _trial is None else _trial.native, speculate=speculate, **settings,
                                   **({"seqs": width} if width else {}),
                                   **({"shared": True, "cap": int(shared["cap"])} if shared else {}),
                                   **({"draft_gguf": gate["draft"]["gguf"]} if speculate and (gate or {}).get("draft")
@@ -345,6 +443,7 @@ class GgmlBridge:
             self._short_counter = _short_counter(self._engine, self._strategy)
             self._width8_counter = _width8_counter(self._engine, self._strategy)
             self._profile_mmq_counter = _profile_mmq_counter(self._engine, self._strategy)
+            self._scalar_counter = _scalar_counter(self._engine, self._strategy)
             self._stripe_counter = _stripe_counter(self._engine, (self._strategy or {}).get("stripe_map"))
             if self._layout_counter is not None:
                 self._layout_start = self._layout_counter()
@@ -357,7 +456,7 @@ class GgmlBridge:
             if not stops or not all(self._engine.eog(t) for t in stops):
                 raise ValueError("the GGUF's end tokens differ from the registered model's")
             self._eos = tuple(sorted(stops))
-            self._gguf_sha256 = file_sha256(gguf)
+            self._gguf_sha256 = file_sha256(gguf) if _trial is None else _trial.digest()
             self._odd_counts = None
             if "IRONMULE_MOE_PARITY" in os.environ:
                 if (not _parity_profile(self._strategy, self._gguf_sha256)
@@ -573,6 +672,9 @@ class GgmlBridge:
         striped = getattr(self, "_stripe_counter", None)
         if striped is not None:
             summary = dict(summary, prefill_batch={**summary["prefill_batch"], "stripe_calls": striped()})
+        scalar = getattr(self, "_scalar_counter", None)
+        if scalar is not None and isinstance(summary.get("prefill_batch"), dict):
+            summary = dict(summary, prefill_batch={**summary["prefill_batch"], "scalar_mmvq": scalar()})
         profiled = getattr(self, "_profile_mmq_counter", None)
         if profiled is not None:
             summary = dict(summary, prefill_batch={**summary.get("prefill_batch", {}), **profiled()})

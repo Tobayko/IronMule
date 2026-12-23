@@ -826,6 +826,16 @@ original, unexpected revision or missing commit stops recovery.
 This flag handles worker failures while the supervisor is
 running. Restarting a terminated supervisor still requires launching it.
 
+For the [paired-prefix trial](KERNEL_PROFILE.md#checking-the-5526-worker-before-a-new-device-study),
+startup includes two 55/26 pairs after the two equal-length requests.
+During service the supervisor checks the CUDA header and both panel
+identities against the local trial. It compares all five profile counters
+with the **last accepted poll**, including the completed prefix count.
+A counter reset, missing field or substituted panel triggers withdrawal.
+An idle poll, an in-flight submission or a cancelled request may leave
+these counts unchanged. G1 and the original must remain free of candidate
+profile markers. These checks do not assign performance credit.
+
 The following audit uses a private copy for corruption, hardware-identity
 substitution and import checks. With an active champion,
 `--exercise-worker` starts the real champion, injects a managed session

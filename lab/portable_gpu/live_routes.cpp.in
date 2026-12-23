@@ -1,0 +1,204 @@
+// CPU instrumentation for ggml's pinned MMQ mapper. No CUDA runtime or timing.
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <vector>
+
+using std::min;
+using std::max;
+struct uint3 { uint32_t x, y, z; };
+constexpr uint3 make_uint3(uint32_t x, uint32_t y, uint32_t z) { return {x, y, z}; }
+constexpr int ggml_cuda_get_physical_warp_size() { return 32; }
+uint32_t __umulhi(uint32_t a, uint32_t b) { return (uint64_t(a) * b) >> 32; }
+#define GGML_ASSERT assert
+#define GGML_ABORT(x) std::abort()
+#define __device__
+#define __global__
+#define __forceinline__ inline
+#define __launch_bounds__(...)
+using ggml_cuda_thread_mask_t = uint32_t;
+uint3 blockIdx, threadIdx;
+@DIVISION@
+@TILE_TYPE@
+
+// With distinct top-eight routes there are <= n matches per expert.
+// The pinned allocation holds n+128 words, so only one warp sync is legal.
+// Pass 0 records each ballot and reduction. Pass 1 completes the compact
+// store. Pass 2 consumes the fully populated store and emits the output.
+static int pass, call, lower, syncs;
+static std::array<uint32_t, 28> masks;
+uint32_t ggml_cuda_ballot(bool match) {
+    auto &m = masks.at(call++);
+    const uint32_t lane = 1u << threadIdx.x;
+    if (pass == 0) {
+        if (match) m |= lane;
+        return 0;
+    }
+    assert(match == bool(m & lane));
+    return m;
+}
+int ggml_cuda_popc(uint32_t x) { return __builtin_popcount(x); }
+template<int W> int warp_reduce_sum(int x) {
+    static_assert(W == 32);
+    if (pass == 0) lower += x;
+    return lower;
+}
+#define ggml_cuda_syncwarp() do { ++syncs; if (pass != 2) return; } while (0)
+@MAPPER@
+
+enum ggml_type { GGML_TYPE_Q4_K };
+enum { GGML_GLU_OP_SWIGLU = 3, GGML_PREC_Q8 = 8, QK8_1 = 32, QK_FP4_MMQ = 256 };
+struct block_q8_1 { int words[9]; };
+struct block_q8_1_mmq { int words[36]; };
+using block_fp4_mmq = block_q8_1_mmq;
+struct ggml_cuda_mm_fusion_args_device {
+    const void *gate, *x_scale, *gate_scale;
+    int glu_op;
+};
+@MMQ_ARGS@
+
+constexpr int ggml_cuda_highest_compiled_arch(int x) { return x; }
+static bool accepts(const mmq_args &args, bool old) {
+    constexpr bool has_fusion = true, fallback = false;
+    constexpr int type = GGML_TYPE_Q4_K, J = 8, prec_src1 = GGML_PREC_Q8, I_dst = 64;
+    constexpr int nti = 8, nbytes_shared = 40992, cc = 860;
+    const uint3 block_dims = {32, 8, 1}, block_nums_xy_tiling = {uint32_t(args.ntj), 8, 1};
+    if (old) {
+        @OLD_BRANCH@
+        return false;
+    }
+    @NEW_BRANCH@
+    return false;
+}
+
+template<class T> struct Buffer {
+    alignas(16) T data[8]{};
+    const T *get() const { return data; }
+};
+
+// Reuse the mmq.cu aggregate initializer with the contiguous tensor strides.
+static mmq_args make_args(int ne12, int n_expert_used, int ne11) {
+    static Buffer<int> src1_q8_1, ids_dst;
+    static Buffer<ggml_cuda_mm_id_tile_spec> tile_spec;
+    static Buffer<char> weight;
+    static float dst_d[1];
+    const char *src0_d = weight.get();
+    const struct {ggml_type type;} source{GGML_TYPE_Q4_K}, *src0 = &source;
+    const struct {float *ptr;} src1_scale{nullptr};
+    const ggml_cuda_mm_fusion_args_device fusion_device{
+        weight.get(), nullptr, nullptr, GGML_GLU_OP_SWIGLU};
+    constexpr int ne00=2048, ne01=512, ne02=256, ne03=1, ne13=1, ne10_padded=2048, J_best=8;
+    constexpr bool use_native_fp4=false;
+    const int s01=8, s02=ne01*s01, s03=ne02*s02;
+    const int s1=512, s2=n_expert_used*s1, s3=ne12*s2;
+    @ROWS@
+    @COUNT@
+    @ARGS_INIT@
+    return args;
+}
+
+static void check_guard(int n) {
+    auto a = make_args(n,8,1);
+    assert(accepts(a,true) && accepts(a,false));
+    auto other = make_args(n*2,4,1);
+    assert(accepts(other,true) && !accepts(other,false));
+    assert(!accepts(make_args(n,8,8),false));
+    for (auto field : {&mmq_args::stride_sample_x, &mmq_args::stride_channel_y,
+                       &mmq_args::stride_sample_y, &mmq_args::stride_channel_dst,
+                       &mmq_args::stride_sample_dst, &mmq_args::stride_channel_x,
+                       &mmq_args::stride_row_x, &mmq_args::nrows_dst, &mmq_args::ntj}) {
+        auto changed = a;
+        ++(changed.*field);
+        assert(!accepts(changed,false));
+    }
+    ++a.y;
+    assert(!accepts(a,false));
+    a=make_args(n,8,1); a.x=nullptr;
+    assert(!accepts(a,false));
+    a=make_args(n,8,1); a.dst=nullptr;
+    assert(!accepts(a,false));
+}
+
+// Scatter a unique tag per token and K half with the real address expression.
+// Each expert sees the same tag for the same token, independent of slot.
+static void check_scatter(int n, const int *ids, const int *dest,
+                          const ggml_cuda_mm_id_tile_spec *specs) {
+    const int n_expert_used=8, ne1=n*8, ncols_y=ne1;
+    constexpr int sz=36, qk=256, ne_block=128;
+    std::vector<int> data(16*ne1*sz,-1);
+    for (int k_block=0; k_block<16; ++k_block) {
+        for (blockIdx.x=0; blockIdx.x<unsigned(n); ++blockIdx.x) {
+            for (int slot=0; slot<8; ++slot) {
+                int64_t ib;
+                @SCATTER@
+                assert(ib>=0 && ib<16*ne1);
+                assert(data.at(ib*sz)==-1);
+                for (int w=0; w<sz; ++w) data.at(ib*sz+w) = (blockIdx.x*16+k_block)*sz+w;
+            }
+        }
+    }
+    for (int j=0; j<256+n; ++j) {
+        const auto tile=specs[j];
+        if (tile.col_low==tile.col_high) continue;
+        assert(0<=tile.col_low && tile.col_low<tile.col_high && tile.col_high<=ne1);
+        assert(tile.col_high-tile.col_low<=8);
+        @OFFSET@
+        const int *y=data.data()+offset_y;
+        for (int half=0; half<16; ++half) {
+            int kb0=half/2;
+            const int *by0;
+            if (half%2==0) { @FIRST@ } else { @SECOND@ }
+            assert(by0 == data.data() + (half*ne1+tile.col_low)*sz);
+            assert(reinterpret_cast<uintptr_t>(by0)%16==0);
+            for (int col=tile.col_low; col<tile.col_high; ++col) {
+                for (int w=0; w<sz; ++w)
+                    assert(by0[(col-tile.col_low)*sz+w]==(dest[col]/8*16+half)*sz+w);
+            }
+        }
+    }
+}
+
+int main() {
+    static_assert(sizeof(int)==4);
+    assert(!accepts(make_args(28,8,1),false));
+    for (int n : {@LENGTHS@}) {
+        check_guard(n);
+        for (int layer=0; layer<39; ++layer) {
+            const int stride = layer%2 ? 13 : 8;
+            std::vector<int> input(n*stride, INT_MAX);
+            for (int it=0; it<n; ++it) {
+                assert(std::fread(input.data()+it*stride, sizeof(int), 8, stdin)==8);
+                for (int j=0; j<8; ++j) {
+                    const int value=input[it*stride+j];
+                    assert(value>=0 && value<256);
+                    for (int k=0; k<j; ++k) assert(input[it*stride+k]!=value);
+                }
+            }
+            std::vector<int> inv(8*n,-1), dst(8*n+7,-1);
+            std::vector<ggml_cuda_mm_id_tile_spec> table(n+256, {-1,-1,-1,-1});
+            for (blockIdx.x=0; blockIdx.x<256; ++blockIdx.x) {
+                lower=0;
+                masks.fill(0);
+                for (pass=0; pass<3; ++pass) {
+                    for (threadIdx.x=0; threadIdx.x<32; ++threadIdx.x) {
+                        call=syncs=0;
+                        mm_ids_helper<8>(input.data(),inv.data(),dst.data(),table.data(),n,8,1,
+                                         init_fastdiv_values(8),stride,1,true,n+128);
+                        assert(call==((n+15)/16)*4 && syncs==1);
+                    }
+                }
+            }
+            for (int i=0; i<8*n; ++i) assert(inv.at(dst[i])==i);
+            for (int i=8*n; i<8*n+7; ++i) assert(dst[i]==-1);
+            check_scatter(n,inv.data(),dst.data(),table.data());
+            assert(std::fwrite(table.data(),sizeof(table[0]),table.size(),stdout)==table.size());
+            assert(std::fwrite(dst.data(),sizeof(int),8*n,stdout)==unsigned(8*n));
+            assert(std::fwrite(inv.data(),sizeof(int),8*n,stdout)==unsigned(8*n));
+        }
+    }
+    assert(std::fgetc(stdin)==EOF);
+}

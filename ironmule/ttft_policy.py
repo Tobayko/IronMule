@@ -28,6 +28,10 @@ SHORT_VERSION = "j8-j16-short-v1"
 WAKE_VERSION = "j8-j16-wake-v1"
 BEFORE_VERSION = "j8-j16-before-v1"
 BEFORE = "fifo-before-v1"
+PREFIX_VERSION = "j8-j16-prefix-v1"
+PREFIX = "paired-prefix-v1"
+MIXED_DECODE = "mixed-rows-v1"
+MIXED_DECODE_SHA = "6b3d7de78bdc1d664e9d22d0a84553f08d7f5846fccb299d2f31fa6ece91a30c"
 FIFO_WAKE = "fifo-wake-v1"
 WAKE_COST_SHA = "95a850e820bb8185d2c97cb103e084d0a1f8a1433aace2b0b0272ea115b5483a"
 DEFAULT = dict(evolution.BASE, burst=0, triple=0, gather=0)
@@ -69,7 +73,7 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
         s["profile_pair"] = pair
     if isinstance(runtime, dict):
         version = (s.get("profile_mmq") or {}).get("version")
-        marked = version in (SHORT_VERSION, WAKE_VERSION, BEFORE_VERSION)
+        marked = version in (SHORT_VERSION, WAKE_VERSION, BEFORE_VERSION, PREFIX_VERSION)
         if marked or "short_wave" in runtime:
             if (not marked or "profile_pair" not in s or runtime.get("short_wave") != SHORT_WAVE
                     or s["baseline"]["ordered"] != 0):
@@ -80,11 +84,15 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
                     or sha(encode(runtime.get("wake_costs"))) != WAKE_COST_SHA):
                 raise ValueError("unbound FIFO wake feedback")
             s.update(fifo_wake=FIFO_WAKE, wake_costs=runtime["wake_costs"])
-        if version == BEFORE_VERSION or "before_send" in runtime:
-            if (version != BEFORE_VERSION or runtime.get("before_send") != BEFORE
+        if version in (BEFORE_VERSION, PREFIX_VERSION) or "before_send" in runtime:
+            if (version not in (BEFORE_VERSION, PREFIX_VERSION) or runtime.get("before_send") != BEFORE
                     or s["baseline"]["burst"] != 0):
                 raise ValueError("unbound pre-send admission")
             s["before_send"] = BEFORE
+        if version == PREFIX_VERSION or "paired_prefix" in runtime:
+            if version != PREFIX_VERSION or runtime.get("paired_prefix") != PREFIX:
+                raise ValueError("unbound paired prefix")
+            s["paired_prefix"] = PREFIX
     if protocol == layout_policy.PROTOCOL:
         native = layout_policy.native(screen_binary)
         if (champion["hardware"]["cc"] != "8.6" or set(screen_binary) != set(layout_policy.NATIVE.values())
@@ -174,6 +182,15 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
         s["feedback"] = ttft_feedback.fit(s, active, history, panels=panels)
         if "dual" in s.get("wave", {}):
             s["feedback"]["dual_loss"] = _dual_loss(s["feedback"], history)
+    if isinstance(runtime, dict) and "mixed_decode" in runtime:
+        # Only the previous protocol's actual, locally qualified J8/J16 pair
+        # can enter this opt-in branch. The history supplies probe shapes only.
+        advice = runtime["mixed_decode"]
+        if (s.get("paired_prefix") != PREFIX or protocol != POOLED or "feedback" not in s
+                or s["baseline"]["rows"] != 2 or s["baseline"]["graph"] != 0
+                or sha(encode(advice)) != MIXED_DECODE_SHA):
+            raise ValueError("unbound mixed decode search")
+        s["feedback"]["mixed_decode"] = advice
     return s
 
 
@@ -290,7 +307,8 @@ def check_sample(sample, reference=None):
     panel = fields | {"mixed", "first_ms", "execution"}
     allowed = (panel, panel | {"late_pair"}) if mixed else (
         fields, fields | {"first_ms"}, fields | {"first_ms", "execution"}, fields | {"first_ms", "staggered"},
-        fields | {"first_ms", "staggered", "short_wave"})
+        fields | {"first_ms", "staggered", "short_wave"},
+        fields | {"first_ms", "staggered", "short_wave", "prefix_dispatch"})
     if (type(sample) is not dict or set(sample) not in allowed
             or type(sample["digest"]) is not str or not re.fullmatch("[0-9a-f]{64}", sample["digest"])
             or any(type(sample[k]) is not int for k in counts)
@@ -310,6 +328,10 @@ def check_sample(sample, reference=None):
         _staggered_metrics(sample)
     if "short_wave" in sample:
         short_metrics(sample)
+    if "prefix_dispatch" in sample and (
+            encode(sample["prefix_dispatch"]) != encode({"steps": 1, "j8": 78, "j16": 0})
+            or sample["bursts"] != 4 or sample["short_wave"][0][1] >= sample["short_wave"][1][1]):
+        raise ValueError("invalid paired prefix execution")
     if reference and ("short_wave" in sample) != ("short_wave" in reference):
         raise ValueError("mixed short-wave timing protocols")
     if reference and ("staggered" in sample) != ("staggered" in reference):
@@ -500,6 +522,15 @@ def _design(screen):
     # First measure a change to the decode layout, then one edit at a time around it.
     seeds = [base, anchor] + [dict(anchor, **{k: v}) for k, vs in options.items()
                             for v in vs if anchor[k] != v]
+    advice = screen.get("feedback", {}).get("mixed_decode")
+    if advice is not None:
+        # Keep every ordinary probe and both repeats. Only vary MMVQ rows
+        # around the historical first-wave nomination, holding MMQ fixed.
+        if screen.get("paired_prefix") != PREFIX or sha(encode(advice)) != MIXED_DECODE_SHA:
+            raise ValueError("unbound mixed decode search")
+        proposal = advice["proposal"]
+        probe = dict(anchor, stripe=proposal["stripe"], packed=proposal["packed"])
+        seeds.extend(dict(probe, rows=count) for count in proposal["rows"])
     unique = {}
     for plan in seeds:
         unique.setdefault(_key(plan), plan)
@@ -517,13 +548,14 @@ def _propose(screen, pool):
              for row in rows if _matching(row, ref)]
     # Invalid output or failed greedy checks cannot supply a favorable cost.
     # Require each individual setting to have succeeded before composing it.
+    axes = (*OPTIONS, "rows") if "mixed_decode" in screen.get("feedback", {}) else OPTIONS
     scores = []
     for candidate in pool:
         if _key(candidate) in known:
             continue
-        if any(not any(p[k] == candidate[k] for p, _ in costs) for k in OPTIONS):
+        if any(not any(p[k] == candidate[k] for p, _ in costs) for k in axes):
             continue
-        distance = [(sum(p[k] != candidate[k] for k in OPTIONS), y) for p, y in costs]
+        distance = [(sum(p[k] != candidate[k] for k in axes), y) for p, y in costs]
         weight = sum(.25 ** d for d, _ in distance)
         estimate = sum((.25 ** d) * y for d, y in distance) / (.08 + weight)
         scores.append((round(estimate - .004 / (1 + weight), 8), _key(candidate), candidate))
@@ -971,7 +1003,8 @@ def validate_screen(screen, plan, champion, *, history=None):
         extra.update(active=screen["feedback"].get("parent"), history=history)
     replay = start(champion, [], protocol=screen.get("protocol"), **extra)
     if any(encode(replay.get(k)) != encode(screen.get(k))
-           for k in ("profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send")):
+           for k in ("profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send",
+                     "paired_prefix")):
         raise ValueError("profile panel identity changed")
     if encode(replay.get("wave")) != encode(screen.get("wave")):
         raise ValueError("wave policy differs from verified history")
@@ -1011,6 +1044,8 @@ def validate_screen(screen, plan, champion, *, history=None):
                 raise ValueError("unbound split fingerprints")
             if (("staggered" in row["sample"]) != ("profile_pair" in replay)
                     or ("short_wave" in row["sample"]) != ("short_wave" in replay)
+                    or ("prefix_dispatch" in row["sample"]) != (
+                        "paired_prefix" in replay and row["plan"] != replay["baseline"])
                     or ("short_wave" in replay and row["plan"] != replay["baseline"]
                         and row["sample"]["short_wave"][0][1] >= row["sample"]["short_wave"][1][1])
                     or ("first_ms" in row["sample"]) != (screen["protocol"] != PROTOCOL)

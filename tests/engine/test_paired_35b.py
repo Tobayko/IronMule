@@ -27,7 +27,8 @@ def loopback():
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            usage = {"prompt_tokens": 149, "completion_tokens": 2, "total_tokens": 151}
+            length = self.server.lengths.get(task.prompt, 149)
+            usage = {"prompt_tokens": length, "completion_tokens": 2, "total_tokens": length + 2}
 
             def send(choice, **extra):
                 chunk = json.dumps({"choices": [{"index": 0, **choice}], **extra})
@@ -48,6 +49,7 @@ def loopback():
 
     with Server(("127.0.0.1", 0), Handler) as server:
         server.wrong = server.incomplete = None
+        server.lengths = {}
         copy, quality = paired_35b._workload(paired_35b.SEEDS[0])
         server.tasks = {task.prompt: task for wave in copy + quality for task in wave}
         worker = threading.Thread(target=server.serve_forever)

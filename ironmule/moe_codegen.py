@@ -134,7 +134,41 @@ def _width_function(mapping, options=MAP_STRIPES):
             + "\n".join(body) + "\n    return 0;\n}\n")
 
 
-def _mmvq(stock, stripe, rows, mapping=None, *, options=MAP_STRIPES):
+def scalar_plan(plan):
+    """Only the new front-wave candidates can opt into device telemetry."""
+    if type(plan) is not dict or any(type(v) is not int for v in plan.values()):
+        return False
+    return plan.get("rows") in (1, 4) and plan == {
+        "stripe": 8, "rows": plan["rows"], "packed": 1, "burst": 1, "graph": 0,
+        "tile": 0, "triple": 0, "gather": 0, "ordered": 0,
+    }
+
+
+_SCALAR_COUNTER = """
+static __device__ unsigned long long im_scalar_calls[9] = {};
+
+extern "C" __attribute__((visibility("default"))) int ironmule_scalar_mmvq_calls(unsigned long long * out) {
+    return out && cudaMemcpyFromSymbol(out, im_scalar_calls, sizeof(im_scalar_calls)) == cudaSuccess ? %d : 0;
+}
+"""
+
+# One increment per striped execution, including CUDA graph replays. A
+# single-slice fallback is never evidence for this grid. Bin 0 flags faults.
+_SCALAR_COUNT = """
+        static_assert(c_rows_per_block == %d, "wrong MMVQ rows");
+        if (gridDim.z > 1 &&
+                (blockIdx.x | blockIdx.y | blockIdx.z | threadIdx.x | threadIdx.y | threadIdx.z) == 0u) {
+            constexpr uint32_t step = 8 * c_rows_per_block;
+            const bool valid = gridDim.x == 8 && nrows_x > step &&
+                    gridDim.z == 1 + (nrows_x - 1) / step &&
+                    ncols_dst >= 2 && ncols_dst <= 8 && blockDim.y == ncols_dst;
+            atomicAdd(&im_scalar_calls[valid ? ncols_dst : 0], 1ULL);
+        }"""
+
+
+def _mmvq(stock, stripe, rows, mapping=None, *, options=MAP_STRIPES, scalar=False):
+    if scalar and (mapping is not None or stripe != 8 or rows not in (1, 4)):
+        raise ValueError("unbound scalar MMVQ grid")
     if (stripe, rows) == (0, 2) and mapping is None:
         return stock
     source = stock.decode()
@@ -152,6 +186,10 @@ def _mmvq(stock, stripe, rows, mapping=None, *, options=MAP_STRIPES):
             return;
         }
     }""")
+    if scalar:
+        kernel = (_SCALAR_COUNTER % rows) + _replace(
+            kernel, "    if constexpr (ironmule_layout) {",
+            "    if constexpr (ironmule_layout) {" + (_SCALAR_COUNT % rows))
     if mapping is not None:
         kernel = _WIDTH_COUNTER + _width_function(mapping, options) + _replace(
             kernel, "    if constexpr (ironmule_layout) {",
@@ -362,9 +400,11 @@ def _write(path, data):
         os.close(fd)
 
 
-def patch(tree, plan):
+def patch(tree, plan, *, scalar=False):
     """Apply a verified variant and return the resulting SHA-256 digests, or restore with None."""
     plan = _plan(plan)
+    if type(scalar) is not bool or scalar and not scalar_plan(plan):
+        raise ValueError("unbound scalar MMVQ telemetry")
     stripe, rows = (None, None) if plan == "screen" else (
         (0, 2) if plan is None else (plan["stripe"], plan["rows"]))
     mapping = "screen" if plan == "screen" else (plan or {}).get("stripe_map")
@@ -384,11 +424,12 @@ def patch(tree, plan):
             known = data == stock or any(data == _mmvq(stock, *variant) for variant in variants)
             if not known:
                 # Recovery recognizes only exact output of this bounded generator.
-                known = (data == _mmvq(stock, None, None, "screen") or
+                known = (any(data == _mmvq(stock, 8, n, scalar=True) for n in (1, 4)) or
+                         data == _mmvq(stock, None, None, "screen") or
                          data == _mmvq(stock, None, None, "screen", options=_PREVIOUS_MAP_STRIPES) or
                          any(data == _mmvq(stock, 0, 2, list(m))
                              for m in itertools.product(MAP_STRIPES, repeat=len(COLUMNS)) if any(m)))
-            target = _mmvq(stock, stripe, rows, mapping)
+            target = _mmvq(stock, stripe, rows, mapping, scalar=scalar)
         if not known:
             raise ValueError(f"unexpected modified MoE source: {name}")
         sources[name] = (path, backup, data, stock, target)

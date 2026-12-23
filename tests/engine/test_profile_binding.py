@@ -1,8 +1,10 @@
 """Private J8/J16 header selection, host submission accounting and rollback."""
 
+import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import test_layout_codegen as layout_tests
@@ -74,6 +76,71 @@ def test_interrupted_compiler_recovery_and_next_layout(tree, original):
         with pytest.raises(BlockingIOError), binding.specialize(tree):
             pytest.fail("overlapping edits")
     _stock(tree, original)
+
+
+def test_suffix_build_rejects_stale_panel_and_recovers_both_versions(tree, original, monkeypatch):
+    """New pins apply only in the build directory. Reopen after two hard exits."""
+    from lab.portable_gpu import profile_overlap as prefix
+
+    parent = tree / "overlay"
+    monkeypatch.setattr(prefix, "probe", lambda _: {"rows": [52, 29], "outside_isolated_panel": [29]})
+    with pytest.raises(ValueError):
+        prefix.prepare(None, with_binding=True)
+    with pytest.raises(ValueError):
+        prefix.panel_sources(with_binding=1)
+    proof = prefix.prepare(None, parent, with_binding=True)
+    assert set(proof["isolated_sources"]) == {
+        "profile_panel.py", "profile_repeat.py", "profile_binding.py", "profile_pair.py",
+    }
+    assert prefix.panel_sources().items() <= prefix.panel_sources(with_binding=True).items()
+    before = profile_pair.combined(original[0][layout_lab.TARGET])
+    assert sha(before) == binding.HEADER and b" || args.ncols_dst == 232" not in before
+    expected = before.replace(b"args.ncols_dst == 416", b"args.ncols_dst == 416 || args.ncols_dst == 232")
+    assert expected != before
+    new = sha(expected)
+    assert new == "aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
+    # This interpreter must import the original panel and pins throughout.
+    _interrupt(tree)
+    script = """
+import os, sys
+from pathlib import Path
+from ironmule import layout_codegen as layout
+from ironmule._experience_store import sha
+from lab.portable_gpu import profile_binding as binding, profile_pair, profile_panel, profile_repeat
+tree, previous, current, previous_unit, mode = sys.argv[1:]
+if not __debug__:
+    raise RuntimeError("Enable assertions")
+assert binding.HEADER == current and binding._RETIRED[previous.encode()] == previous_unit
+assert profile_repeat.CELLS == 198
+assert profile_panel.LENGTHS == (62, 110, 31, 26, 55, 60, 35, 30, 27, 52, 29)
+target = Path(tree) / layout.TARGET
+binding.recover(tree)
+assert target.read_bytes() == layout._STOCK
+if mode == "interrupt":
+    with binding.specialize(tree) as digest:
+        assert sha((target.parent / binding._FOLDER / "mmq.cuh").read_bytes()) == digest == current
+        assert sha(target.read_bytes()) == "63470b4838167a2753740c6da1112455c88d684444b6dee0ab951c31f73db0b4"
+        os._exit(29)
+profile_panel.LENGTHS = profile_panel.LENGTHS[:-1]
+try:
+    with binding.specialize(tree):
+        raise AssertionError("accepted stale J8 dispatch")
+except ValueError as exc:
+    assert "pinned J8 header" in str(exc)
+"""
+    def run(mode):
+        return subprocess.run(
+            [sys.executable, "-B", "-c", script, str(tree), binding.HEADER, new, sha(binding._UNIT), mode],
+            cwd=parent, timeout=30, check=False,
+            env={"PATH": os.defpath, "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
+        ).returncode
+
+    assert run("interrupt") == 29
+    with pytest.raises(ValueError, match="unrecognized profile binding"):
+        binding.recover(tree)
+    assert run("recover") == 0
+    _stock(tree, original)
+    assert sha(profile_pair.combined(original[0][layout_lab.TARGET])) == binding.HEADER
 
 
 @pytest.mark.parametrize("old_mode", ["share-first-k", "direct-writeback"])

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stdout
 from dataclasses import asdict
 import hashlib
 import json
@@ -1458,6 +1458,8 @@ def main(argv: list[str] | None = None) -> int:
     THINKING = not args.no_thinking
     startup_started = time.monotonic()
     prefix_session = engine_bridge = automatic_runtime = None
+    startup = ExitStack()
+    trial = trial_tokenizer = None
     try:
         spec = json.loads(args.spec)
         selection_evidence = json.loads(args.selection_evidence)
@@ -1476,6 +1478,14 @@ def main(argv: list[str] | None = None) -> int:
         # here without importing the ironmule package, which imports MLX: the model policy is checked before that)
         gguf_path = str(spec.get("snapshot_path") or "")
         gguf_only = ggml and gguf_path.lower().endswith(".gguf") and Path(gguf_path).is_file()
+        if "IRONMULE_MOE_LOAD" in os.environ:
+            if (os.environ["IRONMULE_MOE_LOAD"] != "pinned-gguf-v1" or not gguf_only
+                    or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") != "1"
+                    or os.environ.get("IRONMULE_W4") != "0" or os.environ.get("IRONMULE_KG_LIB")
+                    or args.speculate or args.ggml_gguf != gguf_path):
+                raise ValueError("unbound mixed trial load")
+            from ironmule_product.ggml_bridge import _TrialGguf
+            trial = _TrialGguf(gguf_path, spec.get("revision"), startup)
         if args.execution_variant in ("prefix_reuse", "current_engine", "automatic") and not gguf_only:
             from friday_evidence.identity import assert_model_unchanged, runtime_identity
             identity = runtime_identity(spec)
@@ -1484,7 +1494,9 @@ def main(argv: list[str] | None = None) -> int:
             from ironmule.ggml_engine import gpu_offload
             from ironmule.gguf_tokenizer import GgufTokenizer
             model, stream_generate = None, None
-            tokenizer = GgufTokenizer(spec["snapshot_path"])
+            tokenizer = GgufTokenizer(trial.native if trial is not None else gguf_path)
+            if trial is not None:
+                trial_tokenizer = tokenizer
             device = mx.gpu if gpu_offload() else mx.cpu
         else:
             # GG1: llama.cpp holds the weights; MLX keeps only the tokenizer's model unloaded, as for rust2
@@ -1517,7 +1529,8 @@ def main(argv: list[str] | None = None) -> int:
             gate = json.loads(args.ggml_gate) if args.ggml_gate else None
             if not args.ggml_gguf or not isinstance(gate, dict) or gate.get("passes") is not True:
                 raise ValueError("the ggml engine serves a named GGUF after its quality gate passed (GG1)")
-            engine_bridge = GgmlBridge(args.ggml_gguf, tokenizer, speculate=args.speculate, gate=gate)
+            engine_bridge = GgmlBridge(args.ggml_gguf, tokenizer, speculate=args.speculate, gate=gate,
+                                       **({"_trial": trial} if trial is not None else {}))
             if gguf_only and spec.get("revision") != "sha256:" + engine_bridge.gguf_sha256:
                 raise ValueError("the GGUF changed since the server named it")  # its content is its identity
         elif rust2:
@@ -1540,33 +1553,40 @@ def main(argv: list[str] | None = None) -> int:
                 prefix_cache_max_bytes=args.prefix_cache_max_bytes,
             )
             prefix_session = automatic_runtime.prefix_session
-    except Exception as exc:
-        if engine_bridge is not None:
-            engine_bridge.close()
-        _safe_error(getattr(exc, "code", "backend_unavailable") if isinstance(exc, ModelPolicyError) else "backend_unavailable")
-        return 1
-    import mlx.core as mx
-    try:
         if engine_bridge is not None and args.engine_configuration in STREAMED_BATCH_CONFIGURATIONS:
             _detokenizer_pool(tokenizer).prepare(STREAM_WIDTH)  # GG2: before the first request, not during it
         telemetry = _startup_telemetry(mx, startup_started)
-    except Exception:
-        _safe_error("backend_unavailable")
+        ready = {
+            "type": "ready", "protocol_version": PROTOCOL_VERSION,
+            "model_id": spec.get("model_id"), "revision": spec.get("revision"),
+            # OPS1: the device MLX actually computes on (CPU4 serves on the CPU device), not a constant.
+            "device": "gpu" if device == mx.gpu else "cpu", "stop_handling": "parent", "context_limit": CONTEXT_LIMIT,
+            "execution_variant": args.execution_variant,
+            **({"automatic_batch_qualified": _automatic_batch_qualified(selection_evidence, identity)}
+               if automatic_runtime is not None else {}),
+            **({"engine": engine_bridge.metadata()} if engine_bridge is not None else {}),
+            **telemetry,
+            "sources_sha256": _sources_digest(),  # RSI3-LIVE (f): every loaded source file of this worker
+            "cuda_cache_limit_bytes": cuda_cache_limit,  # MEM2: None = MLX's default
+            **_cpu_blas_status(),
+        }
+        if trial is not None:
+            trial.check()
+            startup.close()
+            startup = None
+            # Recheck the public pathname after the last blocking cleanup.
+            trial.check_path()
+    except Exception as exc:
+        if engine_bridge is not None:
+            engine_bridge.close()
+        if trial_tokenizer is not None:
+            trial_tokenizer.close()
+        _safe_error(getattr(exc, "code", "backend_unavailable") if isinstance(exc, ModelPolicyError) else "backend_unavailable")
         return 1
-    _emit({
-        "type": "ready", "protocol_version": PROTOCOL_VERSION,
-        "model_id": spec.get("model_id"), "revision": spec.get("revision"),
-        # OPS1: the device MLX actually computes on (CPU4 serves on the CPU device), not a constant.
-        "device": "gpu" if device == mx.gpu else "cpu", "stop_handling": "parent", "context_limit": CONTEXT_LIMIT,
-        "execution_variant": args.execution_variant,
-        **({"automatic_batch_qualified": _automatic_batch_qualified(selection_evidence, identity)}
-           if automatic_runtime is not None else {}),
-        **({"engine": engine_bridge.metadata()} if engine_bridge is not None else {}),
-        **telemetry,
-        "sources_sha256": _sources_digest(),  # RSI3-LIVE (f): every loaded source file of this worker
-        "cuda_cache_limit_bytes": cuda_cache_limit,  # MEM2: None = MLX's default
-        **_cpu_blas_status(),
-    })
+    finally:
+        if startup is not None:
+            startup.close()
+    _emit(ready)
     commands: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=8)
     cancellations: dict[str, threading.Event] = {}
     pending_cancellations: set[str] = set()
@@ -1637,6 +1657,8 @@ def main(argv: list[str] | None = None) -> int:
             prefix_session.close()
         if engine_bridge is not None:
             engine_bridge.close()
+        if trial_tokenizer is not None:
+            trial_tokenizer.close()
 
 
 if __name__ == "__main__":

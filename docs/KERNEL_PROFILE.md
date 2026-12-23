@@ -552,3 +552,64 @@ guard and build digest changed. The new shape still needs 198/198 isolated
 device wins on the full panel, the paired J16 check and a fresh 35B service
 qualification. Neither the CPU probe nor the new build ran in V30 or in
 the public server.
+
+### Checking the 55/26 worker before a new device study
+
+The private worker can opt into this split for exactly two fresh requests
+on an idle 16-stream context. It writes the two prefixes to different KV
+slots. Row 25 supplies the short answer and row 28 of the second call
+supplies the long answer. Cancellation or a fallback to full logits
+earns no prefix credit. A separate counter tracks completed prefix pairs.
+The installed serving path keeps this experiment off.
+
+The private `j8-j16-prefix-v1` protocol keeps the short-first rule and the
+pre-send queue checks. The controller nominates it only when the three
+pinned histories reproduce the shorter-request gain and longer-request
+loss. A private trial sets `IRONMULE_PROFILE_PREFIX=paired-prefix-v1` in
+addition to the pre-send and short-first settings. The controller checks
+the four imported source files against the hashes of the extended build.
+The ten historical sizes retain their own comparison set. A prior receipt
+cannot qualify the extended panel.
+
+Both staggered probes must leave the prefix count at zero. Each direct
+candidate sample and its confirmation must then record one completed
+split, 78 J8 submissions and zero J16 submissions. The G1 samples carry
+no such receipt. In the independent HTTP replay, the candidate worker
+must increment both `profile_pair_prefix` and `profile_pair_short` once
+in the final 55/26 wave of each order. The 78 J8 submissions alone are
+ambiguous because the serial path can also issue them. Earlier prefix
+activity, incomplete compact selection, a fallback or a control carrying
+candidate telemetry disqualifies the run. The existing per-load performance,
+answer quality, FIFO and learned gain checks still apply.
+
+Activation and each subsequent restart recheck the selected worker before
+serving. The two 149-token copies establish the J16 baseline. Two further
+untimed HTTP pairs use the 55/26 tails of seeds 44021 and 44117. Each
+pair must add exactly one completed split, one short-first step, 78 J8
+submissions and no J16 submissions or regroups. The journal stores all six
+answers, initial and per-wave worker identities, usage and FIFO events.
+Replay regrades these answers against the fixed tasks and reconciles the
+last reading with the startup snapshot. A failed trial stays uncommitted.
+A failed restart withdraws the child and checks its parent. G1 keeps its
+original two-copy startup check. Startup adds no samples to the timed run.
+
+With the same bindings and reference model, run the worker checks and
+generate a separate build directory with the extended panel and binding.
+Set `IRONMULE_TEST_MODERN_LLAMA_SOURCE` to the pinned llama.cpp checkout
+for the interrupted-build tests.
+
+```bash
+IRONMULE_GGML_GPU_LAYERS=0 IRONMULE_TEST_PREFIX_GGUF="$CPU_GGUF" \
+  python -m pytest tests/engine/test_profile_{prefix_worker,prefix_restart,binding}.py
+IRONMULE_GGML_GPU_LAYERS=0 python -m lab.portable_gpu.profile_overlap \
+  "$CPU_GGUF" --binding-dir "$NEW_OVERLAY"
+```
+
+The native CPU test allows paired admission in the fixture and uses real
+full logits. It compares all tokens through EOS with the archived reference
+for both seeds in both arrival orders, then checks that the slots are free.
+The tests for compact GPU reductions use a stub. The optional overlay pins
+the new J8 and combined headers and accepts the previous combined unit only
+for recovery. It grants no serving approval. A new study still needs all
+198 J8 and 18 J16 device wins, independent proof of the split in the worker
+and both fresh G1 controls in both HTTP orders.

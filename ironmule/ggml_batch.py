@@ -11,6 +11,18 @@ if TYPE_CHECKING:
     from .ggml_engine import Job
 
 
+def paired_prefix_batches(prompts, capacity):
+    """Two cold streams, one output per call. Continue stream 1 without a rewind."""
+    short, long = prompts
+    k = len(short)
+    if type(capacity) is not int or not 2 <= k < len(long) <= 64 or max(2 * k, len(long) - k) > capacity:
+        raise ValueError("unsupported prefix shape")
+    first = [(token, pos, seq, seq == 0 and pos == k - 1)
+             for seq, ids in enumerate((short, long)) for pos, token in enumerate(ids[:k])]
+    last = [(long[pos], pos, 1, pos == len(long) - 1) for pos in range(k, len(long))]
+    return first, last
+
+
 class _Layout(C.Structure):
     """The token-input ABI in the pinned llama.h, including native alignment."""
 

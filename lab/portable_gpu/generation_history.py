@@ -107,6 +107,14 @@ def _effect(verdict):
     return max(math.log(r["stronger_control"] / r["candidate"]) for r in rows)
 
 
+def _check_decode(archive, origin):
+    runtime = archive["scope"].get("runtime")
+    if "mixed_decode_test" in archive or isinstance(runtime, dict) and "mixed_decode" in runtime:
+        from . import profile_front
+
+        profile_front.verify(archive, origin)
+
+
 def _verify(memory, key, payload, base, parent, origin, observations):
     from . import generation_recovery
 
@@ -114,6 +122,7 @@ def _verify(memory, key, payload, base, parent, origin, observations):
     archive = json.loads(memory.read_artifact(key, "trial.json"))
     verify_layout(memory, key, payload, base, archive)
     mmvq_check.bind_original(archive, origin)
+    _check_decode(archive, origin)
     scope = archive["scope"]
     source = memory.read_artifact(key, "reduction.cu")
     if (encode(scope) != encode(_specialized(base, payload["shape"], scope["binary"], payload.get("strategy")))
@@ -530,19 +539,40 @@ def check_column(previous, current, wave, scope):
         raise ValueError("inactive column dispatch at startup")
 
 
-def check_canary(snapshot, scope):
-    """Regrade the actual activation waves on journal replay as well as on every restart."""
-    widths = canary_widths(scope)
-    if not widths:
-        if "column_canary" in snapshot:
-            raise ValueError("unexpected column startup evidence")
-        check_pair(snapshot, scope)
-        return
-    waves = snapshot.get("column_canary")
-    if type(waves) is not list or len(waves) != 1 + len(widths):
-        raise ValueError("missing column startup evidence")
-    groups = [reduction_session.warmup_tasks(2)]
-    groups.extend(reduction_session.warmup_tasks(width, COLUMN_SEED) for width in widths)
+def prefix_startup(scope):
+    # G1 shares the runtime receipt but has no assigned prefix strategy.
+    return "paired_prefix" in scope["runtime"] and profile_watch.assigned(scope)
+
+
+def check_prefix(previous, current, wave, scope):
+    lengths = [row["prompt_tokens"] for row in wave["requests"]]
+    if lengths != [55, 26]:
+        raise ValueError("wrong prefix startup workload")
+    paired_watch.check_worker(current, scope, "B", previous["requests"]["completed"] + 2)
+    missed, _ = wave_watch._wave(previous, current, wave, scope["strategy"], copy=False, scope=scope)
+    # Serial short-first also submits 78 J8 launches. Each cold pair needs
+    # its own completed split and a matching FIFO group.
+    deltas = {profile_watch.FIELD: 2 * profile_watch.LAYERS, profile_watch.PAIR_FIELD: 0,
+              profile_watch.REGROUP_FIELD: 0, profile_watch.SHORT_FIELD: 1, profile_watch.PREFIX_FIELD: 1}
+    if missed != 2 or any(current["prefill"][k] - previous["prefill"][k] != n for k, n in deltas.items()):
+        raise ValueError("missing paired prefix startup dispatch")
+    profile_watch._check_admission(previous, current, scope, wave, lengths, 0, 0, 0, 1)
+    if "mixed_decode" in scope["runtime"]:
+        from . import profile_scalar
+
+        profile_scalar.delta(previous, current, scope["strategy"], width=2)
+
+
+def _check_startup(snapshot, scope, field, groups, check):
+    waves = snapshot.get(field)
+    if type(waves) is not list or len(waves) != len(groups):
+        raise ValueError(f"missing startup evidence for {field}")
+    for wave in waves:
+        if type(wave) is not dict or type(wave.get("worker")) is not dict:
+            raise ValueError("missing startup worker")
+        for state in (wave["worker"], wave.get("initial", {})):
+            if type(state) is not dict or "prefix_canary" in state or "column_canary" in state:
+                raise ValueError("invalid nested startup evidence")
     paired_35b._verify_waves(groups, waves)
     initial = waves[0].get("initial")
     if type(initial) is not dict:
@@ -557,15 +587,34 @@ def check_canary(snapshot, scope):
             or previous["compact"] - initial["compact"] != tokens):
         raise ValueError("initial canary identity or compact token mismatch")
     pf = previous["prefill"]
-    if (pf["rows"] != 298 or pf["layout_calls"] - pf["layout_start"] < 39
-            or any(r["prompt_tokens"] != 149 for r in waves[0]["requests"])):
+    if pf["rows"] != 298 or any(r["prompt_tokens"] != 149 for r in waves[0]["requests"]):
+        raise ValueError("missing initial paired copy")
+    if field == "column_canary" and pf["layout_calls"] - pf["layout_start"] < 39:
         raise ValueError("missing initial paired layout dispatch")
     for wave in waves[1:]:
         current = wave["worker"]
-        check_column(previous, current, wave, scope)
+        check(previous, current, wave, scope)
         previous = current
-    if encode(previous) != encode({k: v for k, v in snapshot.items() if k != "column_canary"}):
-        raise ValueError("column canary differs from final worker")
+    if encode(previous) != encode({k: v for k, v in snapshot.items() if k != field}):
+        raise ValueError("canary differs from final worker")
+
+
+def check_canary(snapshot, scope):
+    """Regrade the actual activation waves on journal replay as well as on every restart."""
+    widths = canary_widths(scope)
+    prefix = prefix_startup(scope)
+    if (prefix and widths or not widths and "column_canary" in snapshot
+            or not prefix and "prefix_canary" in snapshot):
+        raise ValueError("unexpected startup evidence")
+    if prefix:
+        groups = [reduction_session.warmup_tasks(2), *reduction_session.prefix_pairs()]
+        _check_startup(snapshot, scope, "prefix_canary", groups, check_prefix)
+    elif widths:
+        groups = [reduction_session.warmup_tasks(2)]
+        groups.extend(reduction_session.warmup_tasks(width, COLUMN_SEED) for width in widths)
+        _check_startup(snapshot, scope, "column_canary", groups, check_column)
+    else:
+        check_pair(snapshot, scope)
 
 
 def _commit(memory, base, state, payload, artifacts=None, extra=(), *, at_ns=None):
@@ -590,6 +639,7 @@ def decide(memory, base, history, proposal, archive, source, oracle, verdict, ca
     strategy = scope.get("strategy")
     check_layout(strategy, state.active, layout_header)
     mmvq_check.bind_original(archive, history.origin)
+    _check_decode(archive, history.origin)
     if strategy is not None:
         ttft_feedback.bind(archive["screen"], state.active)
     if any(t["shape"] == shape and t.get("strategy") == strategy for t in history.trials):

@@ -99,20 +99,10 @@ def advise(folder=RESULTS):
 
 
 def batches(prompts, capacity):
-    """Pair two equal-length prefixes, then finish the longer sequence in place."""
-    short, long = prompts
-    k = len(short)
-    if type(capacity) is not int or not 2 <= k < len(long) <= 64 or max(2 * k, len(long) - k) > capacity:
-        raise ValueError("unsupported prefix shape")
-    # Only the shorter sequence needs an output in the first decode. No
-    # padding, rewind, shared KV cells, or unused logits on the longer one.
-    first = [
-        (token, pos, seq, seq == 0 and pos == k - 1)
-        for seq, ids in enumerate(prompts)
-        for pos, token in enumerate(ids[:k])
-    ]
-    last = [(long[pos], pos, 1, pos == len(long) - 1) for pos in range(k, len(long))]
-    return first, last
+    """Exercise the same row construction as the isolated worker."""
+    from ironmule.ggml_batch import paired_prefix_batches
+
+    return paired_prefix_batches(prompts, capacity)
 
 
 def _greedy(engine, prompts, mode):
@@ -223,8 +213,10 @@ def probe(model):
     }
 
 
-def panel_sources():
-    """Generate an independent 11-grid J8 panel. No input text becomes source."""
+def panel_sources(*, with_binding=False):
+    """Generate the 11-grid panel and optionally its private native build overlay."""
+    if type(with_binding) is not bool:
+        raise ValueError("invalid binding request")
     templates = {
         "profile_panel.py": (
             "07b9fede717125d84011abbd761685893851ca623e118d98bdedf4123241802b",
@@ -244,6 +236,23 @@ def panel_sources():
             ],
         ),
     }
+    if with_binding:
+        # A ten-grid header is only valid for rollback in the new build.
+        # No runtime, server or Watcher accepts the new digest here.
+        prior = "98d01cfee900d0e5ed0d1196c7dbbef865d7b6611a77eaf419373d574535f330"
+        unit = "b0e3ddac38d0cc87bfa38ede169426fa3a12fe77b1a467ac2097b9e20348364c"
+        templates["profile_pair.py"] = (
+            "46ed11026fedd40a67e988a30bef85352b100ced5f34e6105a9ccbf89f42d817",
+            [("d137d31931bd1447209cc2dcc87a62212d8e4e72525db2e5c63402e15762846f",
+              "bb23b9cf210dd26aca2c8e03518feacb16be0ffba6dd458aa5dae24d845b4263")],
+        )
+        templates["profile_binding.py"] = (
+            "0a32ec89dc75e4228bfac8f531de97c97b3260082694c4ec4e2c9e2c9c36f551",
+            [
+                (prior, "aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"),
+                ("_RETIRED = {", '_RETIRED = {\n    b"' + prior + '":\n        "' + unit + '",'),
+            ],
+        )
     sources = {}
     for name, (digest, edits) in templates.items():
         raw = Path(__file__).with_name(name).read_bytes()
@@ -258,13 +267,15 @@ def panel_sources():
     return sources
 
 
-def prepare(model, directory=None):
+def prepare(model, directory=None, *, with_binding=False):
     """Build input for an isolated experiment only after exact CPU replay."""
+    if type(with_binding) is not bool or (with_binding and directory is None):
+        raise ValueError("private binding needs its own directory")
     result = probe(model)
     if directory is not None:
         if result["rows"] != [52, 29] or result["outside_isolated_panel"] != [29]:
             raise ValueError("unrecognized extension")
-        sources = panel_sources()
+        sources = panel_sources(with_binding=with_binding)
         directory.mkdir(mode=0o700, exist_ok=False)
         dest = directory / "lab" / "portable_gpu"
         dest.mkdir(parents=True)
@@ -277,6 +288,9 @@ def prepare(model, directory=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
-    parser.add_argument("--panel-dir", type=Path)
+    dest = parser.add_mutually_exclusive_group()
+    dest.add_argument("--panel-dir", type=Path)
+    dest.add_argument("--binding-dir", type=Path, help="include the pinned J8/J16 build overlay")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.model, args.panel_dir), allow_nan=False, sort_keys=True))
+    result = prepare(args.model, args.binding_dir or args.panel_dir, with_binding=args.binding_dir is not None)
+    print(json.dumps(result, allow_nan=False, sort_keys=True))

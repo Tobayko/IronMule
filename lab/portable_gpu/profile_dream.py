@@ -251,5 +251,14 @@ if __name__ == "__main__":
     parser.add_argument("digest")
     parser.add_argument("store", type=Path)
     parser.add_argument("--restart", action="store_true")
+    parser.add_argument("--prefix-panel", type=Path, metavar="BUILD",
+                        help="Investigate a rejected J8 panel using its verified prefix build and raw ZIP")
     args = parser.parse_args()
-    print(json.dumps(replay(args.archive, args.digest, args.store, restart=args.restart), allow_nan=False))
+    if args.prefix_panel is not None:
+        from . import profile_feedback
+
+        result = profile_feedback.replay(args.archive, args.digest, args.store, args.prefix_panel,
+                                         restart=args.restart)
+    else:
+        result = replay(args.archive, args.digest, args.store, restart=args.restart)
+    print(json.dumps(result, allow_nan=False))

@@ -17,6 +17,7 @@ from ironmule import (
     layout_policy,
     load_memory,
     mixed_policy,
+    moe_codegen,
     reduce_codegen,
     ttft_feedback,
     ttft_policy,
@@ -157,6 +158,8 @@ def binding(args):
         raise ValueError("FIFO wake trial needs the short-wave guard")
     if "IRONMULE_PROFILE_BEFORE" in os.environ and "IRONMULE_PROFILE_SHORT" not in os.environ:
         raise ValueError("pre-send trial needs the short-wave guard")
+    if "IRONMULE_PROFILE_PREFIX" in os.environ and "IRONMULE_PROFILE_BEFORE" not in os.environ:
+        raise ValueError("prefix trial needs the pre-send guard")
     if (panel := os.environ.get("IRONMULE_PROFILE_MMQ")) is not None:
         from . import profile_trial
 
@@ -164,6 +167,21 @@ def binding(args):
         sources.extend(Path(__file__).with_name(k + ".py") for k in (
             "profile_panel", "profile_panel_worker", "profile_trial", "profile_binding", "profile_mmq",
             "profile_watch", "kernel_profile", "profile_fixed", "profile_tails", "profile_repeat", "profile_pair", "profile_pair_panel"))
+        if "paired_prefix" in base["runtime"]:
+            # Hash the actual loaded build files in place of ten-grid templates.
+            overlay = profile_trial.prefix_sources()
+            replaced = {p.name for p in overlay}
+            sources = [p for p in sources if p.name not in replaced] + overlay
+    if "IRONMULE_PROFILE_FRONT" in os.environ:
+        from . import profile_front, profile_scalar
+
+        if (os.environ["IRONMULE_PROFILE_FRONT"] != ttft_policy.MIXED_DECODE
+                or base["runtime"].get("paired_prefix") != ttft_policy.PREFIX
+                or "mixed_decode" in base["runtime"]):
+            raise ValueError("mixed decode search requires fresh prefix qualification")
+        base["runtime"]["mixed_decode"] = profile_front.nomination()
+        sources.extend(Path(m.__file__) for m in (profile_front, profile_front.profile_overlap,
+                                                  profile_scalar, ttft_policy, moe_codegen))
     if adaptive is not None:
         sources.extend(Path(m.__file__) for m in (width_watch, reduction_build, reduce_codegen))
     if "packet_dispatch" in base["runtime"] or "narrow_advice" in base["runtime"]:
@@ -248,7 +266,18 @@ def _checked(args, memory, base, expected, scope, compact):
             if after["compact"] <= before["compact"]:
                 raise ValueError("inactive generated code")
             widths = journal.canary_widths(scope)
-            if widths:
+            if journal.prefix_startup(scope):
+                journal.check_pair(after, scope)
+                waves = [dict(first, initial=before, worker=after)]
+                for tasks in reduction_session.prefix_pairs():
+                    row = reduction_session.untimed(url, deadline, tasks)
+                    count += len(tasks)
+                    current = trial_worker.after_wave(url, count, deadline)
+                    journal.check_prefix(after, current, row, scope)
+                    waves.append(dict(row, worker=current))
+                    after = current
+                after = dict(after, prefix_canary=waves)
+            elif widths:
                 # The initial pair establishes measured counter origins. A worker may
                 # have run CUDA during qualification before the first HTTP request.
                 journal.check_pair(after, scope)
@@ -431,6 +460,8 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
             options["width8"] = True
         if strategy and "profile_mmq" in base["runtime"]:
             options["profile"] = True
+            if "mixed_decode" in base["runtime"] and moe_codegen.scalar_plan(strategy):
+                options["scalar"] = True
         source = builder(tree, build, shape, args.jobs, log, **options)
         if check_cache is not None:
             check_cache()
@@ -471,6 +502,14 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
             mmvq_check.check_receipt(dict(comparison, scope=scope))
             mmvq_check.bind_original(comparison, h.origin)
             _current(args, memory, base, h.state)
+        if h.champion and "mixed_decode" in base["runtime"]:
+            from . import profile_front
+
+            profile_front.require_search(scope, h.champion, screen, h.watch)
+            comparison["mixed_decode_test"] = mmvq_check.experiment(
+                tree, args.state, scope, h.champion, h.origin, device=True)
+            profile_front.check_receipt(dict(comparison, scope=scope, screen=screen), h.origin)
+            _current(args, memory, base, h.state)
         if strategy:
             assigned = "odd_triple" in strategy or arrival_policy.late_pair_dispatch(scope, strategy)
             context = {"scope": scope} if assigned or "width8" in base["runtime"] or "profile_mmq" in base["runtime"] else {}
@@ -488,6 +527,10 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
         cuda_dream._write(folder / "verdict.json", verdict)
         if verdict["status"] == "invalid":
             raise ValueError(f"invalid independent evidence: {verdict['reasons']}")
+        if "mixed_decode" in base["runtime"]:
+            from . import profile_scalar
+
+            profile_scalar.audit(archive)
         canary = None
         if verdict["passed"]:
             with _checked(args, memory, base, h.state, scope, True) as (_, canary):

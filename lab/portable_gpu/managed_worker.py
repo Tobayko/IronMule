@@ -8,13 +8,20 @@ from dataclasses import asdict
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
-from . import champion_store, generations, trial_worker, wave_watch
+from . import champion_store, generations, profile_watch, trial_worker, wave_watch
 from . import generation_history as journal
 
 
 def _monitor(url, state, initial, memory, base):
     """Return only worker failures. Control errors must leave the champion intact."""
-    identity = wave_watch._identity({k: v for k, v in initial.items() if k != "column_canary"})
+    identity = wave_watch._identity({k: v for k, v in initial.items()
+                                     if k not in ("column_canary", "prefix_canary")})
+    # G1 and the origin share the trial base but must never acquire candidate
+    # markers. Bind every live reading to the locally checked startup plan.
+    runtime = base.get("runtime", {})
+    profile = runtime if "profile_mmq" in runtime and initial.get("strategy") else None
+    regroup = profile is not None and profile_watch._regroup_enabled(dict(base, strategy=initial["strategy"]))
+    counters = profile_watch._reading(initial, profile, regroup=regroup)
     previous = initial
     while True:
         time.sleep(10)
@@ -38,6 +45,17 @@ def _monitor(url, state, initial, memory, base):
                 or wave_watch._identity(snap) != identity
                 or type(snap.get("prefill")) is not dict or wave_watch._fixed(snap) != wave_watch._fixed(initial)):
             return RuntimeError("unhealthy champion worker")
+        try:
+            current = profile_watch._reading(snap, profile, regroup=regroup)
+            if "mixed_decode" in runtime:
+                from . import profile_scalar
+
+                profile_scalar.delta(previous, snap, initial.get("strategy"))
+        except (KeyError, ValueError, TypeError) as exc:
+            return exc
+        if counters is not None and any(new < old for old, new in zip(counters, current, strict=True)):
+            return RuntimeError("decreasing MMQ profile counter")
+        counters = current
         previous = snap
 
 

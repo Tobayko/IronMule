@@ -15,20 +15,39 @@ _SPLITS = (2, 10)
 _INTERLEAVE = (6, 11, 0, 3, 12, 7, 2, 4, 8, 13, 1, 10, 5, 14, 9, 15)
 
 
-def _prompts(tokenizer, width, mixed, repeat, *, modern=False):
+def _specimen(tokenizer, repeat, index):
+    # Synthetic archival prose, disjoint from the benchmark's arithmetic and copy tasks.
+    text = ' '.join(f'archive specimen {repeat:02d}-{index:02d}-{j:03d} observes mineral patterns '
+                    f'and seasonal migration through valley sector {j % 17}.' for j in range(90))
+    return tokenizer.encode(text, add_special_tokens=False)
+
+
+def _prompts(tokenizer, width, mixed, repeat, *, modern=False, specimens=None):
     """Produce distinct deterministic held-out token sequences with matched pair lengths."""
     result = []
     for i in range(width):
-        # Synthetic archival prose, disjoint from the benchmark's arithmetic and copy tasks.
-        text = ' '.join(f'archive specimen {repeat:02d}-{i:02d}-{j:03d} observes mineral patterns '
-                        f'and seasonal migration through valley sector {j % 17}.' for j in range(90))
-        ids = tokenizer.encode(text, add_special_tokens=False)
+        ids = _specimen(tokenizer, repeat, i) if specimens is None else specimens(repeat, i)
         size = ((26, 26, 27, 30, 30, 30, 31, 31, 31, 31, 35, 55, 55, 55, 55, 55)[i]
                 if modern and mixed else (47, 91, 32, 32, 142, 142, 32, 32)[i] if mixed else 149)
         if len(ids) < size:
             raise ValueError('tokenizer produced too few held-out tokens')
-        result.append(ids[:size])
+        result.append(list(ids[:size]))
     return result
+
+
+def _batches(tokenizer, modern):
+    """Only reuse synthetic input IDs within this probe, outside the measurement clock."""
+    from functools import lru_cache
+
+    @lru_cache(maxsize=32)
+    def specimens(repeat, index):
+        # The longest measured prefix is 149 tokens. Keep no mutable job lists.
+        return tuple(_specimen(tokenizer, repeat, index)[:149])
+
+    schedule = ((2, False), (4, False), (8, False), (16, False), (16, True)) if modern else SCHEDULE
+    for width, mixed in schedule:
+        for repeat in range(2):
+            yield _prompts(tokenizer, width, mixed, repeat, modern=modern, specimens=specimens)
 
 
 def _stagger(engine, jobs, split, *, staggered=None, clock=time.monotonic_ns):
@@ -424,32 +443,29 @@ def probe(model):
             short_before = engine.moe_short_triples, engine.moe_short_quads
         prefill, decode, outputs, pairs, p95, elapsed = [], [], [], 0, [], []
         arrivals = []
-        schedule = ((2, False), (4, False), (8, False), (16, False), (16, True)) if modern else SCHEDULE
-        for width, mixed in schedule:
-            for repeat in range(2):
-                result = _run(engine, Job, _prompts(tokenizer, width, mixed, repeat, modern=modern),
-                              modern=modern, arrivals=arrivals)
-                if trace and counter:
-                    # Read back only after _run has stopped its clocks.
-                    current = counter()
-                    calls.append(current - previous)
-                    previous = current
-                if short_counter:
-                    current = short_counter()
-                    short_calls.append(current - short_previous)
-                    short_previous = current
-                if trace and stripes:
-                    stripe_after = stripes()
-                    stripe_calls.append([b - a for a, b in zip(stripe_before, stripe_after, strict=True)])
-                    stripe_before = stripe_after
-                p, d, out, n = result[:4]
-                if modern:
-                    p95.append(result[4])
-                    elapsed.append(result[5])
-                prefill.append(p)
-                decode.append(d)
-                outputs.append(out)
-                pairs += n
+        for prompts in _batches(tokenizer, modern):
+            result = _run(engine, Job, prompts, modern=modern, arrivals=arrivals)
+            if trace and counter:
+                # Read back only after _run has stopped its clocks.
+                current = counter()
+                calls.append(current - previous)
+                previous = current
+            if short_counter:
+                current = short_counter()
+                short_calls.append(current - short_previous)
+                short_previous = current
+            if trace and stripes:
+                stripe_after = stripes()
+                stripe_calls.append([b - a for a, b in zip(stripe_before, stripe_after, strict=True)])
+                stripe_before = stripe_after
+            p, d, out, n = result[:4]
+            if modern:
+                p95.append(result[4])
+                elapsed.append(result[5])
+            prefill.append(p)
+            decode.append(d)
+            outputs.append(out)
+            pairs += n
         compact = engine.compact_rows - compact
         fallback = engine.full_fallback_rows - fallback
         if (pairs <= 0 or compact <= 0 or fallback != 0
@@ -480,6 +496,10 @@ def probe(model):
                 if "IRONMULE_PROFILE_SHORT" in os.environ:
                     result["short_wave"] = []
                     timing["short_wave"] = result["short_wave"]
+                if ("IRONMULE_PROFILE_PREFIX" in os.environ
+                        and os.environ["IRONMULE_J8_PROBE"].startswith("candidate/")):
+                    result["prefix_dispatch"] = {}
+                    timing["prefix_dispatch"] = result["prefix_dispatch"]
                 result["digest"] = profile_trial.challenge(engine, tokenizer, digest,
                                                            staggered=result["staggered"], **timing)
             else:

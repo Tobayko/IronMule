@@ -106,6 +106,12 @@ python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
 
 **vLLM comparison for 35B on the RTX A6000** — No matching vLLM run is available. All percentage gains below use the faster of two IronMule controls for throughput and the lower time for latency. The [A100 comparison](#qwen3-32b-on-one-a100-against-vllm) uses a different model and GPU.
 
+#### 23 December 2026 · Mixed requests with 26 and 55 tokens
+
+**G1 remains the last qualified configuration.** In an [isolated RTX A6000 test](docs/LAB.md#2026-12-23--the-paired-prefix-j8-veto-on-rtx-a6000), the candidate beat both controls in 194 of 198 comparisons. The four losses ruled it out. Two occurred on the 29 rows left after processing the first 26 tokens of each prompt together.
+
+The [new CUDA variant and follow-up checks](docs/LAB.md#2026-12-23--j16-after-the-live-y-screen) have local build and CPU test evidence only. There is no new 35B service measurement or matched vLLM result. The latest measured G1 rates for mixed requests remain **102.27 and 105.50 output tokens/s** in the two test orders below.
+
 #### 22 December 2026 · A second queue check before sending work
 
 **G1 is still the qualified configuration.** On this A6000 it reached **102.27 / 105.50 output tokens/s** for 18 mixed requests, versus 89.62 / 86.34 for the faster original control. Copy throughput reached **392.75 / 390.31 tokens/s** versus 361.42 / 360.61. Both test orders together across G1 and three proposed successors returned 2,544 correct answers.

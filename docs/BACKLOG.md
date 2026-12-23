@@ -19,6 +19,96 @@ G2 open. Test the new two- and four-row reduction independently and
 requalify G1 locally. Measure the final two-request wave separately when
 diagnosing mixed throughput. Keep both controls and all latency gates.
 
+The [V42 prefix panel](LAB.md#2026-12-23--the-paired-prefix-j8-veto-on-rtx-a6000)
+stopped at 194/198. Investigate launch order first at 29 rows and
+retain the 60- and 35-row losses. Keep the 41 timings per arm, both
+orders and both controls. Require all 198 J8 and 18 J16 comparisons
+before any new HTTP test. Measure the first 16 mixed requests as well
+as the final 55/26 pair. No G2 or serving change was established.
+
+The [live-column prototype](LAB.md#2026-12-23--j8-timing-runs-and-live-columns)
+replays all 24,354 V42 timings. Each loss includes at least eight
+consecutive slow B calls. Test the new J8 transfer separately from
+V44, with its own code identity, verified descriptor bounds and fresh
+numerical checks on SM86. Keep all losses and the original panel gates.
+The new variant has only compile and host evidence.
+
+The [broadcast guard](LAB.md#2026-12-23--live-y-broadcast-routing)
+excludes the equal-slot four-expert shape in the pinned initializer.
+The CPU mapper agreed with an independent oracle on 429 synthetic maps.
+Confirm runtime eligibility and actual submission for each active shape
+on the target stack. Retain the original panel and separate the new
+routing diagnostics from any performance record.
+
+The [live-Y graph witnesses](LAB.md#2026-12-23--live-y-graph-witnesses)
+bind the isolated binary and each control position to a fresh study.
+A simulated final-control veto survived restart. Check the distinct live
+manifest and actual native response on SM86 before a nomination. Keep the
+35B service submission check independent of the isolated graph test.
+
+The [live-Y submission audit](LAB.md#2026-12-23--live-y-paired-prefix-submissions)
+now distinguishes the 52 then 29 prefix from two serial prompts with
+the same aggregate. Verify these counters in a mapped complete candidate
+and confirm that both controls lack them. No service activation follows
+from a host test or a single linked Q4_K unit.
+
+The [J16 follow-up](LAB.md#2026-12-23--j16-after-the-live-y-screen)
+binds the paired challenge to the successful J8 review, study and card.
+The local restart and veto checks used synthetic frames. A real supervised
+transport still needs independent receipt anchors for both archives,
+bounded execution and shutdown. Retain all 198 and 18 comparisons and
+the synchronized 52 then 29 checks for a future 35B service candidate.
+
+The [V44 bounded Y copy](LAB.md#2026-12-23--j8-bounded-y-copies-after-the-v42-veto)
+passed the local compile and host checks. The [V45 protocol](LAB.md#2026-12-23--native-j8-experiment-and-fixed-j8-variability)
+binds both workers and the eleven inputs separately. The [local review
+journal](LAB.md#2026-12-23--restarting-an-isolated-j8-review) handles
+capture and restart. The [supervised handoff](LAB.md#2026-12-23--supervising-the-bounded-j8-transfer)
+now checks the separate archive and the external checkpoints on CPU.
+The [bounded service unit](LAB.md#2026-12-23--reversible-bounded-j8-service-unit)
+now links locally with both submission counters. The unchanged
+prefix-v1 watcher rejects this new build identity. Keep it out of
+prefix-v1. Require a fully verified, eligible service path and validate
+the supervisor against independent shutdown and cost controls before
+any live study. Compare
+order effects and tail timings across the full grid, including the
+single live column at the end of the last 29-row case. Preserve all
+median gates, both controls and the independent service watcher.
+
+The [mixed-wave replay](LAB.md#2026-12-23--learning-from-both-mixed-waves)
+points to the first 16 requests in nine of eleven mixed throughput losses.
+The [new execution counter](LAB.md#2026-12-23--scalar-mmvq-execution-by-mixed-wave)
+now separates these requests from the final pair. Check the actual GPU
+deltas for both HTTP orders including graph replay and instrumented cost.
+A 16-column launch alone cannot exercise the two-to-eight-column specialization.
+The [private worker preflight](LAB.md#2026-12-23--private-mixed-worker-preflight-and-native-checks)
+now reproduces the J8 veto from the packaged code and rejects foreign
+imports. Keep the older operator locked to its original files. Verify a
+separate controller for the new manifest, including both native replays,
+ten probes, the full audit, transfer times and independent shutdown.
+Keep the 55/26 maximum TTFT gate. No lease until the full cost is covered.
+The [external receiver](LAB.md#2026-12-23--independent-replay-of-mixed-study-transfers)
+now checks the release, individual transfers and continuity of earlier
+evidence offline. Bind its input hashes and device to an independently
+recorded fresh session. Check the image's Python version before a paid
+trial. Replay cannot establish liveness or replace the shutdown controls.
+Use the [mixed probe checks](LAB.md#2026-12-23--checking-mixed-probe-images)
+and the matching V53 worker pins. Include all successful probes in the
+time budget even though an invalid mandatory result now stops early.
+The [V54 mixed worker](LAB.md#2026-12-23--loading-the-mixed-worker)
+pins the GGUF for the vocabulary and model and reads it independently
+while loading. Check Linux descriptor access and local storage on the
+target machine. Keep the full startup allowance and both file checks.
+The [cold slot study](LAB.md#2026-12-23--cold-slot-placement-for-a-full-first-wave)
+verified fewer native decode groups on CPU without a consistent speedup.
+Keep it offline. The [queue replay](LAB.md#2026-12-23--dream-replay-of-rejected-cpu-queue-experiments)
+isolated a lost pair at 1+15 and rejected delayed continuation.
+Immediate continuation reduced summed CPU native time in 23 of 24
+isolated comparisons but delayed the shorter output in every case.
+Before testing another full variant, show how it avoids this delay
+without dropping any rows or changing live KV ownership. The dated
+CPU diagnostics cannot approve a GPU change.
+
 For Qwen3-32B, prioritize 8- and 32-request bursts. Profile IronMule's own time
 spent on admission, prompt processing and decode during a short–long–short traffic
 transition. Test the candidate with the largest measured local cost against the

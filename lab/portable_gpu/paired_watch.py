@@ -469,6 +469,8 @@ def _judge(archive):
             if not champion or scope["shape"] != champion["shape"]:
                 raise ValueError("strategy must inherit its champion reduction")
             evolution.check_sample(archive["confirmation"], screen["rows"][0]["sample"])
+            if ("prefix_dispatch" in archive["confirmation"]) != ("paired_prefix" in scope["runtime"]):
+                raise ValueError("unbound prefix confirmation")
             if short_wave:
                 first, second = archive["confirmation"]["short_wave"]
                 if first[1] >= second[1]:
@@ -647,6 +649,14 @@ def _judge(archive):
         if short_wave:
             comparison["short_wave"], regressed = _short_wave(arms, label, reasons)
             performance_regression |= regressed
+            if "paired_prefix" in scope["runtime"]:
+                candidate = next(a for a in arms if a["name"] == "B")
+                first, tail = candidate["result"]["quality_waves"]
+                key = profile_watch.PREFIX_FIELD
+                completed = tail["worker"]["prefill"][key] - first["worker"]["prefill"][key]
+                comparison["prefix_dispatch"] = completed
+                if completed != 1:
+                    reasons.append(f"{label}: inactive paired prefix on final two requests")
             if "fifo_wake" in scope["runtime"]:
                 candidate = next(a for a in arms if a["name"] == "B")
                 counts = profile_watch.wake_counts(candidate)

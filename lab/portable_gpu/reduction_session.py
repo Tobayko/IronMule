@@ -137,12 +137,24 @@ def warmup_tasks(width, seed=23):
 
 
 def warmup(url, deadline, width=1, *, seed=23):
+    return untimed(url, deadline, warmup_tasks(width, seed))
+
+
+def prefix_pairs():
+    """The two independent mixed tails in the pinned qualification workload."""
+    pairs = [paired_35b._workload(seed)[1][-1] for seed in paired_35b.SEEDS]
+    if len(pairs) != 2 or any(len(pair) != 2 for pair in pairs):
+        raise ValueError("unexpected mixed startup workload")
+    return pairs
+
+
+def untimed(url, deadline, tasks):
     # The returned evidence is only for startup checks. Exclude it from timings.
     from concurrent.futures import ThreadPoolExecutor
     from urllib.parse import urlsplit
     from urllib.request import urlopen
 
-    tasks = warmup_tasks(width, seed)
+    width = len(tasks)
     with urlopen(url + "/v1/models", timeout=10) as response:
         model = json.load(response)["data"][0]["id"]
     address = urlsplit(url)

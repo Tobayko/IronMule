@@ -694,6 +694,8 @@ class GgmlEngine:
     profile_regroups = 0
     _profile_short = False
     profile_short_steps = 0
+    _profile_prefix = False
+    profile_prefix_steps = 0
     _moe_join = False
     moe_join_steps = moe_join_early = moe_join_late = 0
     _moe_odd = _moe_late_pair = False
@@ -1101,6 +1103,7 @@ class GgmlEngine:
         self._moe_cohort = _cohort_trial() if paired_trial and self.prefill_batch and not self.prefix_reuse else 0
         self._profile_regroup = False  # Opt in separately for each checked context.
         self._profile_short = False
+        self._profile_prefix = False
         self._moe_join = paired_trial and self.prefill_batch and not self.prefix_reuse and _join_trial()
         self._moe_odd = _odd_trial() and paired_trial and self.prefill_batch and not self.prefix_reuse
         self._moe_late_pair = (_late_pair_trial() and paired_trial and seqs == 16
@@ -1847,6 +1850,26 @@ class GgmlEngine:
                 and self._profile_idle_ready()
                 and all(not job.finished_ns and self._cold_late_pair_job(job) for job in queue))
 
+    def enable_profile_prefix(self) -> None:
+        """Opt into the isolated unequal-prefix trial on an idle short-wave worker."""
+        if (not self._profile_short or not self._profile_idle_ready()
+                or min(self.batch_cap, self.admission_ubatch, self.seq_ctx) < 52):
+            raise ValueError("incompatible MMQ profile prefix trial")
+        self._profile_prefix = True
+
+    def _profile_prefix_batches(self, singles):
+        from .ggml_batch import paired_prefix_batches
+
+        # Admission has claimed both slots. No other sequence may have KV.
+        if ([(seq, len(job.ids), keep) for seq, job, keep in singles] != [(0, 26, 0), (1, 55, 0)]
+                or self._free != list(range(2, self.seqs))
+                or any(not self._cold_late_pair_job(job) for _, job, _ in singles)):
+            return None
+        capacity = min(self.batch_cap, self.admission_ubatch, self.seq_ctx)
+        if capacity < 52:
+            return None
+        return paired_prefix_batches([job.ids for _, job, _ in singles], capacity)
+
     def _profile_regroup_ready(self) -> bool:
         return self._moe_burst is True and self._profile_idle_ready()
 
@@ -2391,13 +2414,29 @@ class GgmlEngine:
                     if delayed_groups and len(singles) > len(delayed_groups):
                         self.moe_ordered_steps += 1
                     separate |= not order
-                # With two unequal prompts there is no rectangular pair. Holding
-                # the first single for the final decode would run the longer one
-                # first. Keep both stream assignments and the two native shapes.
-                short_wave = short_wave and len(singles) == 2 and not pending and not order
-                if short_wave:
+                # Holding the first single for the final decode would run the longer
+                # prompt first. Preserve both serial calls unless testing the prefix.
+                short_wave = (short_wave and self.prefill_batch and streams
+                              and len(singles) == 2 and not pending and not order)
+                prefix = self._profile_prefix_batches(singles) if short_wave and self._profile_prefix else None
+                if prefix:
+                    # Preserve fresh for cleanup on any failed native call or callback.
+                    # The first call touches both slots but produces only stream 0's token.
+                    active.update((sq, other) for sq, other, _ in singles)
+                    for (sq, other, _), part in zip(singles, prefix, strict=True):
+                        if sq == 1 and other.cancelled is not None and other.cancelled():
+                            finish(sq, other, "cancelled", keep=False)
+                            continue
+                        observer = self.observer
+                        if observer is not None:
+                            started = time.perf_counter()
+                        pick, = self._decode(part)
+                        if observer is not None:
+                            observer(0, len(part), part[0][1], time.perf_counter() - started)
+                        take(sq, other, pick)
+                elif short_wave:
                     separate = True
-                for seq, job, keep in singles:
+                for seq, job, keep in (() if prefix else singles):
                     if delayed_groups and seq in delayed_groups:
                         deliver_group(delayed_groups[seq])
                         continue
@@ -2416,6 +2455,8 @@ class GgmlEngine:
                 if (short_wave and self.compact_rows == compact_before + 2 and not self.full_fallback_rows
                         and all(job.first_ns and job.reason != "cancelled" for _, job, _ in singles)):
                     self.profile_short_steps += 1
+                    if prefix:
+                        self.profile_prefix_steps += 1
                 # The ordinary admission poll and every prefill above stay in their original order.
                 # While those prompts ran the early streams' first tokens were waiting in rows.
                 # Append the late streams' first tokens once, in place, before that same native call.

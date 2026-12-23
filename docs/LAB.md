@@ -5453,3 +5453,857 @@ improved copy throughput for four, eight and sixteen clients in both
 orders. The short pair still lost maximum TTFT in five of six comparisons.
 All three plans were vetoed. The [paired-prefix follow-up](KERNEL_PROFILE.md#testing-an-equal-prefix-on-unequal-prompts)
 has CPU correctness and compilation results only.
+
+## 2026-12-23 · Recovery of the private 55/26 worker
+
+The previous startup check accepted two equal-length requests even when
+the selected prefix path had never run. The [extended check](KERNEL_PROFILE.md#checking-the-5526-worker-before-a-new-device-study)
+also requires both mixed pairs. In loopback HTTP tests with simulated
+device counters a missing first or second split caused withdrawal to G1.
+The independent timed watcher and its thresholds are unchanged.
+
+On the pinned Qwen3.5-0.8B CPU reference we enabled paired admission in
+the fixture, kept real logits and interrupted 16 pairs across both seeds
+and arrival orders. The four faults were loss of either client, failure
+at first emission and interruption after the suffix decode. All 16
+recurrent slots were clear after each interruption and after each retry.
+All 32 follow-up answers matched the reference token sequences through EOS.
+These checks confer no CUDA qualification or 35B performance result.
+
+## 2026-12-23 · Live monitoring and recovery of prefix evidence
+
+The supervisor previously accepted a decreasing MMQ counter after a
+valid startup. The [live monitor](GENERATIONS.md) now checks the
+profile on each poll. A synthetic two-generation study exercised the
+real CPU planner, generated reduction source, separate watcher process,
+local journal and recovery. The GPU measurements and hardware identity
+were simulated. The startup requests used a loopback HTTP fixture.
+
+Recovery rejected a substituted G1 receipt and a missing mixed pair.
+With the original bytes restored, a fresh process completed the pending
+export. Independent replay regraded 1,272 synthetic responses. Removing
+one pair and recomputing the outer archive digest still failed. A live
+prefix count of 2, then 3, then 2 caused withdrawal and a new G1 startup.
+An older database backup could not reactivate the withdrawn plan.
+
+In the admission fixture the second request could join at the first
+poll. Arriving after the first token was too late for a split. If two
+requests arrived first and fourteen joined later, the initial split
+was visible to the counters. The timed watcher rejects prefix activity
+in a sixteen-request wave. These checks leave the device study open.
+
+## 2026-12-23 · The paired-prefix J8 veto on RTX A6000
+
+V42 ran the isolated fixed-k kernel on one RTX A6000 (SM 8.6,
+driver 595.112.07). For each of 11 row counts the worker ran three
+blocks in A/B/AA and B/A/AA order. Each arm supplied 41 CUDA times
+for each of three cases. The device outputs agreed with both controls
+and passed the CPU reference check. An independent replay reproduced
+all 198 comparisons from 24,354 times. The archive SHA-256 is
+`e409c43a7287c903b577c9dd4d609ebb60244a50cc600eab63d11f33cdcb58f1`.
+
+**194 wins, four losses, no ties.** All four losses occurred in B/A/AA.
+Each row below gives the median of 41 times per arm, in microseconds.
+
+| Rows | Block | Case | Stock A | Fixed B | Stock AA |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 29 | 0 | 1 | 84.128 | 132.672 | 89.376 |
+| 29 | 2 | 2 | 96.384 | 147.744 | 96.352 |
+| 35 | 0 | 1 | 91.424 | 132.704 | 97.024 |
+| 60 | 2 | 0 | 121.088 | 179.488 | 121.120 |
+
+The 52-row shape won 18/18. The 29-row remainder won 16/18.
+In its two losses, 40 and 41 individual candidate times exceeded
+both control medians. The order association alone does not establish
+a cause. The unchanged veto stopped the study before J16, G1
+requalification or 35B service. No throughput, HTTP latency or vLLM
+comparison follows from this panel. There was no adoption or rollback.
+
+### Replaying the veto in Dream
+
+From outside the checkout, place the verified private 11-size overlay
+before the repository on PYTHONPATH. Run
+`python -m lab.portable_gpu.profile_dream PANEL_ZIP SHA256 STATE --prefix-panel BUILD`.
+BUILD must contain the pinned panel definition, kernels and CPU fixtures.
+The default 10-size checkout cannot qualify a prefix panel.
+Use an independently recorded SHA-256 for the ZIP. Keep STATE private.
+Add `--restart` to revalidate the ZIP and reproduce the local record.
+
+V43 used the V42 archive on CPU. It stored every control median, matched
+each loss to its reverse-order counterpart and selected the launch-order
+comparison, prioritizing 29 rows, then 60 and 35. A second process reproduced
+the report byte for byte. Imported records cannot replace local observations.
+The advice can order diagnostics only. It cannot change the measured grid,
+nominate a kernel, change model weights or grant serving authority.
+
+### 2026-12-23 — J8 bounded Y copies after the V42 veto
+
+V44 adds one maintainer-defined transformation. The generator requires a
+fresh replay of the failed panel and its local Dream checkpoint, including
+a loss across several shapes and blocks. It retains the order diagnosis
+for 29, 60 and 35 rows. The cause of those losses is still unknown.
+
+With the V43 overlay and state above, the offline command is
+`python -m lab.portable_gpu.profile_y_copy PANEL_ZIP SHA256 STATE BUILD LLAMA_TREE NEW_DIRECTORY`.
+Use the pinned llama.cpp tree, nvcc 12.8 for SM86 and GNU objcopy.
+The optional `--libraries PATH` supplies the host CUDA libraries.
+The command creates a new directory and runs only the CPU reference.
+
+For this fused Q4_K J8 path each of the two Y copies needs 256 data
+words and 32 scale words. The new private helper bounds each copy at
+288 words instead of copying 512. The 256 threads still meet at all four
+barriers. A final tile with one live column can read 1,008 extra bytes.
+The pinned routed allocator reserves 2,048 bytes for this path.
+The isolated worker has more padding, so its successful host run alone
+cannot establish that bound.
+
+The first placement of the clone changed one byte in each of 42 stock
+device sections and was rejected. Moving it after the line-sensitive
+kernels preserved all 128 stock sections and J16 in the combined GGML
+compile. J8 matched the separate build. All three native images matched
+their worker binaries. The CPU outputs for 11 sizes matched across stock,
+fixed J8 and bounded J8. No device ran this variant. The additional branch
+cost, device accuracy, order dependence, 35B throughput and TTFT are open.
+No admission, deployment or new comparison to vLLM follows.
+
+### 2026-12-23 — Native J8 experiment and fixed J8 variability
+
+V45 adds a separate lab protocol for the exact V44 build. The CPU
+controller calls `profile_y_panel.prepare(compiled, previous, destination)`
+with the archived compile directory, V42 host fixtures and a new private
+directory under the verified 11-size overlay. A rebuild with different
+executable hashes requires new independent review. The previous fixed J8
+worker cannot be renamed as the new candidate.
+
+The device runner requires the manifest digest, a fresh supervisor challenge
+and the expected device digest. It disables CUDA JIT for both arms. Every
+case retains 41 CUDA events, exact graph geometry, byte comparisons across
+all launches, and a digest binding the run, control position, program,
+reference, events and output. The verifier
+uses its own pinned files and reconstructs every frame. Trust still depends
+on the supervisor and transport. A digest alone cannot prove execution.
+This protocol has no access to the service or adoption journal.
+
+A CPU-only simulation with process launches blocked exercised 198 mock
+worker calls. A tie in the last of 198 comparisons vetoed the candidate.
+Thirteen negative checks included the wrong card, challenge, V42 archive,
+binary changes, a relabelled session and invalid output. No device ran bounded J8.
+
+For diagnostic context, replay of the **old fixed J8** archive from V42
+used every one of the 24,354 CUDA times. Of 99 pairs matched by size,
+block and case, the 95 without a loss had changes in the candidate median
+from -3.49% to +4.31% between passes. In the other four it rose by 61.36%
+to 92.02%. Position and time are confounded. Using the fifth and 37th
+sorted events, the median relative spread (p90 / p10 minus one) was
+3.08% for B, 0.59% for A and 0.57% for AA. The candidate had greater
+spread than both controls in 180/198 cells. Six median wins had a worse
+p95 than either control, including a 52-row case. These diagnostics do
+not revise the veto or measure HTTP latency.
+
+### 2026-12-23 — Restarting an isolated J8 review
+
+V46 adds the local controller journal in `profile_y_session.Review`.
+Use a private state directory and external SHA-256 identifiers for the
+study and expected device. The controller must keep its latest record
+ID separately from the journal, including across restores.
+
+1. `begin(bundle)` claims the study once and binds the V45 manifest.
+   Persist the returned ID before dispatching its three worker arguments.
+2. `capture(begin_id, transport_digest)` records the separately received
+   digest before the result transfer. Exactly one capture may commit.
+3. `record(capture_id, archive, bundle, previous)` checks the pinned bytes
+   and recomputes the verdict. The journal stores the raw archive and
+   report together. Keep the final ID outside the measured worker.
+4. `replay(review_id, bundle, previous)` regrades the archived bytes.
+   Require the same device, study, local provenance and complete report.
+
+After interruption, retry a transfer only for the already captured
+digest. A lost external anchor requires independent reconciliation.
+A local journal cannot establish freshness if an operator replaces all
+its files and the external record together.
+
+A two-process CPU simulation rejected a truncated transfer, persisted
+the last-cell tie and reproduced the veto after the transfer file was
+gone. No worker ran during recovery. Four concurrent capture attempts
+produced one commit. Corrupted storage, foreign imports, a changed
+device and an older authenticated snapshot failed closed. Restoring
+the correct backup recovered the veto. No live dispatch, GPU execution,
+35B measurement, service adoption or service rollback occurred.
+
+### 2026-12-23 — Supervising the bounded J8 transfer
+
+The lab entry point `profile_y_bridge.screen` accepts a transport and
+an external checkpoint callback. Use
+`profile_y_supervisor.Supervisor.claim()` once before the attempt.
+Keep the study identifier, anchors, observation archives and private
+review journal in separate trusted storage. A failed or interrupted
+submission is never a reason to repeat it under the same claim.
+
+The transport identifies the card before upload. The supervisor must
+acknowledge the device, package and unique J8 challenge before the
+first job, then the result digest before each download. Give the
+transport bounded contexts for recording checkpoints and scoring.
+Only a complete J8 replay with 198 strictly positive comparisons can
+release the pinned J16 reader. It checks the original device before
+the first launch and binds its receipt to the J8 review. Each of the
+18 J16 cells must also beat its faster control. No isolated verdict
+can authorize model inference or record G2.
+
+After teardown, `Supervisor.replay()` starts from the independent
+anchor chain. It requires the retained transfer files as well as the
+journal. A missing, changed or substituted file invalidates the
+supervised review even when the journal alone can recover its copy.
+Local files alone provide no protection against replacement of every
+trusted root together.
+
+Two offline simulations used a separate supervisor process, the
+packaged readers and synthetic frames. A final J8 tie stopped J16
+after 12 transfer parts. A separate final J16 tie stopped the combined
+screen after 19 parts. Fresh processes recovered both vetoes without
+a worker. These checks cover protocol behavior only. Device execution,
+service binding, real HTTP comparisons and lifecycle qualification
+remain open. The independent watcher and all acceptance rules are
+unchanged.
+
+### 2026-12-23 — Reversible bounded J8 service unit
+
+For a private build, write all five entries from
+`profile_y_binding.sources()` to a new `lab/portable_gpu` directory.
+Start a clean interpreter with the new directory's project root ahead
+of the source tree. Pass its `profile_y_native` module, the pinned
+llama.cpp source and an absent destination to
+`profile_y_binding.build(editor, tree, destination)`. No service or
+device is started. The previous prefix editor stays in place. The
+new editor recognizes its predecessor's marker only for rollback.
+
+A local CUDA 12.8 build linked the instrumented Q4_K unit in isolation.
+The native SM86 image inside the shared object contains 128 unchanged
+original code sections and exactly two added kernels. The bounded J8
+and fixed J16 code sections match the respective isolated builds. The
+host exports two distinct submission counters and the new marker.
+Submissions include graph capture. They cannot establish graph replay,
+device completion, accuracy, TTFT or throughput.
+
+After hard process exits, a fresh process restored both the previous
+and the bounded version to the original source. Corruption of the
+marker, source unit, header, rollback copy or editor stopped recovery
+and preserved the evidence. The two linked units rejected each other's
+marker. This tests recovery of build sources only.
+
+The unchanged prefix-v1 watcher pins the earlier header and manifest.
+In synthetic HTTP replay it rejected the new header, the new manifest
+and the combination separately. The existing protocol therefore cannot
+admit this candidate. Do not substitute the historical identifiers or
+spend a lease on this path. No new 35B service result or G2 follows
+from this build.
+
+### 2026-12-23 — Learning from both mixed waves
+
+V49 replays the archived A6000 Qwen3.5-35B-A3B Q4_K_M studies
+[short](../lab/portable_gpu/results/rtx-a6000-short-35b-20261222.json),
+[wake](../lab/portable_gpu/results/rtx-a6000-wake-35b-20261222.json) and
+[before](../lab/portable_gpu/results/rtx-a6000-before-35b-20261222.json).
+Use the original private bundles in chronological order for the full check.
+
+```sh
+python -m lab.portable_gpu.profile_front short/last.zip wake/last.zip before/last.zip --store local-review
+python -m lab.portable_gpu.profile_front short/last.zip wake/last.zip before/last.zip --store local-review --restart
+```
+
+All three original-to-G1 comparisons passed. All nine successors failed.
+Of the 18 order-specific comparisons, 11 lost mixed output throughput.
+For each of those 11 use the faster G1 over the **entire** mixed period
+as the control for both waves. The first 16 requests contributed 163.19 ms
+of the 179.89 ms net excess wall time. The 55/26 pair contributed 16.70 ms.
+The first wave accounted for more time in nine losses. In 12 of all 18
+comparisons the maximum TTFT of the final pair regressed. Completion time
+minus the last first-token time is a group interval. Its endpoints may
+come from different requests. It includes transport and scheduling.
+
+Only the second V30 proposal improved both the first wave and overall
+mixed throughput against both controls in both orders of the pre-send
+study. It failed the final pair's maximum TTFT and the two-client
+throughput checks. The local search retains its stripe and packing as
+an experimental starting point. The veto stands.
+
+Set `IRONMULE_PROFILE_FRONT=mixed-rows-v1` before local G1 qualification
+and keep the same scope through replay. This opt-in requires the original
+prefix-v1 identity and both fresh isolated panels. It adds one- and
+four-row MMVQ variants to the two-row search. Both new probes must produce
+matching outputs. The ordinary controls, repeated finalists, confirmation
+and two HTTP orders are retained. The generation journal requires a
+separate device receipt for the original, G1 and finalist with 20 inputs
+per image including CUDA graph replay. It checks the reference values,
+device, launch geometry, frozen images and local origin again on restart.
+The unchanged HTTP watcher must also pass.
+
+NVCC 12.8 compiled the three SM86 MMVQ units locally. Each contained 317
+identical code sections plus six row-specific kernels. CPU fixtures cover
+the new gate, synthetic promotion, interruption, device change, corruption
+and withdrawal. No new device execution has been observed. The specialized
+path handles two to eight active columns. Prove its actual use within
+each HTTP wave before attributing a speedup to it. V42's 194/198 J8 veto
+still stands. There is no new G2 or matched vLLM measurement.
+
+### 2026-12-23 — Scalar MMVQ execution by mixed wave
+
+V50 adds a device counter to the *frozen* one- and four-row variants
+from [the mixed search](#2026-12-23--learning-from-both-mixed-waves).
+The screen, original, G1 and other builds keep their former kernels.
+In the selected image, the first thread of the first block increments
+one counter per striped grid execution. This places the increment in
+the kernel body, including execution through CUDA graph replay. The
+generated code checks the eight-block stripe, row count, number of
+slices and actual width. A single-slice fallback gives no credit.
+
+The service reads the histogram from the mapped CUDA image. For each
+order, `profile_scalar.audit(archive)` returns two nine-bin differences
+for the selected challenger. Slots 2 through 8 give actual column
+counts. Slots 0 and 1 must be zero. The first difference starts at the
+last copy snapshot. The final pair starts at the end of the first
+mixed wave and must advance only slot 2. Both differences must be
+positive in total. The final snapshot must agree exactly. Neither
+control may advertise these counters. The ordinary HTTP watcher also
+has to pass with all prior accuracy, throughput and TTFT gates.
+
+The generation journal repeats this check on readback. Each 55/26
+startup pair requires new width-two activity. A live counter reset
+also triggers the existing managed withdrawal path. A synthetic
+HTTP rollout tested this failure in isolation, including reopening G1.
+
+NVCC 12.8 compiled and linked the two standalone MMVQ translation units
+for SM86. Each embedded image matched its standalone build. All 317
+unrelated code sections matched V49 and the six specialized functions
+changed. The reader ABI and counter expression were exercised on CPU
+with simulated CUDA intrinsics. No GPU ran these units. The counter
+does not measure kernel time or distinguish prompt processing from
+generation within a wave. Its cost must remain in the measured service.
+There is no new 35B result, G2, or comparison to vLLM.
+
+### 2026-12-23 — Private mixed worker preflight and native checks
+
+The V42 transfer lacked both new mixed-search modules and the V28 and
+V30 wave files. The V51 packager keeps the original private assets,
+regenerates the four prefix-v1 overlays from pinned templates and
+requires all six 35B and wave sources. Both setup and every generation
+stage now select the same mixed search before qualification. The
+ten-size historical imports remain separate from this eleven-size
+worker. A changed runtime requires a new reviewed source manifest.
+
+With the local private template and pinned input files, run the following
+from the repository root. The check neither stages a remote service nor
+calls a provider. The optional controls take a raw archive and a directory
+containing its matching CPU host arrays for each panel.
+
+```sh
+python -B -m lab.portable_gpu.profile_worker "$V42_PAYLOAD" --overlay "$PREFIX_OVERLAY" --build worker.tgz
+python -B -m lab.portable_gpu.profile_worker "$V42_PAYLOAD" --check worker.tgz \
+  --history "$SHORT_ZIP" "$WAKE_ZIP" "$BEFORE_ZIP" \
+  --controls "$V42_J8_ZIP" "$J8_HOST" "$V30_J16_ZIP" "$J16_HOST"
+```
+
+The private archive contains 301 files (3,499,265 bytes in this build).
+An isolated Python process checked 109 local imports without editable
+installs or checkout fallback. It restored a synthetic Rust planner
+checkpoint and replayed three existing 35B archives. The original J8
+veto reproduced at 194/198. The earlier J16 receipt reproduced at
+18/18. These receipts belong to different runs. The real admission
+function rejected the combined historical inputs at J8 and left the
+runtime unassigned. No setup, device measurement or serving trial ran.
+
+Each native inventory check now runs one bounded `readelf -d` over the
+frozen libraries. All file hashes and dependency, SONAME and alias
+checks remain mandatory. Missing, duplicated, reordered or malformed
+sections fail closed. In 60 alternating local pairs with four actual
+llama.cpp CPU libraries, median wall time per verification was 14.22 ms
+before and 9.82 ms after. The grouped check was faster in 56 pairs.
+The median of the paired differences was 3.78 ms. This measures local
+verification overhead only. There is no new GPU throughput, TTFT, G2
+or matched vLLM result.
+
+The operator that supervised V42 pins its original inventory and
+cannot send this package. The private payload and its offline checks
+give no spending or admission authority. Reconcile all outstanding
+charges and prove the full time and shutdown bounds before any lease.
+
+### 2026-12-23 — Independent replay of mixed study transfers
+
+The receiver in `lab/portable_gpu/profile_contract.py` derives the expected
+runtime from the sealed V51 package, the pinned bindings, the two isolated
+receipts and the device observed by the supervisor. For this release it
+expects Python 3.11.11, as recorded in V28 through V30. Check the image
+before any paid study. The host can run another interpreter. The observer
+gets its own private source copy and a separate process. The receiver
+checks where that process resolves the Watcher and regrades the seed.
+
+Run `python -m lab.portable_gpu.profile_contract TEMPLATE PACKAGE --device DEVICE_SHA256 --panel ZIP SHA256 FIXTURES`
+on the private study host. Supply the original V42 template, the complete
+V51 transfer and independently captured digests. Append
+`--pair ZIP SHA256 FIXTURES` after J8 passes. Append one
+`--bundle ZIP SHA256` for G1 and one for each subsequent transfer in order.
+Use the digests captured during the supervised session. A hash computed
+from a submitted file alone cannot prove freshness or common provenance.
+
+The receiver replays every bundle through the original Watcher. The
+first transfer must match the expected protocol even if its own journal
+is internally consistent. Each successor must extend the previous
+transfer by exactly one comparison, preserve the earlier trial files
+and use the freshly qualified G1 as parent. The final 55/26 dispatch,
+both orders, the first mixed wave and the scalar counters for selected
+one-row or four-row strategies get separate checks. A two-row winner
+would give no evidence of those new geometries. The receiver returns a
+review report only. It cannot grant serving, import or rental authority.
+
+Local replay of all twelve successive historical transfers reproduced
+three G1 passes and nine vetoes. All twelve had older protocol identities.
+The real V42 J8 evidence stopped at the isolation veto. A synthetic
+two-generation chain exercised the separate observer, restart and
+rollback path. No new GPU experiment, speed result or G2 was obtained.
+
+## 2026-12-23 · Checking mixed probe images
+
+V53 checks the frozen CUDA library **before** each mixed discovery,
+confirmation and HTTP launch. The G1 control, multi-route screen and
+selected specialization have distinct export and embedded plan checks.
+The one- and four-row variants must also export their scalar counter.
+The bounded ELF inventory scan reads the dynamic table and symbols in
+one process. Incomplete symbol tables invalidate the inventory. These
+checks do not prove execution. The live counters, output checks and
+independent Watcher remain mandatory.
+
+Mixed discovery saves a broken mandatory scalar result and stops before
+loading another model. A valid search still needs both geometries, the
+controls and the finalist repeats. The confirmation must match the
+selected plan. The V53 worker and external receiver have new release
+pins. The old V51 transfer cannot be substituted. Keep the historical
+operator and its payload unchanged.
+
+One synthetic probe schedule now tokenizes a given repeat and request
+index once per tokenizer. Only an immutable prefix is reused, with a
+fresh mutable request on each wave. Warm-up, 55/26 prompts, model
+state and timed work stay separate. With a local Qwen3.5-0.8B tokenizer
+the same 94 requests and 10,444 input tokens required 34 encodes instead
+of 94. In 24 alternating CPU pairs the median preparation time fell from
+262.42 to 96.79 ms. This result measures no model inference, TTFT,
+35B throughput or GPU billing. The V42 J8 isolation veto still stands.
+
+## 2026-12-23 · Loading the mixed worker
+
+V54 starts the independent backend SHA-256 read alongside the vocabulary
+and model load for each mixed HTTP arm. The launcher assigns the same
+mode to the original, G1 and any successor. The CLI still calculates its
+own revision before launch. The worker opens one regular local GGUF and
+uses a Linux descriptor path for both native readers. The background
+reader bypasses the normal process cache. A mismatched revision, read
+failure, invalid gate, changed descriptor or changed path stops startup.
+The final pathname check follows the reader join and descriptor close.
+This does not protect the file against later changes while serving.
+The original serial path remains the default outside this experiment.
+
+The local CPU study used Qwen3.5-0.8B in separate backend processes.
+Each pair used the same worker source, a synthetic gate, 16 sequences
+and a 1,024-token context per sequence. Order alternated between pairs.
+Startup telemetry includes model loading and warm-up. It excludes the
+CLI, network transport and time to the first token. The control and
+overlap arms consumed the same complete model file. The two 55/26
+pairs from seeds 44021 and 44117 were also run sequentially after
+startup. Both arms returned identical token IDs and stop reasons.
+All four answers per arm passed the original question grader.
+
+Across 12 pairs the final worker's median startup fell from 6.829 to
+6.632 s. The overlapping load was faster in 8 pairs, four of six in
+each order. Peak RSS increased by 1.66 MiB between medians. A preliminary
+version was faster in all 12 pairs but omitted a final path recheck. An
+adversarial test replaced the file during cleanup and exposed that gap.
+Do not pool the two versions. No timing here establishes a 35B service
+gain, lower TTFT or a safe reduction of the rental allowance.
+
+A separate replay of V28 through V30 found that a request with 55 input
+tokens finished last in every first wave of the nine rejected successors
+and both G1 controls in both orders (54 waves). The 35-token request
+ended after two output tokens, compared to six for each 55-token request.
+For a fully admitted cold wave, moving the short-lived block to either
+edge could keep more remaining sequence IDs contiguous. Enumerating all
+168 within-length output orders for the two repeated shapes predicted
+fewer contiguous decode groups in 148 cases and no change in 20. The
+archives do not record actual physical slot order. No slot assignments
+were changed in V54. Test this hypothesis only with free slots before
+prefill and preserve the original pairs, arrival rules and per-stream
+tokens. The V42 isolation veto and all mixed-study gates still apply.
+
+## 2026-12-23 · Cold slot placement for a full first wave
+
+V55 is a private CPU experiment. It does not change the V54 worker, the
+generation protocol or the Watcher. The offline learner reads lengths from
+the two G1 controls in both orders of the first rejected proposal in V28.
+For a paired cold prefill it considers moving one whole equal-length block
+to the left or right edge of a fully empty set of 16 KV slots. It requires a
+positive mean reduction in contiguous groups for each training shape, with
+no worse ordering among equal-length requests. It uses no test answers.
+The learner chose the 35-input-token block at the right edge.
+
+With a local Qwen3.5-0.8B model, we explicitly enabled the paired prefill
+fixture on CPU. Only fresh physical slot IDs changed. The 16 requests,
+sequence of prefill calls, six pairs, 12 paired prompts, 456 or 458 paired
+rows and every output token including EOS matched the controls. Both
+control orders were exercised for both seeds. A separate native diagnostic
+confirmed that llama.cpp split the decode steps into 25 versus 24 groups
+for seed 44021 and 19 versus 17 for seed 44117. The outer step counts
+were unchanged. A fresh process reproduced the entire numerical trace.
+
+The timed processes had native debug logging disabled. Across two runs
+of four comparisons each the proposed placement exceeded both controls
+in throughput four times. Median paired elapsed time was 18.11 ms longer
+than the faster control. Median paired differences against the better
+control for each metric were +2.33 ms for TTFT p50 and +11.68 ms for
+TTFT p95. Each arm answered 12/16 and 11/16 correctly on the two seeds.
+The small model failed the absolute quality requirement. This is a
+negative CPU result. No change was adopted or sent to a GPU.
+
+The all-at-once queue is an important limitation. In the 36 historical
+A6000 G1 control waves for the nine vetoed successors in V28–30, the
+first group before streamed joins contained just one request 27 times,
+and never 16. The median fraction of total wave time until every request
+had its first token was 68.90%. Initial service group depth cannot
+establish which streams the engine had claimed by the first native call.
+Investigate incremental admissions and prefill in the service before
+drawing conclusions from the CPU split counts.
+
+Reproduce in dedicated processes with the private V28 last transfer, an
+absolute path to the recorded 0.8B GGUF and the matching CPU GGML bindings.
+Use the isolated CPU settings in the study evidence. The first command
+records only numerical split data. Do not mix debug and timed samples.
+
+```bash
+LLAMA_BATCH_DEBUG=1 python -m lab.portable_gpu.profile_slots_worker "$model" "$archive" --diagnose >native.json
+LLAMA_BATCH_DEBUG=0 python -m lab.portable_gpu.profile_slots_worker "$model" "$archive" >timed.json
+LLAMA_BATCH_DEBUG=0 python -m lab.portable_gpu.profile_slots_replay "$model" "$archive" native.json timed.json
+```
+
+## 2026-12-23 · Dream replay of rejected CPU queue experiments
+
+V56 staged 15 more requests before the first worker poll or inside the
+first native prefill of one request. A separate producer and the local
+Qwen3.5-0.8B CPU worker ran the 16-request quality wave for both seeds and
+each distinct leading length. A fresh process repeated the cases in
+reverse order. With 31 or 26 tokens first, the 15 late prompts formed
+five full pairs, down from six. Each of those two lengths occurs an
+even number of times in these workloads. The four other lengths each
+occur an odd number of times and retained all six pairs. The historical
+A6000 traces are consistent with this mechanism when the first service
+group had one member. They cannot establish actual GPU admission order.
+
+V57 tested a shared call on the two residual prompts whose lengths
+differed by one token. The live stream stayed at slot 0. The longer
+prompt occupied slot 1 and the shorter prompt slot 2. They kept
+independent state. The first call produced one output for slot 2.
+The last input of slot 1 ran beside the next decode row of slot 0
+after the other singles. Two controls retained the original schedule
+and another control moved the slots only. All emitted tokens matched
+V55. The 0.8B model still answered only 12/16 and 11/16 correctly.
+One fewer native call translated into higher throughput than both
+ordinary controls in only three of eight comparisons and lower p95
+TTFT in two. Median paired p95 TTFT increased by 148.05 ms. Eight
+interruptions after real KV writes left all slots empty. Each retry
+matched the reference through EOS. The private CPU worker explicitly
+enabled paired prefill. These trials did not exercise HTTP or CUDA.
+
+V58 replays all three immutable evidence ZIPs as data. Build the
+existing Rust planner first and set ARCHIVES to the directory holding
+the three original IronMule-V55, V56 and V57 Nachweise ZIP files.
+Use a private state directory on Linux.
+
+```bash
+cargo build --release --manifest-path native/experiment_planner/Cargo.toml
+python -m lab.portable_gpu.profile_queue_dream "$ARCHIVES" "$STATE"
+python -m lab.portable_gpu.profile_queue_dream "$ARCHIVES" "$STATE" --restart
+```
+
+The planner registers only the elapsed times of rejected timed B arms
+as failures in its own namespace. Eight come from cold placement and
+four from each staggered leading length. The 48 V56 diagnostic groups,
+native debugging, controls and recoveries supply no training events.
+The V55–57 files lack the original CPU identity. The checkpoint binds
+the **replay** host, source, model, input order, native library digests,
+analysis code and Rust planner. It cannot provide a hardware profile,
+an optimization win or a serving decision. Restart reconstructs the
+observations and validates the locally stored report, cells and native
+planner state. A simulated host change, imported state, foreign backup,
+three damaged blobs and three altered ZIPs were rejected. A local
+authenticated backup restored each damaged copy.
+
+The private planner declined repeats of all three failed arms. The
+diagnostic rule selected the 31-token leader on both seeds and in both
+orders. The combined native calls took a median 29.17 ms longer than
+the better unmodified control but 13.28 ms less than the control with
+the same changed placement. The longer partner waited an extra
+659.88 ms versus the better original control. The 405.43 ms median gap
+between calls includes useful work on other requests. It is not a
+predicted saving.
+
+A separate component probe followed this recommendation with a real
+0.8B CPU context and four threads. It kept the first stream active,
+isolated only the 30/31 pair and the next row of that stream, and tried
+all six orders of three layouts for each seed. The two controls ran
+separate calls at the original or moved slots. The third layout combined
+the two prefixes and finished the longer prompt immediately beside the
+active row. No other prompt intervened. Each configuration produced
+the four expected picks including the lead's first token and the same
+per-stream final positions. The probe cleared all 16 slots each time.
+
+The combined layout beat both controls on **summed native call time**
+in 12/12 comparisons, then 11/12 in a separate process. Median paired
+differences were −30.92 ms and −26.74 ms. The shorter prompt's logits
+became available later in all 24 cases, by median differences of
++107.21 ms and +109.01 ms in native execution time. This probe measured
+neither complete responses nor HTTP TTFT. No new load policy, GPU
+measurement, 35B qualification or vLLM result follows from it.
+
+## 2026-12-23 · J8 timing runs and live columns
+
+[The offline experiment](../lab/portable_gpu/profile_live_y.py) reopens
+the rejected V42 receipt and its V43 journal through the original
+eleven-length prefix overlay. It recomputes all 198 comparisons, checking
+the complete ordered median table against the journal. Each series has
+41 retained timings after warmup. The three arms ran separately. For
+diagnosis only, count B times strictly above the larger of the two control
+medians. Keep the smaller median for the existing decision.
+
+| Rows | Block | Case | B above both | Longest run | Live / padded columns |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 29 | 0 | 1 | 40 | 40 | 232 / 336 |
+| 29 | 2 | 2 | 41 | 41 | 232 / 352 |
+| 35 | 0 | 1 | 27 | 8 | 280 / 400 |
+| 60 | 2 | 0 | 36 | 8 | 480 / 512 |
+
+All four losses were in B/A/AA, always the second order tested. In the
+opposite order in each matching block the count was zero. Among the 194
+wins the largest count was six and the longest run was two. Each affected
+row/case pair won the other five comparisons. Every shape and case has
+partial expert tiles. Neither the order effect nor the cause of the
+slowdowns can be isolated from this trace. The 29-row case models a
+possible suffix of 55/26. It does not measure that HTTP wave.
+
+V59 adds a bounded, maintainer-written generation rule for this diagnostic
+pattern. It copies nine aligned 16-byte vectors per live column from the
+Q8 activation into shared memory. The SM86 copy predicate zero-fills
+unused columns. After issuing the first group the kernel can load the X
+tile before waiting. Both halves wait before the CTA barrier and their
+consumers. The launch requires 16-byte Y alignment and retains the stock
+fallback. Column counts describe requested source data per row tile and
+half. They do not measure memory traffic or predict a speedup.
+
+The offline entry point is `profile_live_y.build(archive, digest, store,
+previous, tree, destination, libraries=...)` under the same verified
+prefix overlay as V44. It requires the complete raw archive, prior host
+fixtures and local verified journal. It writes a new directory. Its two
+reports have zero new device measurements and no serving authority.
+
+NVCC 12.8 cross-compiled SM86. The embedded J8 image matched the
+standalone image. The combined GGML unit kept all 128 stock text sections
+and J16 byte-identical. Eleven host fixture outputs matched the archive
+and arithmetic oracle. The CPU test instruments the generated pointer and
+predicate expressions, replacing the PTX copy with checked host operations.
+It covers widths 1 to 8, both halves across eight K blocks, the last
+descriptor and shared guard words. Hardware execution, asynchronous
+ordering, numerical results on SM86, performance and serving remain open.
+The V44 worker and all admission rules are unchanged.
+
+## 2026-12-23 · Live Y broadcast routing
+
+The [V60 lab build](../lab/portable_gpu/profile_live_routes.py) addresses a
+scope ambiguity in V59. Both 29 tokens with eight selected experts and
+58 with four produce 232 compact slots and 285 descriptors. The previous
+guard admitted both contiguous shapes. In the pinned routed `mmq.cu`
+initializer, the Q8 channel stride is 576 words per input channel and
+the sample stride is this value times the token count. The new guard
+requires broadcast, eight selected experts, contiguous weight and output
+strides, aligned Y and the previous eleven slot counts. Other calls fall
+through to the existing dispatch. This limits the proposed qualification
+scope. No production memory error was observed.
+
+The CPU harness uses the pinned `mm_ids_helper<8>` body and its packing,
+division and output expressions. A serial warp model collects ballots and
+rank sums, fills an exact-sized compact store and then emits the maps.
+Unique top-eight routes imply at most one match per token for any expert,
+so the allocation of n + 128 words permits one sync at these sizes.
+The harness checks that assumption. It runs the routed argument
+initializer and the old and new branch conditions with controlled launch
+parameters. Input rows use both packed and padded ID strides. Tags replace
+the quantized values in a separate check of the scatter addresses and both
+Y base expressions for all 16 K halves.
+
+We exercised 39 **synthetic** maps at each of 11 lengths. All 161,304
+destinations and inverse indices matched the independent stable-sort
+oracle. Each length covered empty descriptors, every width from one to
+eight and all eight start offsets. The 29-row singleton case places one
+slot in each of 232 experts, leaving the last 24 tails empty at column
+232. Tests rejected wrong owners, reordered ranks, changed inverse maps,
+damaged seams and tails, invalid selections, corrupted source and reused
+output. Ordinary and address/undefined-behavior sanitized host runs agreed.
+
+NVCC compiled the complete temporary Q4_K unit including its host side.
+Its embedded SM86 image matched the V59 combined image, including all
+128 original text sections, J16 and live J8. The isolated panel image also
+matched. This does not establish that the 35B service reaches the branch
+or that device execution is correct or faster. No serving path changed.
+
+For the isolated build use the V59 private eleven-grid overlay and the
+verified V42 archive and V43 journal, with a new output directory. The
+command reruns the original veto and sanitized checks before writing a
+compile receipt. The full translation unit was checked separately.
+
+```bash
+python -m lab.portable_gpu.profile_live_routes "$ARCHIVE" "$DIGEST" "$STORE" "$PREVIOUS" "$LLAMA" "$NEW_DIR"
+```
+
+## 2026-12-23 · Live Y graph witnesses
+
+The earlier lab worker already sent its controlled arguments through
+`launch_mul_mat_q`. It compared the captured kernel function with the
+expected one inside the process. Geometry alone could not distinguish
+the stock and live kernels in a stored frame.
+
+The [V61 build](../lab/portable_gpu/profile_live_build.py) now compiles
+two separate executables. It checks V60's route report, the original
+fixture hashes, both generated programs, the native SM86 sections and
+their embedding. The two builds originally differed in PID-dependent
+local ELF symbol names. Removing the symbol table before hashing and
+running the programs made both executables byte-reproducible here.
+The device images still match the stock and live images. Both programs
+returned the archived host bytes for all eleven lengths.
+
+The [new isolated protocol](../lab/portable_gpu/profile_live_panel.py)
+requires a single kernel node and the actual function match. For live Y
+the guarded launch hook must count two successful submissions per case,
+one direct and one during graph capture. Stock must report zero uses of
+the hook. The eight warmups and 41 checked graph replays are separate.
+Each case returns a 56-byte witness after its checked output. It includes
+the observed function tag, case index, submission count, protocol counts
+and a challenge derived from the session, shape, executable, input and
+control position. The receiver verifies the device UUID hash as before.
+No process address or raw UUID is retained. The controller reconstructs
+each response body and all witnesses on replay.
+
+Use the same verified prefix overlay as V60. Starting with the completed
+V60 build directory and pinned V44 control metadata, the offline steps
+are `profile_live_build.compile_workers(tree, prior, baseline, previous,
+compiled, libraries=...)` and `profile_live_panel.prepare(compiled,
+previous, bundle)`. Both destinations must be fresh. Compare the returned
+manifest with `profile_live_review.PIN`. The [review journal](../lab/portable_gpu/profile_live_review.py)
+keeps the manifest, study and designated device together. Keep the latest
+record ID and received transport digest independently on the supervisor.
+The worker does not receive this journal. The four controller operations
+are `begin`, `capture`, `record` and `replay`. The earlier bounded-Y
+protocol, journals and Watcher remain unchanged.
+
+A CPU-only simulation with process launches and network calls blocked
+made the last AA control alone veto the candidate. A new process reached
+the identical veto. Replacing the GPU identity, study, graph witness,
+binary, archive or journal data was rejected. This tests the trusted
+worker protocol. A hostile host could fabricate data. There is no
+hardware attestation, measurement of this candidate, serving submission
+or G2 result here.
+
+## 2026-12-23 · Live Y paired prefix submissions
+
+An aggregate of 78 J8 submissions cannot distinguish two serial prompts
+of 26 and 55 tokens from the paired prefix. The latter consumes the first
+26 tokens of *each* prompt in the same 52-row call, then processes 29
+more rows for the longer prompt. Each prefill traverses 39 routed layers.
+The [V62 private binding](../lab/portable_gpu/profile_live_binding.py)
+retains the aggregate and the separate J16 counter and adds a histogram
+over the eleven guarded J8 shapes. The linked unit also identifies the
+exact V61 graph study manifest. Both original and G1 controls must be
+free of all five profile exports.
+
+In the private prefix build, write the six files from
+`profile_live_binding.sources()` together in an empty overlay and start a
+fresh interpreter with that overlay first. Call
+`profile_live_binding.build(profile_live_native, tree, worker, destination)`
+with the pinned llama.cpp tree, the complete V61 worker directory and a
+fresh disposable destination. This checks the worker sources and files
+before and after compilation. A separate SM86 compile of the original
+Q4_K translation unit supplies the 128 control code sections. The linked
+experimental unit must preserve each one and add exactly the isolated
+live J8 and fixed J16 device functions. Verification includes the host
+image, the single embedded SM86 image and the generated unit. A killed
+build can be recovered with the new editor using the original marker
+and matching files from the prefix, bounded or live generation. Preserve
+the old editors for their own builds.
+
+The [host test](../tests/engine/test_profile_live_binding.py) uses the
+upstream argument initializer, actual dispatch predicate and generated
+counter implementation. It substitutes a CPU launch status and exercises
+wrong strides, failure returns, all eleven bins and the real prefix batch
+builder. For a future synchronized direct probe, take
+`snapshot(image, candidate=True)` before the wave and after **each**
+native call. Pass the three samples to `check_prefix`. It requires
+exactly 39 new submissions in bin 52, then exactly 39 in bin 29.
+Other bins and J16 must stay fixed. A rollback, reset, serial 26/55
+fallback, reversed order, missing submission or changed image marker
+invalidates the evidence. Use `candidate=False` on each pinned control.
+
+The hooks count submissions after a successful CUDA launch check.
+Graph capture can increment them. Graph replay and completed output
+require independent observations. This local build covers one translation
+unit. The complete serving library, actual 35B trace, fresh J8 and J16
+screens, candidate selection, performance and answer checks remain open.
+The production watcher and deployed engine are unchanged.
+
+## 2026-12-23 · J16 after the live Y screen
+
+The [follow-up controller](../lab/portable_gpu/profile_live_chain.py)
+limits each locally journaled live-Y experiment to one J16 follow-up.
+The supervisor supplies its externally saved study, device, J8 review
+ID and J8 transport digest. The controller replays the original J8
+archive and checks each of 198 positions against both controls before
+creating any J16 journal. A tie, loss or absent case blocks the start.
+An earlier 18/18 on another card or under another study cannot fill
+this slot.
+
+The [separate build](../lab/portable_gpu/profile_live_pair_build.py)
+reuses the pinned 298-row fixture, host oracle and both device functions.
+It adds a graph check and an untimed challenge to the two executables.
+After each case's direct launch, capture, eight warmups and 41 event
+measurements, the worker changes the destination map. It rotates each
+of 149 groups of 16 destinations by a nonzero offset derived from the
+challenge, then runs the captured graph once more. This replay never
+enters the speed comparison. The native code checks every destination
+and both guard regions. It returns 32 sampled values per case for an
+independent inverse lookup, along with the function tag, case, nonce
+and submission count. The challenge varies with the J8 review and
+receipt, board, study, program, block, order and control position.
+
+The [paired reader](../lab/portable_gpu/profile_live_pair.py) rechecks
+these samples against the ordinary scattered result, the raw clock
+bytes and the independent CPU oracle for all 3,661,824 values. All 54
+event series must be distinct. Each of the 18 paired comparisons must
+beat both controls. These checks assume a trusted worker and a separate
+transport digest. The reader samples the extra replay and cannot attest
+a hostile GPU host.
+
+Use the same private prefix overlay as V62. Build into a fresh path with
+`profile_live_pair_build.compile_workers(tree, previous, destination,
+libraries=...)`, using the pinned legacy J16 directory as `previous`.
+Then run `profile_live_pair.prepare(destination, worker)` and compare
+the result with `profile_live_chain.PIN`. Keep the old 298.host with
+the supervisor. Construct `Followup` with that directory as `fixture`,
+the new paired `worker`, and the J8 bundle, host directory, study,
+device, receipt and review ID. Persist the anchor returned by `begin`
+independently before using its six worker arguments. Capture the
+supervisor's separate digest before opening the archive. Keep the IDs
+returned by `capture` and `record` independently. `replay` verifies
+both journals, including after process restart. No provider or serving
+operation is part of these calls.
+
+Two CPU-only cross-builds produced identical stripped binaries and
+device images. The [focused tests](../tests/engine/test_profile_live_chain.py)
+exercise the generated C++ probe on a CPU substitute. The [offline
+fixture](../tests/engine/_live_chain_sim.py) blocks real subprocess
+and network calls and synthesizes the device frames. In fresh processes
+it tested a final J8 loss, a final paired tie and a complete synthetic
+pass. Even the pass denied serving. A deliberately wrong last float
+shared by every arm failed the arithmetic oracle despite consistent
+frame digests. These are control-flow tests only. No new GPU timing,
+35B service result or G2 was obtained.

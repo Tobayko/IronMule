@@ -219,11 +219,12 @@ def test_unconfirmed_withdrawal_forbids_restart(service, monkeypatch, fault):
 
 @pytest.mark.parametrize("change", [{"compact": 212}, {"prefill": {"enabled": False, "mode": "off"}},
                                     {"requests": {"failed": False, "completed": 9}}])
-def test_column_startup_receipts_are_distinct_from_live_counters(branch, monkeypatch, change):
+@pytest.mark.parametrize("receipt", ["column_canary", "prefix_canary"])
+def test_startup_receipts_are_distinct_from_live_counters(branch, monkeypatch, change, receipt):
     root, base, readings = branch
     memory = Memory(root)
     state = champion_store.load(memory, base)
-    initial = dict(readings[2], column_canary=[{"startup": True}])
+    initial = {**readings[2], receipt: [{"startup": True}]}
     normal = dict(readings[2], compact=250, requests={"failed": 0, "completed": 9, "cancelled": 1})
     snapshots = [normal, dict(normal, **change)]
     monkeypatch.setattr(trial_worker, "snapshot", lambda _: snapshots.pop(0))

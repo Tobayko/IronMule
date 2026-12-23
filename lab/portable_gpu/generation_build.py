@@ -14,7 +14,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from ironmule import arrival_policy, wave_policy
+from ironmule import arrival_policy, moe_codegen, wave_policy
 from ironmule._experience_store import encode, key_bytes, locked, sha
 
 from . import trial_worker
@@ -121,10 +121,28 @@ def _validate_binary(binary):
         raise ValueError("invalid native binary identity")
 
 
-def _dynamic(path):
-    output = subprocess.check_output(["readelf", "-d", "--", str(path)], text=True, timeout=15,
-                                     env={"PATH": os.defpath, "LC_ALL": "C"})
-    fields = re.findall(r"\((NEEDED|SONAME|RPATH)\).*?\[([^\]]+)\]", output)
+def _dynamic_sections(directory, names, *, symbols=False):
+    """One bounded readelf process per frozen inventory. Never reuse a previous result."""
+    if not names or any(not re.fullmatch(_LIB, name) for name in names) or len(set(names)) != len(names):
+        raise ValueError("invalid native ELF inventory")
+    flags = ["--dyn-syms", "--wide"] if symbols else []
+    listing = subprocess.check_output(["readelf", "-d", *flags, "--", *names], cwd=directory, text=True, timeout=15,
+                                      env={"PATH": os.defpath, "LC_ALL": "C"})
+    parts = re.split(r"(?m)^File: ([^\n]*)\n", listing)
+    # GNU readelf omits the header for a single file. Never assign a
+    # multiple-file output to libraries solely by their relative positions.
+    if len(names) == 1 and len(parts) == 1:
+        return [listing]
+    if parts[0].strip() or parts[1::2] != list(names):
+        raise ValueError("ambiguous native ELF sections")
+    return parts[2::2]
+
+
+def _dynamic(output):
+    fields = re.findall(r"(?m)^[ \t]*0x[0-9a-fA-F]+[ \t]+\((NEEDED|SONAME|RPATH)\)"
+                        r"[^\n\[]*\[([^\[\]\n]+)\][ \t]*$", output)
+    if len(fields) != len(re.findall(r"\((?:NEEDED|SONAME|RPATH)\)", output)):
+        raise ValueError("incomplete native ELF fields")
     if any(field == "RPATH" or "/" in name for field, name in fields):
         raise ValueError("unsafe ELF search path or dependency")
     sonames = [name for field, name in fields if field == "SONAME"]
@@ -133,16 +151,30 @@ def _dynamic(path):
     return sonames[0], [name for field, name in fields if field == "NEEDED"]
 
 
-def strategy_exports(build, plan, layout, *, width8=False):
+def strategy_exports(build, plan, layout, *, width8=False, scalar=None):
     """Reject stale Ninja output before loading a model. Live dispatch is checked separately."""
     library = _source_library(Path(build) / "bin", "libggml-cuda.so")
     listing = subprocess.check_output(["readelf", "--dyn-syms", "--wide", "--", str(library)],
                                       text=True, timeout=15, env={"PATH": os.defpath, "LC_ALL": "C"})
+    return _check_exports(library, listing, plan, layout, width8=width8, scalar=scalar)
+
+
+def _check_exports(library, listing, plan, layout, *, width8=False, scalar=None):
     names = {"ironmule_layout_calls", "ironmule_layout_sha256", "ironmule_strategy_json", "ironmule_short_mmq_calls"}
     columns = {"ironmule_width_stripe", "ironmule_striped_calls", "ironmule_mmvq_policy"}
     names.update(columns)
+    # The isolated arithmetic oracle checks the common exports. The builder
+    # and frozen HTTP worker separately require the selected telemetry ABI.
+    if scalar is not None or not moe_codegen.scalar_plan(plan):
+        names.add("ironmule_scalar_mmvq_calls")
     names.add("ironmule_width8_calls")
     expected = set()
+    if scalar is not None and type(scalar) is not bool:
+        raise ValueError("invalid scalar MMVQ verification")
+    if scalar:
+        if not moe_codegen.scalar_plan(plan) or width8 or layout is not None:
+            raise ValueError("unbound scalar MMVQ export")
+        expected.add("ironmule_scalar_mmvq_calls")
     if width8:
         if plan is None:
             raise ValueError("width8 requires a strategy image")
@@ -176,10 +208,37 @@ def strategy_exports(build, plan, layout, *, width8=False):
     return sorted(found)
 
 
-def _aliases(directory, binary):
+_NO_CHECK = object()
+
+
+def _split_listing(section):
+    """Do not treat a truncated symbol listing as a control with no strategy."""
+    parts = re.split(r"(?m)^Symbol table '\.dynsym' contains ([0-9]+) entries:\n", section)
+    if len(parts) != 3:
+        raise ValueError("missing or ambiguous dynamic symbol table")
+    dynamic, count, listing = parts
+    lines = listing.rstrip("\n").splitlines()
+    if (len(lines) < 2 or lines[0].split() != ["Num:", "Value", "Size", "Type", "Bind", "Vis", "Ndx", "Name"]
+            or len(lines) - 1 != int(count) or any(
+                not line.lstrip().startswith(f"{i}:") or len(line.split()) < 7
+                for i, line in enumerate(lines[1:]))):
+        raise ValueError("incomplete dynamic symbol table")
+    return dynamic, listing
+
+
+def _aliases(directory, binary, *, mixed_plan=_NO_CHECK):
     aliases = {}
-    for name in sorted(binary):
-        soname, dependencies = _dynamic(directory / name)
+    names = sorted(binary)
+    mixed = mixed_plan is not _NO_CHECK
+    if mixed and "libggml-cuda.so" not in binary:
+        raise ValueError("missing mixed CUDA library")
+    sections = _dynamic_sections(directory, names, symbols=mixed)
+    for name, section in zip(names, sections, strict=True):
+        if mixed:
+            section, symbols = _split_listing(section)
+            if name == "libggml-cuda.so":
+                _check_exports(directory / name, symbols, mixed_plan, None, scalar=moe_codegen.scalar_plan(mixed_plan))
+        soname, dependencies = _dynamic(section)
         matched = _VERSIONED.fullmatch(soname)
         if matched is None or matched[1] != name:
             raise ValueError("ELF SONAME does not match binary identity")
@@ -209,7 +268,7 @@ def _destination(state, binary):
     return Path(state).resolve() / "builds" / sha(encode(binary))
 
 
-def _verified(destination, binary):
+def _verified(destination, binary, *, mixed_plan=_NO_CHECK):
     directory = destination / "bin"
     for path in (destination.parent, destination, directory):
         _private(path)
@@ -217,7 +276,7 @@ def _verified(destination, binary):
         path = directory / name
         if not stat.S_ISREG(path.lstat().st_mode) or _digest(path) != digest:
             raise ValueError(f"frozen native binary changed: {name}")
-    aliases = _aliases(directory, binary)
+    aliases = _aliases(directory, binary, mixed_plan=mixed_plan)
     if {entry.name for entry in directory.iterdir()} != binary.keys() | aliases.keys():
         raise ValueError("unexpected frozen native library inventory")
     for alias, target in aliases.items():
@@ -298,7 +357,8 @@ def worker(state, scope, model, root, *, candidate: bool, timeout: float):
         if candidate:
             strategy = scope["strategy"]
     destination = _destination(state, binary)
-    directory = _verified(destination, binary)
+    checks = {"mixed_plan": strategy} if "mixed_decode" in scope["runtime"] else {}
+    directory = _verified(destination, binary, **checks)
     grouped = candidate and scope["runtime"]["group_equal_prompts"]
     overrides = {"LLAMA_CPP_LIB_PATH": str(directory), "LD_LIBRARY_PATH": str(directory),
                  "GGML_BACKEND_PATH": None,
@@ -306,6 +366,14 @@ def worker(state, scope, model, root, *, candidate: bool, timeout: float):
                  "IRONMULE_GGML_PREFILL_BATCH": str(int(grouped)),
                  **{key: str(strategy[flag]) if strategy is not None and flag in strategy else None
                     for flag, key in trial_worker.STRATEGY_ENV.items()}}
+    if "mixed_decode" in scope["runtime"]:
+        # Same independent model read for the original, G1 and its successor.
+        overrides["IRONMULE_MOE_LOAD"] = "pinned-gguf-v1"
+        scalar = moe_codegen.scalar_plan(strategy)
+        if scalar:
+            if "paired_prefix" not in scope["runtime"] or not grouped:
+                raise ValueError("scalar MMVQ requires a profiled candidate")
+            overrides["IRONMULE_MOE_SCALAR_ROWS"] = str(strategy["rows"])
     if strategy and strategy.get("lead") == 3:
         from . import wave_watch
 
@@ -348,6 +416,18 @@ def worker(state, scope, model, root, *, candidate: bool, timeout: float):
 
         if profile_watch.assigned(scope) and strategy:
             overrides["IRONMULE_PROFILE_WAKE"] = scope["runtime"]["fifo_wake"]
+    if "paired_prefix" in scope["runtime"]:
+        from . import profile_watch
+
+        if profile_watch.assigned(scope) and strategy:
+            if not grouped:
+                raise ValueError("prefix trial needs grouped prompts")
+            overrides.update(IRONMULE_PROFILE_PREFIX=scope["runtime"]["paired_prefix"],
+                             IRONMULE_PROFILE_SHORT=scope["runtime"]["short_wave"],
+                             IRONMULE_PROFILE_PAIR=scope["runtime"]["profile_pair"]["panel"],
+                             IRONMULE_PROFILE_MMQ=scope["runtime"]["profile_mmq"]["panel"])
+        else:
+            overrides.update(IRONMULE_PROFILE_SHORT=None, IRONMULE_PROFILE_PAIR=None, IRONMULE_PROFILE_MMQ=None)
     with trial_worker.worker(model, root, candidate=candidate, timeout=timeout, overrides=overrides) as url:
         actual = trial_worker.snapshot(url)
         if actual.get("native") != {key: binary[name] for key, name in NATIVE.items()}:

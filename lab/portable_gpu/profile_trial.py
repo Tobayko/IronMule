@@ -25,6 +25,16 @@ WAKE_AFTER_NS = 1797967196064014090
 BEFORE_VERSION = "j8-j16-before-v1"
 BEFORE = "fifo-before-v1"
 BEFORE_AFTER_NS = 1797975808815918819
+PREFIX_VERSION = "j8-j16-prefix-v1"
+PREFIX = "paired-prefix-v1"
+PREFIX_AFTER_NS = 1797983589936969513
+PREFIX_HEADER = "aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
+PREFIX_BUILD = "1277a374304c1e34d148e10a1a3bb8ed3dc3110ac24118cb1355949fc030cdda"
+PREVIOUS_BEFORE = (
+    "b2ff4dde4f4e10e53b56741174fa8cc48088c5debd481917141c4b6bd96f9c3b",
+    "8cf6201d9445a08292502bd87fe5815171ec01cfbb7984d97dc8fd2ca004776a",
+)
+HISTORICAL_ROWS = (62, 110, 31, 26, 55, 60, 35, 30, 27, 52)
 PREVIOUS_DUAL = ("b3b894b7e148d7e4a1435564a2b1cf189ced0cb25fde855112a300bb98912f8d",
                  "c07139cd7f0466a669908e359c61c9d417f248a30fa561a550bb76486462acab")
 SHORT_HISTORY = Path(__file__).with_name("results") / "rtx-a6000-short-history-20261222.json"
@@ -74,7 +84,7 @@ def regression_rows():
         if sha(raw) != digest:
             raise ValueError("changed MMQ history")
         data = json.loads(raw)
-        if data["build"] != PRIOR_BUILD or data["prompt_rows"] != list(profile_panel.LENGTHS):
+        if data["build"] != PRIOR_BUILD or data["prompt_rows"] != list(HISTORICAL_ROWS):
             raise ValueError("changed MMQ inputs")
         runs.extend(data["runs"])
     if [r["receipt"] for r in runs] != [PRIOR, REPEAT, THIRD]:
@@ -88,15 +98,21 @@ def regression_rows():
                 raise ValueError("incomplete MMQ evidence")
             for i, (a, b, aa) in enumerate(samples):
                 if b >= min(a, aa):
-                    sizes.add(profile_panel.LENGTHS[i // 6])
+                    sizes.add(HISTORICAL_ROWS[i // 6])
         failed.append(sizes)
     return set.intersection(*failed)
 
 
-def nominate(local):
+def nominate(local, *, prefix=False):
     """Only the new implementation can advance. Retain every prior loss."""
-    if local["receipt"] in HISTORICAL or local["build"] != BUILD:
+    excluded = HISTORICAL
+    if prefix:
+        excluded += PREVIOUS_DUAL + PREVIOUS_SHORT + PREVIOUS_WAKE + PREVIOUS_BEFORE
+    if local["receipt"] in excluded or local["build"] != (PREFIX_BUILD if prefix else BUILD):
         raise ValueError("stale panel or changed MMQ inputs")
+    if (profile_panel.LENGTHS != (HISTORICAL_ROWS + (29,) if prefix else HISTORICAL_ROWS)
+            or profile_repeat.CELLS != (198 if prefix else 180)):
+        raise ValueError("wrong isolated grid or comparison count")
     if not regression_rows():
         raise ValueError("missing common MMQ regression")
     current = local["summary"][MODE]
@@ -187,13 +203,40 @@ def before_advice(timing, service, waves):
     return BEFORE if lost and 2 * early > lost else None
 
 
-def validate(entry, hardware, *, short=False, wake=False, before=False):
-    version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
+def prefix_sources():
+    """Verify the actual private imports, even when supplied via a separate build directory."""
+    from . import profile_binding, profile_overlap, profile_pair
+
+    modules = (profile_panel, profile_repeat, profile_pair, profile_binding)
+    paths = [Path(m.__file__) for m in modules]
+    pins = {
+        "profile_panel.py": "b7bc962cf2ffab29106c33cefadde2b556c63d72a1303508216dc6cb92ccd1aa",
+        "profile_repeat.py": "73607a1a00b472470b14936211037f3eac537fe23929e1c09fb9f7c4ea4a52f2",
+        "profile_pair.py": "50bf0c2cd8f41668e17b26adf05c8e86d5cb98ffff19dc04a729a29ff0c75428",
+        "profile_binding.py": "4878ee183c172032d2bc5950609e2823bb9c20efcc2a9870ec5dc8f995721b41",
+    }
+    if (any(p.is_symlink() for p in paths) or {p.name: sha(p.read_bytes()) for p in paths} != pins
+            or profile_binding.HEADER != PREFIX_HEADER or profile_panel.LENGTHS != HISTORICAL_ROWS + (29,)
+            or profile_repeat.CELLS != 198 or profile_pair_panel.CELLS != 18):
+        raise ValueError("unverified prefix build overlay")
+    return [*paths, Path(profile_overlap.__file__)]
+
+
+def _version(short, wake, before, prefix):
+    if prefix:
+        return PREFIX_VERSION
+    return BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
+
+
+def validate(entry, hardware, *, short=False, wake=False, before=False, prefix=False):
+    version = _version(short, wake, before, prefix)
     if (type(entry) is not dict or set(entry) != {"version", "header", "build", "panel", "device"}
             or entry["version"] != version
+            or (prefix and (not before or entry["panel"] in PREVIOUS_BEFORE))
             or (before and (wake or entry["panel"] in PREVIOUS_WAKE))
             or ((wake or before) and (not short or entry["panel"] in PREVIOUS_SHORT))
-            or entry["header"] != HEADER or entry["build"] != BUILD
+            or entry["header"] != (PREFIX_HEADER if prefix else HEADER)
+            or entry["build"] != (PREFIX_BUILD if prefix else BUILD)
             or (short and entry["panel"] in PREVIOUS_DUAL)
             or not DIGEST.fullmatch(entry["panel"]) or entry["panel"] in HISTORICAL
             or entry["device"] != hardware["device_sha256"] or not DIGEST.fullmatch(entry["device"])
@@ -202,9 +245,9 @@ def validate(entry, hardware, *, short=False, wake=False, before=False):
 
 
 @functools.lru_cache(maxsize=1)
-def _regrade(root, digest):
-    proof = profile_repeat.verify(root / "panel.zip", digest, root, spec_digest=BUILD)
-    if nominate(proof) != MODE:
+def _regrade(root, digest, prefix=False):
+    proof = profile_repeat.verify(root / "panel.zip", digest, root, spec_digest=PREFIX_BUILD if prefix else BUILD)
+    if proof["receipt"] != digest or nominate(proof, prefix=prefix) != MODE:
         raise ValueError("profile nominee did not win locally")
     return proof["hardware"]
 
@@ -224,8 +267,21 @@ def bind(args, base, digest):
     """Only a measured local requalification can open this trial."""
     root = Path(args.state).parent / "screening"
     archive = root / "panel.zip"
+    prefix = os.environ.get("IRONMULE_PROFILE_PREFIX")
+    if "paired_prefix" in base["runtime"] or prefix is not None and (
+            prefix != PREFIX or os.environ.get("IRONMULE_PROFILE_BEFORE") != BEFORE
+            or getattr(args, "action", None) == "learn" and time.time_ns() < PREFIX_AFTER_NS):
+        raise ValueError("unbound or premature prefix trial")
+    if prefix:
+        from . import profile_overlap
+
+        prefix_sources()
+        advice = profile_overlap.advise()
+        if not advice or advice["candidate"] != "paired-prefix":
+            raise ValueError("missing historical prefix nomination")
+    build = PREFIX_BUILD if prefix else BUILD
     if (not DIGEST.fullmatch(digest) or archive.is_symlink() or archive.stat().st_size > 32 << 20
-            or sha(archive.read_bytes()) != digest or sha((root / "panel.json").read_bytes()) != BUILD
+            or sha(archive.read_bytes()) != digest or sha((root / "panel.json").read_bytes()) != build
             or getattr(args, "layout_traces", None) is not None
             or any(key in base["runtime"] for key in ("width8", "width_search", "stagger_dispatch", "burst_counterprobe"))):
         raise ValueError("changed panel or conflicting CUDA protocol")
@@ -247,22 +303,23 @@ def bind(args, base, digest):
                                or before_advice(TIMING.read_bytes(), WAKE_RESULT.read_bytes(),
                                                 WAKE_WAVES.read_bytes()) != before):
         raise ValueError("unbound or premature pre-send trial")
-    version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
-    entry = {"version": version, "header": HEADER, "panel": digest,
-             "build": BUILD, "device": hw["device_sha256"]}
-    validate(entry, hw, short=bool(short), wake=bool(wake), before=bool(before))
-    if hw.get("arch") != "x86_64" or _regrade(root, digest) != {k: v for k, v in hw.items() if k != "arch"}:
+    version = _version(short, wake, before, prefix)
+    entry = {"version": version, "header": PREFIX_HEADER if prefix else HEADER, "panel": digest,
+             "build": build, "device": hw["device_sha256"]}
+    validate(entry, hw, short=bool(short), wake=bool(wake), before=bool(before), prefix=bool(prefix))
+    if hw.get("arch") != "x86_64" or _regrade(root, digest, bool(prefix)) != {k: v for k, v in hw.items() if k != "arch"}:
         raise ValueError("device changed after isolation")
     pair_root = root.parent / "pair"
     pair_archive = pair_root / "panel.zip"
     pair = os.environ.get("IRONMULE_PROFILE_PAIR", "")
     if (not DIGEST.fullmatch(pair) or pair in HISTORICAL or pair == digest
+            or (prefix and pair in PREVIOUS_BEFORE)
             or (short and pair in PREVIOUS_DUAL)
             or ((wake or before) and pair in PREVIOUS_SHORT) or (before and pair in PREVIOUS_WAKE)
             or pair_archive.is_symlink() or pair_archive.stat().st_size > 20 << 20
             or sha(pair_archive.read_bytes()) != pair
             or sha((pair_root / "panel.json").read_bytes()) != PAIR_BUILD
-            or _regrade_pair(pair_root, pair) != _regrade(root, digest)):
+            or _regrade_pair(pair_root, pair) != _regrade(root, digest, bool(prefix))):
         raise ValueError("wrong paired MMQ panel or changed device")
     base["runtime"].update(profile_mmq=entry, profile_pair={"build": PAIR_BUILD, "panel": pair})
     if short:
@@ -271,6 +328,8 @@ def bind(args, base, digest):
         base["runtime"].update(fifo_wake=wake, wake_costs=costs)
     if before:
         base["runtime"]["before_send"] = before
+    if prefix:
+        base["runtime"]["paired_prefix"] = prefix
 
 
 def _regroup_probe(engine, role):
@@ -329,7 +388,7 @@ def _short_probe(engine, tokenizer, role, timings, *, clock=time.monotonic_ns):
     return answers
 
 
-def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
+def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None, prefix_dispatch=None):
     """Add graded 2+14 and 7+9 completions to the direct screening fingerprint."""
     from ironmule.ggml_binary import loaded_objects
     from ironmule_product.ggml_bridge import _cuda_image
@@ -337,6 +396,16 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
     from . import kernel_profile, paired_35b
 
     role, expected = os.environ["IRONMULE_J8_PROBE"].split("/")
+    prefix = os.environ.get("IRONMULE_PROFILE_PREFIX")
+    if prefix is not None and (
+            prefix != PREFIX or short_wave is None or staggered is None
+            or type(engine.profile_prefix_steps) is not int or engine.profile_prefix_steps
+            or engine._profile_prefix is not False):
+        raise ValueError("unbound direct prefix trial")
+    split_candidate = bool(prefix) and role == "candidate"
+    if ((prefix_dispatch is not None) != split_candidate
+            or split_candidate and (type(prefix_dispatch) is not dict or prefix_dispatch)):
+        raise ValueError("wrong prefix evidence destination")
     if (role not in ("control", "candidate") or not DIGEST.fullmatch(expected) or
             loaded_objects(engine.L.llama_cpp._lib).get("backend/CUDA") != expected):
         raise ValueError("wrong frozen library")
@@ -355,15 +424,19 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
             raise ValueError("missing J16 execution on paired workloads")
         marker.argtypes, marker.restype = [], ctypes.c_char_p
         calls.argtypes, calls.restype = [], ctypes.c_uint64
-        if marker() != HEADER.encode("ascii"):
+        if marker() != (PREFIX_HEADER if prefix else HEADER).encode("ascii"):
             raise ValueError("wrong J8 kernel")
     regroup = staggered is not None and _regroup_probe(engine, role)
+    if split_candidate and not regroup:
+        raise ValueError("prefix trial requires a no-gather burst plan")
     if short_wave is not None:
         if (staggered is None or os.environ.get("IRONMULE_PROFILE_SHORT") != SHORT_WAVE
                 or os.environ.get("IRONMULE_MOE_ORDERED") != "0" or engine.profile_short_steps):
             raise ValueError("unbound direct short wave")
         if role == "candidate":
             engine.enable_profile_short()
+            if split_candidate:
+                engine.enable_profile_prefix()
     answers = []
     for seed, case in zip(paired_35b.SEEDS, ("2+14", "7+9"), strict=True):
         tasks, split = kernel_profile.panel(seed)[case]
@@ -373,9 +446,11 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
         before = calls() if calls is not None else 0
         kwargs = {"staggered": staggered} if staggered is not None else {}
         rows = kernel_profile._run(engine, tokenizer, tasks, split, prompts, **kwargs)
+        if prefix and (type(engine.profile_prefix_steps) is not int or engine.profile_prefix_steps):
+            raise ValueError("prefix credited outside the last two requests")
         if regroup:
-            prefix = [len(ids) for ids in prompts[:split]]
-            expected_regroups = int(split == 7 and 1 < len(set(prefix)) < len(prefix))
+            lengths = [len(ids) for ids in prompts[:split]]
+            expected_regroups = int(split == 7 and 1 < len(set(lengths)) < len(lengths))
             if type(engine.profile_regroups) is not int or engine.profile_regroups != expected_regroups:
                 raise ValueError("missing or unexpected staggered regroup")
         if paired is not None and paired() != copy_calls:
@@ -390,6 +465,13 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None):
     if short_wave is not None:
         before = calls() if calls is not None else 0
         answers.append(_short_probe(engine, tokenizer, role, short_wave))
-        if paired is not None and (paired() != copy_calls or calls() - before != 78):
-            raise ValueError("unexpected short-wave MMQ dispatch")
+        if paired is not None:
+            j8, j16 = calls() - before, paired() - copy_calls
+            if j16 or j8 != 78:
+                raise ValueError("unexpected short-wave MMQ dispatch")
+        if prefix and (type(engine.profile_prefix_steps) is not int
+                       or engine.profile_prefix_steps != int(split_candidate)):
+            raise ValueError("unconfirmed direct prefix execution")
+        if split_candidate:
+            prefix_dispatch.update(steps=engine.profile_prefix_steps, j8=j8, j16=j16)
     return sha(encode([digest, answers]))

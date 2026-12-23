@@ -18,6 +18,14 @@ SHORT_VERSION = "j8-j16-short-v1"
 WAKE_VERSION = "j8-j16-wake-v1"
 BEFORE_VERSION = "j8-j16-before-v1"
 BEFORE = "fifo-before-v1"
+PREFIX_VERSION = "j8-j16-prefix-v1"
+PREFIX = "paired-prefix-v1"
+PREFIX_HEADER = "aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
+PREFIX_BUILD = "1277a374304c1e34d148e10a1a3bb8ed3dc3110ac24118cb1355949fc030cdda"
+PREVIOUS_BEFORE = (
+    "b2ff4dde4f4e10e53b56741174fa8cc48088c5debd481917141c4b6bd96f9c3b",
+    "8cf6201d9445a08292502bd87fe5815171ec01cfbb7984d97dc8fd2ca004776a",
+)
 PREVIOUS_WAKE = (
     "57a5097d34c17e1beda2216443e9d06dc9642158bf010fc6502d7cc0edc73ed0",
     "6c07ea397edf1ef7cbb3af10d49bc552653d533527613363cc66501ef073a01a",
@@ -49,6 +57,7 @@ PAIR_FIELD = "profile_pair_calls"
 PAIR_PANEL = "profile_pair_panel"
 REGROUP_FIELD = "profile_pair_regroups"
 SHORT_FIELD = "profile_pair_short"
+PREFIX_FIELD = "profile_pair_prefix"
 LAYERS = 39
 
 
@@ -61,12 +70,14 @@ class Activation(NamedTuple):
 def assigned(scope):
     runtime = scope.get("runtime")
     if not isinstance(runtime, dict) or {
-            "profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send"}.isdisjoint(runtime):
+            "profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send",
+            "paired_prefix"}.isdisjoint(runtime):
         return False
     receipt = runtime.get("profile_mmq")
     hardware = scope["hardware"]
+    prefix = "paired_prefix" in runtime
     if (type(receipt) is not dict or set(receipt) != {"version", "header", "build", "panel", "device"}
-            or receipt["build"] != BUILD
+            or receipt["build"] != (PREFIX_BUILD if prefix else BUILD)
             or not all(type(receipt[k]) is str and DIGEST.fullmatch(receipt[k]) for k in ("panel", "device"))
             or hardware.get("gpu") != "NVIDIA RTX A6000" or hardware.get("cc") != "8.6"
             or receipt["device"] != hardware.get("device_sha256") or "width8" in runtime):
@@ -74,6 +85,8 @@ def assigned(scope):
     short = "short_wave" in runtime
     wake = "fifo_wake" in runtime
     before = "before_send" in runtime
+    if prefix and (not before or runtime["paired_prefix"] != PREFIX):
+        raise ValueError("unbound paired prefix")
     if before and (runtime["before_send"] != BEFORE or wake or not short):
         raise ValueError("unbound pre-send admission")
     if (wake != ("wake_costs" in runtime) or wake and (
@@ -98,8 +111,11 @@ def assigned(scope):
         if before:
             excluded += PREVIOUS_WAKE
         version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
+        if prefix:
+            version = PREFIX_VERSION
+            excluded += PREVIOUS_BEFORE
         if (receipt["version"] != version
-                or receipt["header"] != HEADER or receipt["panel"] in excluded
+                or receipt["header"] != (PREFIX_HEADER if prefix else HEADER) or receipt["panel"] in excluded
                 or type(pair) is not dict or set(pair) != {"build", "panel"} or pair["build"] != PAIR_BUILD
                 or type(pair["panel"]) is not str or not DIGEST.fullmatch(pair["panel"])
                 or pair["panel"] in excluded or pair["panel"] == receipt["panel"]):
@@ -139,9 +155,12 @@ def _reading(state, runtime, *, regroup=False):
         expected.add(REGROUP_FIELD)
     if "short_wave" in runtime:
         expected.add(SHORT_FIELD)
+    if "paired_prefix" in runtime:
+        expected.add(PREFIX_FIELD)
     pair = prefill.get(PAIR_FIELD, 0)
     deferrals = prefill.get(REGROUP_FIELD, 0)
     short = prefill.get(SHORT_FIELD, 0)
+    prefix = prefill.get(PREFIX_FIELD, 0)
     if (fields != expected or prefill[DIGEST_FIELD] != receipt["header"]
             or prefill[PANEL_FIELD] != receipt["panel"] or "width8_calls" in prefill
             or not {"calls", "prompts", "rows"} <= prefill.keys()
@@ -150,10 +169,11 @@ def _reading(state, runtime, *, regroup=False):
             or type(pair) is not int or not 0 <= pair < 2**63
             or type(deferrals) is not int or not 0 <= deferrals < 2**63
             or type(short) is not int or not 0 <= short < 2**63
+            or type(prefix) is not int or not 0 <= prefix <= short
             or state["argmax_on_device"] is not True or type(state["fallback"]) is not int or state["fallback"]
             or type(state["compact"]) is not int or not 0 <= state["compact"] < 2**63):
         raise ValueError("invalid MMQ profile snapshot")
-    return prefill[FIELD], pair, deferrals, short
+    return prefill[FIELD], pair, deferrals, short, prefix
 
 
 def snapshot(state, scope, name, count):
@@ -246,7 +266,7 @@ def _candidate(arm, seed, scope):
     prev = arm["before"]
     runtime = scope["runtime"]
     regroup = _regroup_enabled(scope)
-    calls, copies, deferred, short = _reading(prev, runtime, regroup=regroup)
+    calls, copies, deferred, short, prefix = _reading(prev, runtime, regroup=regroup)
     if deferred:
         raise ValueError("unexpected regroup during warmup")
     if short:
@@ -256,7 +276,7 @@ def _candidate(arm, seed, scope):
     for section in ("copy_waves", "quality_waves"):
         for wave in result[section]:
             now = wave["worker"]
-            new, copy, total, current = _reading(now, runtime, regroup=regroup)
+            new, copy, total, current, completed = _reading(now, runtime, regroup=regroup)
             delta, copy_delta = new - calls, copy - copies
             lengths = [r["prompt_tokens"] for r in wave["requests"]]
             size = len(lengths)
@@ -268,6 +288,13 @@ def _candidate(arm, seed, scope):
             rows = wave_watch._delta(before, after, "rows", sum(lengths))
             if prompts != 2*pairs or not wave_watch._group_shapes(lengths, pairs, 0, rows):
                 raise ValueError("impossible MMQ profile group")
+            # Serial short-first also submits 78 J8 launches. Only the extra
+            # worker delta distinguishes the two compact prefix completions.
+            if completed != prefix and (
+                    completed - prefix != 1 or section != "quality_waves" or lengths != [55, 26]
+                    or current - short != 1 or total != deferred or pairs or rows
+                    or delta != 2 * LAYERS or copy_delta):
+                raise ValueError("unmatched prefix dispatch")
             if section == "copy_waves":
                 if delta or total or current or set(lengths) != {149}:
                     raise ValueError("unexpected MMQ profile copy activation")
@@ -287,9 +314,9 @@ def _candidate(arm, seed, scope):
                 if "short_wave" in runtime:
                     shorts.append(current - short)
                 mixed.append(delta)
-            calls, copies, deferred, short, prev = new, copy, total, current, now
+            calls, copies, deferred, short, prefix, prev = new, copy, total, current, completed, now
     final = _reading(arm["after"], runtime, regroup=regroup)
-    if final != (calls, copies, deferred, short) or encode(arm["after"]) != encode(prev):
+    if final != (calls, copies, deferred, short, prefix) or encode(arm["after"]) != encode(prev):
         raise ValueError("MMQ profile final wave differs from end snapshot")
     return mixed, paired, regroups, shorts, missing or ("profile_pair" in runtime and not any(paired))
 
@@ -310,6 +337,7 @@ def _inspect(archive):
                     or parent["runtime"].get("short_wave") != runtime.get("short_wave")
                     or parent["runtime"].get("fifo_wake") != runtime.get("fifo_wake")
                     or parent["runtime"].get("before_send") != runtime.get("before_send")
+                    or parent["runtime"].get("paired_prefix") != runtime.get("paired_prefix")
                     or encode(parent["runtime"].get("wake_costs")) != encode(runtime.get("wake_costs"))
                     or "profile_pair" in parent["runtime"] and "profile_pair" not in runtime):
                 raise ValueError("missing MMQ profile G1 controls")
