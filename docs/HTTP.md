@@ -127,6 +127,41 @@ the address it prints.
 python -m ironmule_product.live_view --progress /path/to/benchmark-progress.json --port 8787
 ```
 
+## Live dashboard
+
+Keep `ironmule start` running. On the same computer, wait for **Chat ready**
+and use the address printed by that process. Select **Live monitor** in the
+chat or append `/live` to the server origin. For instance, if chat opens at
+`http://127.0.0.1:8080/`, use [the local dashboard](http://127.0.0.1:8080/live).
+With `--port 0` the port can change after each restart.
+
+- **Connection refused** usually means the worker is still starting,
+  the command stopped, or the browser is on a different computer.
+  A link to 127.0.0.1 always reaches the computer running the browser.
+  A link in a GitHub README cannot start a server.
+- **Sign in** asks for the server API key when the measurement endpoint
+  returns HTTP 401. Use the key for this process. Keep keys out of URLs,
+  screenshots and saved reports. The page itself has no measurements
+  until the protected request succeeds.
+- **No samples yet** can be normal. Send a message in chat, open the
+  inference tab and allow two seconds for an update. The monitor polls
+  `/v1/ironmule/live`. Completed samples remain visible for the last
+  32 requests. Pausing updates leaves the server running.
+- **Still disconnected** after a restart can mean the page is polling the
+  old port. Reopen the link from the new chat. Use the benchmarks tab to
+  check recorded experiments separately from current requests.
+
+For a reproducible Linux CPU check, install the GGML backend, activate its
+environment and run the [restart probe](../lab/portable_gpu/gguf_restart.py)
+from a source checkout. It needs the pinned Qwen3 0.6B Q4_K_M file and an
+installed `ironmule` command. It uses private temporary state and loopback.
+It sends concurrent chat requests, rotates credentials and damages a single
+cached width decision. Expect the first local qualification to take minutes.
+
+```bash
+python -m lab.portable_gpu.gguf_restart /path/to/Qwen_Qwen3-0.6B-Q4_K_M.gguf
+```
+
 ## Concurrency
 
 Requests are **queued, not rejected while busy**. The queue depth is the mode's:

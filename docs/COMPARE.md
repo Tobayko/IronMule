@@ -309,3 +309,39 @@ and signature checks still apply. The session, both roots and the cache
 must belong to the same user. Do not copy the cache to another path.
 The agent, admission experience, traffic and grades stay separate. This
 option is off by default.
+
+## Reading the trade-offs without changing the worker
+
+The [trade-off reader](../lab/portable_gpu/paired_tradeoffs.py) requires a
+complete fixed-capacity comparison. On a CPU, pass the recorded W4
+calibration, the shared-file run and, if available, the separate AWQ run.
+
+```bash
+python -m lab.portable_gpu.paired_tradeoffs "$CALIBRATION" "$GGUF_REPORT"
+python -m lab.portable_gpu.paired_tradeoffs "$CALIBRATION" "$GGUF_REPORT" --awq "$AWQ_REPORT" --hourly-usd 1
+```
+
+The example tariff of one US dollar per hour is an input you can change.
+At each load, the reader multiplies that price by total timed batch
+seconds and divides by 3,600 and by the actual number of output tokens
+in millions. This projects cost for continuous warm traffic. It excludes
+downloads, calibration, startup, grading, shutdown and idle time. It
+does not estimate an invoice. Separate grading prompts cannot identify
+how many timed requests satisfy an accuracy and latency contract together.
+Useful throughput and energy efficiency remain unknown.
+
+Within each panel, every same-load pair must match output lengths and stop
+reasons in all three rounds before the reader compares rates or waits.
+For the shared file, it independently checks the original decision for
+each round and load. It keeps these results separate from the stronger
+`faster_on_all_metrics` test and from G2.
+
+At each load the reader also asks whether either engine dominates the
+other on all the recorded dimensions. It checks each pair's output rate,
+request rate, median and p95 first-text delay and every graded answer by
+identity. For the shared GGUF it includes median and p95 time per output
+token and p95 first and longest streaming gaps. Censored streams leave
+that frontier unknown. One engine dominates only if it never loses a
+comparison and wins at least one. Both may stay on the Pareto frontier
+when the best choice depends on what the user values. This descriptive
+frontier grants no permission to serve.

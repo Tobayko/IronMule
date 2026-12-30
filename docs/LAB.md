@@ -16613,6 +16613,332 @@ This command reconstructs ownership, including the held-out ranks, and
 challenges the reviewer with incomplete and altered results. It requires
 neither model weights nor a GPU.
 
+### 2026-12-30 · Checking every gate and up projection
+
+**CPU arithmetic.** The [column experiment](../lab/portable_gpu/dream_projection_program.py)
+targets the Q4_K gate and up projections that occupied 178.307 ms of the
+588.798 ms inside the twelve 55 + 55 prefill windows on an RTX A6000.
+Those window times come from the [previous trace](PERFORMANCE_MODEL.md).
+They bound the opportunity inside those windows. No end-to-end change
+has been measured for the new program.
+
+The search constructs integer dot-product dependency graphs under a
+register budget. It chose four two-word chains with a tree of three adds
+for a three-accumulator budget. The C++20 scaffold fixes the Q4_K layout,
+the scatter rule and FP32 group order. The synthesized VNNI operations
+broadcast weight digits across 4, 8 or 16 columns of transposed signed
+activation words. The separate direct reference operates on the original
+unsorted ranks and signed groups. It uses no candidate tag or destination.
+
+| Checked on an AMD EPYC 9V74 with GCC 14.2 | Observation |
+| :--- | ---: |
+| Real Q4_K banks from the first MoE layer, gate and up | 2 × 144 MiB |
+| Synthetic panels, including eight held-out shapes | 16 |
+| Tokens and routed slots | 1,310 and 10,480 |
+| FP32 words per policy, including all 512 channels | 10,731,520 |
+| Mismatches for each of legacy, narrow, pair, both and native | 0 |
+| Paired scalar witnesses from the earlier host calculation | 64,512 |
+| Changed words on those witnesses when splitting the fused multiply-add | 852 |
+
+Both builds agreed, with and without the undefined-behavior and bounds
+sanitizers. Four corruptions of the descriptor or output assignment were
+rejected. The [numeric record](../lab/portable_gpu/results/q4k-host-projection-20261230.json)
+includes the generated source and binary digests. The inputs use real
+weights, synthetic activations and synthetic ranks. These data say
+nothing about actual device routes or the cost of transposing a tile.
+
+**Device protocol exercised with a simulated driver.** A stock kernel and
+its replacement can share a defect outside a partial scalar challenge.
+The [full check](../lab/portable_gpu/dream_projection_oracle.py) adds
+5,365,760 independent gate/up pairs in one read-only bank. It keeps the
+older sample and reuses the device scalar epilogue for the approximate
+exponential and division. An ordinary host exponential would have different
+rounding. All comparisons take place before timing. The original 400 MiB
+allocation bound, both controls and both orders remain in force.
+
+A [host rehearsal](../lab/portable_gpu/results/q4k-full-oracle-20261230.json)
+checked 392,985,088 bytes including guards, 770 launch argument lists,
+658 added untimed scalar calls and 43,026 calls in all. It traversed all
+5,280 timing windows using synthetic data from the simulated driver.
+The independent reader rejected 31 invalid records or protocol choices.
+An injected one-bit error shared by all arms outside the old scalar sample
+stopped the worker before timing. A damaged reference and a damaged guard
+each stopped it before the first launch. The expanded reader requires the
+actual full launch count. It rejects a record from the earlier protocol.
+
+To check the public bindings without private weights or CUDA, run
+
+```sh
+python -m pytest -n 0 tests/engine/test_dream_projection_program.py tests/engine/test_dream_projection_oracle.py tests/engine/test_dream_intervention.py
+```
+
+With the two pinned V284 files in the current directory and read-only
+private bank slices on Linux, `python -m lab.portable_gpu.dream_projection_check`
+takes the absolute gate and up paths in that order. The worker requires
+bubblewrap, GCC, AVX-512 VNNI and an executable private tmpfs. Compilation
+and each executable run in separate namespaces. The executable never sees
+the production files or the other program's output. No bank, projection
+buffer, user text or model file is included in the public record.
+
+A real RTX A6000 still has to execute the scalar epilogue and pass every
+numerical, timing and isolation check. The original driver initialization
+failure remains open. Even success in isolation would leave the full 35B
+service qualification against the fresh local G1 outstanding.
+
+### 2026-12-30 · Reusing one activation tile across both row halves
+
+**Isolated host experiment.** On an AMD EPYC 9V74, a paired dispatch
+packs columns twice when it gives two owners different halves of the output
+rows. The [new program](../lab/portable_gpu/dream_column_race.cpp) validates
+both tags but lets the first owner consume every row while its tile is still
+available. It can skip the second transpose. This assumes one CPU thread.
+Parallel GPU blocks may run concurrently and cannot use this saving directly.
+
+The generator considered the 8,558 integer trees in IronMule's reduction
+grammar. It assigned a dependency weight of three to each dot product and
+one to each add. It minimized the weighted depth plus the number of additions
+with three live accumulators. This reproduced the previously checked VNNI
+source. The numerical worker and the timer used GCC 14.2.0, C++20 and the
+same real gate and up banks as the [projection check](#2026-12-30--checking-every-gate-and-up-projection).
+The activations and ranks are synthetic.
+
+| Label | Work assigned |
+| --- | --- |
+| Legacy (A) | Eight lanes, including short tails |
+| Narrow | Four lanes for at most four live columns |
+| Pair | Join neighboring tiles, splitting ownership of the rows |
+| Both | Pair where possible, then apply narrow to remaining small groups |
+| Reuse | Both, with a single visit to each joined group |
+
+The first checked build exposed a partial output when a missing peer
+triggered a rejection. The parent refused it. Before timed collection the
+writer changed to release its transcript only after the last check. The
+instrumented preflight covered all 80 panel and program combinations and
+rejected the missing peer without returning any observations.
+
+The native worker ran on logical CPU 2. Clocks cover descriptor processing,
+transposition, the projection and guarded output writes. They exclude
+allocation of reusable arenas, tag generation, input loading, output hashing
+and model execution. After five warmups in each process, the worker used
+rounds 1–5 or 6–11 from a fixed randomized order. Every round covered all
+four alternatives against two separately executed A controls, in both
+A–B–A and B–A–A order. All 4,224 timed calls and 160 warmups must match
+the independent full output hashes. Work-equivalent options share actual
+dispatch and count only as repeated observations.
+
+For a strict result, the alternative must be faster at the median with no
+increase in nearest-rank p95 or maximum on either clock against either
+control in either order. Here p95 of eleven is the maximum. Each panel has
+eight checks per alternative. The table gives the least favorable change
+in median duration among the eight, then the median across distinct panels
+in the group. Negative numbers mean less time. Pass counts include the tail
+requirements.
+
+| Setting | 52 tokens | 110 tokens | New shapes |
+| :--- | ---: | ---: | ---: |
+| Narrow | +6.18%, 0/4 | +5.01%, 0/4 | +5.52%, 0/8 |
+| Pair | Same work | -1.18%, 0/4 | -8.45%, 1/4 |
+| Both | Same work | -4.71%, 2/4 | -14.46%, 1/4 |
+| Reuse | Same work | -4.17%, 1/4 | -16.64%, 2/4 |
+
+On the four 110-token histograms, combining the two changes passed on
+two inputs. Their least favorable median savings were 9.71% and 6.70%.
+Reusing the tile passed on one of four. On each input at least one of
+the direct checks against Both failed. The extra change has no
+general case for adoption. Narrow alone passed on none of the sixteen
+inputs. At 52 tokens, Pair ran exactly the control. Both and Reuse ran
+the same work as Narrow. This avoids counting nominal labels as additional
+discoveries.
+
+On the eight held-out shapes only two had a passing alternative. Reuse
+passed on both, but no version passed on every shape. These measurements
+apply to the particular synthetic inputs on this CPU. The four 110-token
+histograms are proxies for the two 55-token prompts. A 4.71% median time
+saving on this CPU operation cannot be applied to an A6000 prefill window.
+See the [independent choice comparison](PERFORMANCE_MODEL.md#does-a-host-cost-model-choose-better-experiments)
+for what the CPU model predicted before the eight new measurements.
+
+
+The [raw intervals, frozen rankings and diagnostics](../lab/portable_gpu/results/q4k-host-race-20261230.json)
+can be replayed on a CPU without the private input tensors.
+
+```sh
+python -m lab.portable_gpu.dream_column_replay
+```
+
+The clocks cover one isolated activation format. They do not measure costs
+on the production Q8_K path, CUDA kernel execution, request latency or G2.
+
+### 2026-12-30 · Generating a Q4_K scale decoder for one CPU core
+
+**Isolated arithmetic.** The [tile study](#2026-12-30--reusing-one-activation-tile-across-both-row-halves)
+found no single routing change that passed every input. This intervention
+keeps the original eight-column layout and changes how each weight row is
+decoded. The same EPYC core, full gate and up banks and synthetic inputs
+are used again. The worker stayed on logical CPU 2. Other cores shared
+the host, including during local file checks. CPU affinity cannot exclude
+competition for shared caches, memory or host resources.
+These are familiar regression inputs. They provide no
+independent test of transfer.
+
+In the earlier study, the wall medians for the four 110-token controls
+were 203.49, 177.03, 187.21 and 180.16 ms, taking the median across control
+positions, orders and alternative blocks. Each input has 207–211 tiles
+and each tile visits 1,024 weight rows. A 144-byte block needs sixteen
+coefficients rounded to half precision and converted back to float. If
+that conversion accounted for a fraction *f* of serial time, an eightfold
+speedup of just that part could save at most 7 × *f* / 8 before overhead.
+Its actual fraction is unknown. Shorter instruction sequences alone
+cannot establish the time saved.
+
+The [program synthesizer](../lab/portable_gpu/dream_factor_program.py)
+traces each of the 96 metadata bits from the scalar unpacker to the
+destination byte and bit. It groups them by displacement. The generated
+program uses shifts of zero, two and four bits with byte shuffles and
+masks. Within this instruction family one displacement per group requires
+at least three groups. Tests model the real sixteen-bit shift, including
+cross-byte interference. The other change rounds eight floats at a time,
+preserving the order of the dot products, fused multiply-add operations
+and additions. The numerical worker checks each input bit, signed
+multipliers and the full independent output digest.
+
+A is the original W8 projection. Each B groups the eight scale and minimum
+pairs by block. Blocked leaves both steps scalar. Shuffle vectorizes bit
+extraction. Packed vectorizes the conversion. Joint vectorizes both.
+Joint on all four 110-token inputs was the primary question fixed before
+timing. Every arm has two separately timed controls in both orders,
+eleven rounds and both wall and thread clocks. The same median, p95 and
+maximum vetoes apply. The experiment retains 4,224 timed calls and 160
+warmups separately. The table shows the median across inputs of the
+least favorable median time change per input. A minus sign means less
+time. Pass counts include every veto, including the slowest call.
+
+| CPU variant | 52 tokens | 110 tokens | Other lengths |
+| :--- | ---: | ---: | ---: |
+| Blocked | +3.20%, 0/4 | -0.96%, 0/4 | +5.97%, 0/8 |
+| Shuffle | +10.60%, 0/4 | +4.53%, 0/4 | +0.66%, 0/8 |
+| Packed | -19.06%, 2/4 | -9.38%, 3/4 | -17.56%, 4/8 |
+| Joint | -25.48%, 1/4 | -31.39%, 2/4 | -33.15%, 6/8 |
+
+
+**The primary condition failed.** Joint reduced the least favorable
+median by 25.52% to 35.85% across the four 110-token inputs. The median
+of those four changes was −31.39%. Only panels 5 and 6 passed every
+check. In the B–A–A order the second control vetoed panels 4 and 7 on
+both clocks. For panel 4 the slowest Joint call took 286.10 ms of
+wall time against 241.26 ms for that control. The corresponding CPU
+times were 284.84 and 240.84 ms. The timers alone cannot explain this
+difference. Packed passed three of four inputs at that length. Neither
+program passed all sixteen inputs. No configuration was adopted.
+
+The four-way comparison also shows why testing one change at a time
+can miss a promising combination. Match the clock, measurement order
+and control position, and divide each B median by its own A median.
+With scalar conversion, Shuffle lowered that ratio relative to Blocked
+in 55 of 128 comparisons. With packed conversion, Joint lowered it
+relative to Packed in 115 of 128. Relative to Shuffle, Joint lowered it
+in all 128. These are correlated contrasts within sixteen inputs. The
+stages cannot be assigned independent time savings. The measured study
+took 744.03 s including setup and parent checks.
+
+The [record](../lab/portable_gpu/results/q4k-host-factors-20261230.json)
+includes all clock pairs, source and binary digests, the numerical checks
+and the rejected malformed descriptor. The reader also shows contrasts
+with one factor changed at a time and the multiplicative interaction
+using each variant's own controls.
+
+```sh
+python -m lab.portable_gpu.dream_factor_host_report
+```
+
+This experiment does not run the inference service. The DS4 activations
+differ from the Q8_K production path. No reported saving can be applied
+directly to CUDA, TTFT, tokens per second or the G2 qualification.
+
+### 2026-12-30 · Learning different scale operations for different prefill branches
+
+Can the reader reduce the work of extracting Q4_K coefficients without
+adding register pressure or shortening the time between loading and
+using a value? The target is the gate and up projection during prefill.
+The whole family accounted for 178.307 ms across 588.798 ms in twelve
+archived 55 + 55 windows. Those measurements cannot isolate the time
+spent extracting coefficients.
+
+**Evidence from the offline SM86 compiler.** The original study stopped
+at fourteen duplicate template definitions in the combined translation
+unit. A probe-only repair had already produced eight machine images.
+Giving the two helpers distinct names in each generated reader reproduced
+all eight instruction streams. The
+[feedback reader](../lab/portable_gpu/dream_scale_feedback.py) reconstructs
+the earlier decisions, including each refusal. The second build contributes
+zero independent training examples.
+
+The [uniform panel](../lab/portable_gpu/results/q4k-scale-sm86-20261230.json)
+crosses byte extraction for positions 1 and 2 with preserving an existing
+packed pair of scales. Each change removed exactly four instructions in
+11 of its 12 matched loop comparisons. The seven changed images required
+121–125 registers against a limit of 118. Each also missed at least one
+load-use distance. No image qualified to advance.
+
+Dream checked each branch of every rejection, excluding unknown control
+flow, missed load distances and unchanged loops. It ranked ingredients by
+peak explicit register identifier, followed by fewer instructions and
+fewer references above the original peak. The peak identifier alone cannot tell us how many values are live.
+The selected combination uses a byte selector and preserves the packed
+pair above eight active columns, uses a different byte selector at five
+to eight columns and changes only the first selector at one to four.
+
+The [next panel](../lab/portable_gpu/results/q4k-phase-sm86-20261230.json)
+varies when this change applies in the paired branch. Its two unrolled
+iterations have different demands on registers. Program 2 was selected
+before compilation. The other two branches stay fixed in programs 1–4,
+6 and 7. Program 5 isolates the paired change.
+
+| Program | Paired branch change | Registers | Sites per loop, paired / single / folded | Initial decision |
+| --- | --- | ---: | --- | --- |
+| 0 | Original in all branches | 118 | 673 / 673 / 512 | Control |
+| 1 | Both iterations | 121 | 665 / 669 / 508 | Too many registers |
+| 2 | Late iteration | 118 | 669 / 669 / 508 | Advance to full build |
+| 3 | Early iteration | 123 | 669 / 669 / 508 | Too many registers |
+| 4 | Neither | 118 | 673 / 669 / 508 | Unchanged paired loop |
+| 5 | Late, other branches unchanged | 118 | 669 / 673 / 512 | Two unchanged loops |
+| 6 | Late, packed pair alone | 121 | 671 / 669 / 508 | Registers and load distance |
+| 7 | Late, byte selector alone | 120 | 671 / 669 / 508 | Too many registers |
+
+Program 2 retains lead distances of 24, 25 and 28 instructions and
+reduces both minimum and maximum path counts by 16 in every mode.
+The two individual changes in programs 6 and 7 both failed. The machine
+code shrinks from 44,160 to 44,032 bytes. These counts establish neither
+elapsed time nor a speedup for a model. Reconstruct the path decisions with
+
+```sh
+python -m lab.portable_gpu.dream_scale_feedback
+python -m lab.portable_gpu.dream_scale_phase_report
+```
+
+**Full build and isolated CPU replay.** In the full SM86 build, all 128
+other specializations were unchanged. The selected code kept the same
+nine parameters, 60-byte argument area and 118 registers. One risk
+remains in the paired branch. A second load had 38 instructions before
+use, down from 41, even though the shortest distance stayed the same.
+
+An isolated C++20 interpreter replayed the compiled instructions on 52
+synthetic inputs in six batches. The archived control and the new reader
+matched the independent reference on all 352,256 output words. The
+interpreter checked 4,194,304 weight accesses in each version. The
+count of issued instructions fell from 11,607,168 to 11,541,632 while
+the count of matrix multiply-accumulate lanes stayed at 8,388,608.
+These are simulated instruction counts. Timing, occupancy, numerical
+behavior on silicon and the effect on 35B inference remain unverified.
+
+The checker rejected 104 deliberately damaged programs and 139 changes
+to the evidence, including altered outputs, counters, listings and build
+records. The [replay record](../lab/portable_gpu/results/q4k-scale-replay-20261230.json)
+includes the two build receipts, case hashes and individual reasons.
+The [integrity check](../tests/engine/test_dream_scale_replay.py)
+regenerates the damaged program images from the published instructions.
+No generation was activated.
+
 ### 2026-12-30 · A40 restart changed the W4 table
 
 The memory limit let IronMule serve Qwen3-32B Q4_K_M after the

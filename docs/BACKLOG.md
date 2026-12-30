@@ -16,10 +16,13 @@ and answer quality preserved at each measured load against both reference server
 
 The [paired clock audit](PERFORMANCE_MODEL.md#where-the-55-token-pair-spent-time)
 puts the Q4 gate and up projections first for the 55 + 55 prefill on the
-recorded RTX A6000. Verify the proposed address calculation across every
-routed expert and tail before selecting a device candidate. Include
-the writer once and check numerical output on both sides of the
-activation. Leave the tile forecast and the learned ranker in research.
+recorded RTX A6000. The [full projection check](LAB.md#2026-12-30--checking-every-gate-and-up-projection)
+now covers all host words under five dispatch rules. The device rehearsal
+used simulated outputs. Resolve the isolated driver startup on the RTX
+A6000, check every fused result against the independent scalar epilogue
+and run both orders with unchanged guards. Reject any shared error or
+unverified launch. Include the descriptor writer in the follow-up CUDA
+profile. The tile forecast and the earlier probe ranker remain in research.
 Neither beat its simpler control on the full retained population.
 
 The [first complete A40 comparison](LAB.md#2026-12-30--a40-restart-changed-the-w4-table)
@@ -41,13 +44,15 @@ and the 41 timings per arm in both orders. The 29-row remainder still has
 the smallest J8 margin. Check high-percentile first-token latency as well
 as medians and throughput in the mixed wave and at two and four clients.
 
-V598 follow-up · Try a packed integer dot product on lightly used
-experts. Keep both output channels in the recorded arithmetic order.
-Charge setup, empty routes and all unaffected groups. Stop on any
-numerical or dispatch failure. Profile cache, alignment and concurrency
-before a new host qualification. Test a fallback for stale search
-history on future data. The eight lost inspections came from one family.
-A result on those eight cannot justify enabling the new policy.
+V598 follow-up · The [packed dot product](LAB.md#2026-12-30--checking-every-gate-and-up-projection)
+preserves the two FP32 channels on the synthetic activation panel. The
+new implementation vectorizes across columns on the CPU. The model's
+CPU backend uses a different activation layout. Check real inputs,
+packing cost, empty routes, alignment and cache behavior on the target
+backend before changing a server. Stop on any numerical or dispatch
+failure. Test the fallback for stale search history on future data. The
+eight lost inspections came from one family and are insufficient to
+enable the new policy.
 
 V590 follow-up · Check every live expert projection on the fresh CPU
 inputs. Rebind the actual permutation, table, packed activation and Q4

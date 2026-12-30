@@ -116,6 +116,49 @@ would be 1/16. That is insufficient for the existing simultaneous comparison
 against seven alternatives. Additional independent hosts would be needed for
 promotion. Replaying the same rows cannot create more independent observations.
 
+### Can a different final choice reduce regret?
+
+The [follow-up](../lab/portable_gpu/results/rtx-a6000-dream-rank-20261230.md)
+keeps the original learned search, including probes cut short by the clock.
+It changes only the choice among completed probes. All methods below saw the
+same rows at the same time. The comparison with the seven earlier controls
+keeps their own search orders and the same time limit.
+
+The [CPU ranker](../lab/portable_gpu/dream_rank_transfer.py) predicts how far
+each action would move the worst-axis log cost from the reference in the
+reverse pass. It removes each action's training mean, fits one regularized
+correction across eight input metrics and adds the mean back. The earlier
+V67 fit regularizes slopes and action offsets together. Another check uses
+the original forecasts for the cheapest setting on each metric across all
+six actions. An unopened action stays ineligible in every case.
+
+| Decision on the original search path | Excess log cost | Mean absolute prediction error | Reference choices out of 12 | Regressed on any axis |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 0.009739 | 0.012309 | 6 | 6 |
+| Earlier V67 fit | 0.008763 | 0.011483 | 5 | 6 |
+| Six forecast minima | 0.009739 | 0.012298 | 6 | 6 |
+| Training means alone | 0.009723 | 0.011766 | 12 | 0 |
+| Direct fit, one training host | 0.008755 | 0.014799 | 7 | 5 |
+| Direct fit, two training hosts | 0.010973 | 0.013825 | 9 | 2 |
+| Direct fit, four training hosts | 0.009723 | 0.011893 | 12 | 0 |
+
+**The new fit stays disabled.** Under the original clock the four-host
+fit never changed the decision made from the training means alone. Always
+keeping the reference avoided regressions by construction. The four-host
+fit lost to the average random search on mean loss and beat it on two of
+four hosts. Giving every search four completed probes reduced the fit's
+loss to 0.007183 versus 0.008835 for the original. It changed one decision
+from the reference and that choice regressed on at least one metric.
+These are retrospective checks on direct probes. None establishes a new
+HTTP generation or a token-rate gain.
+
+Reproduce the two clocks, the full comparison and the independent replay
+of the original decisions with
+
+```bash
+OPENBLAS_NUM_THREADS=1 python -m lab.portable_gpu.dream_rank_transfer_replay
+```
+
 ## Where the 55-token pair spent time
 
 Recompute the original counts and forecasts with
@@ -174,6 +217,152 @@ one device. It cannot certify transfer to a different device.
 Keep the tile model disabled. Its independent-token assumption and the
 transfer from three CPU layers to 39 GPU projections remain hypotheses.
 The data cannot show which assumption caused the error.
+
+## Does a host cost model choose better experiments?
+
+The [CPU tile study](LAB.md#2026-12-30--reusing-one-activation-tile-across-both-row-halves)
+compares four changes to a fixed eight-column control. Nominal labels can
+produce exactly the same ordered calls. The comparison collapses these to
+the first representative and excludes the control itself from search.
+
+The training block comprises four 52-token and four 110-token inputs. The
+first four have one distinct alternative each. The last four have four
+each. A separate set uses 2, 7, 17, 43, 65, 101, 171 and 256 tokens with
+independent synthetic assignments. Only four of these eight present a
+choice among distinct alternatives. The measurement program and selection
+rules were fixed before collecting training clocks. All candidate rankings,
+predicted ratios and the conditional coordinate search were saved before
+the first held-out timing.
+
+The CPU model forecasts candidate duration in units of control duration.
+Divide the number of 4-, 8- and 16-lane tiles by the number of original
+tiles. Count two paired half owners as one 16-lane tile and one extra
+packing operation. The 8-lane coefficient is one. For the other three,
+use a ridge penalty of 0.05 around 0.75, 1.5 and 0.04. Each training panel
+has equal total weight, divided among its distinct options. The response
+is the median of eight ratios, including slowdowns. Clip the two fitted
+tile costs to [0.125, 4] and the extra packing cost to [0, 1]. Report
+errors per panel so that panels with many alternatives cannot dominate.
+
+### Equal budgets on the held-out host inputs
+
+Every method can inspect at most two different proposals or the entire
+smaller search space. Each has 300 seconds per input across the measured
+candidate and both control calls. No additional device trials. This is
+a replay of the same observations. It excludes common preparation,
+warmups, fitting and hash verification. The random baseline averages
+all permutations. Grid search follows the table in the lab notes.
+Coordinate search tries narrow first and adds pairing if that passes.
+Otherwise it tries pairing alone. The fixed method ranks labels by mean
+training gain. Native-first starts with both, then reuse. The lane count
+method assumes half cost for four lanes and double for sixteen. The
+no-history equation uses the three initial coefficients unchanged.
+
+Gain is zero unless every required timing check passes. A passing option
+gets its least favorable median saving across both clocks, both orders
+and both controls. Regret is the gap to the largest such saving on that
+input. Lower is better. The primary metric is first-choice mean regret.
+A new policy must strictly improve that metric against every baseline,
+avoid losing successes, avoid increasing two-choice regret or regret
+on the four inputs with a choice, and match or improve the no-history
+mean absolute error.
+
+| Method | Regret after one | Regret after two | First probe passes | Time per success after two |
+| :--- | ---: | ---: | ---: | ---: |
+| Calibrated | 4.521 pp | 0.000 pp | 12.50% | 70.09 s |
+| No history | 0.000 pp | 0.000 pp | 25.00% | 70.09 s |
+| Lane count | 5.653 pp | 4.521 pp | 0.00% | 145.60 s |
+| Training only | 4.521 pp | 0.000 pp | 12.50% | 70.09 s |
+| Native first | 4.521 pp | 0.000 pp | 12.50% | 70.09 s |
+| Grid | 5.653 pp | 5.237 pp | 0.00% | 144.77 s |
+| Coordinate | 5.653 pp | 5.237 pp | 0.00% | 144.77 s |
+| Random | 3.853 pp | 2.380 pp | 12.50% | 94.98 s |
+
+Regret is in percentage points of control time. Time per success divides
+all charged time by the number of inputs with a success, including the
+cost of failed inputs in the numerator. The second probe is charged if
+available even after a first success. For random order the ratio uses
+the expected costs and expected count.
+
+**Keep the untrained equation as the offline reference.** Calibration
+reduced mean absolute ratio error from 0.15312 to 0.03976. Counting lanes
+alone gave 0.33339. The fitted costs were 0.97132, 1.36363 and zero.
+The zero penalty made Both and Reuse tie on all four inputs with a
+choice. The fixed tie rule put Both first. The untrained model ranked
+Reuse first. The learned first choice succeeded on one of eight inputs,
+the untrained first choice on two of eight. Random order had lower
+first-choice regret than the learned model. On just the four inputs with
+a choice, first-choice regret was 9.042 pp for calibration, 7.706 pp for
+random and zero for the untrained equation.
+
+Forecasting the average cost ratio misses a key part of this decision.
+For example, on panel 14 the median ratio across checks favored Both
+(0.67588) over Reuse (0.69571). Only Reuse passed all the controls and
+tail checks there. These results explain the ranking miss. They do not
+establish why individual tail times varied. A future study of tail risk
+needs fresh inputs. Reordering the same holdout would provide no new
+evidence.
+
+
+The [portable reader](../lab/portable_gpu/dream_column_replay.py)
+reconstructs the fit and the complete search replay. The model was tested
+on unknown routes on one CPU. It has no authority over serving, hardware
+transfer or the separate vLLM experiment.
+
+### Retain and recheck the experiment
+
+A private journal can link the arithmetic check, eight training observations,
+the frozen forecast, eight held-out observations and the final decision.
+The [importer](../lab/portable_gpu/dream_column_memory.py) reconstructs all
+nineteen records before one transaction. Each observation keeps both passing
+and failing comparisons and the cost of each alternative. Coefficients and
+the forecast precede the held-out records. The final record also links the
+signed prediction errors. Repeating the import adds no records.
+
+```sh
+journal=$(mktemp -d)
+python -m lab.portable_gpu.dream_column_memory "$journal" --import-archive
+python -m lab.portable_gpu.dream_column_memory "$journal"
+```
+
+These are imported observations even when the CPU name matches. Recall
+checks the content hashes, dependency order, full archive and derived
+decision. A missing dependency, changed byte or partial graph stops the
+import. Recovery uses a valid backup of the same journal. The conclusion
+authorizes zero trials and carries no local qualification. This preserves
+the measured rejection reasons without assuming their cause transfers.
+
+### Diagnose the frozen decisions
+
+Use the same journal to retrieve the position of each failed control,
+the tied forecasts and the decision loss for every held-out input.
+
+```sh
+python -m lab.portable_gpu.dream_column_memory "$journal" --explain
+```
+
+This retrospective view excludes the labels that produced duplicate work.
+The tail column covers p95 and the maximum, which coincide for eleven calls.
+A case counts once even if the same failure appeared on both clocks.
+
+| Distinct comparisons | Median only failed | Tail only failed | Both failed | Passed |
+| --- | ---: | ---: | ---: | ---: |
+| Training | 1 | 7 | 9 | 3 |
+| Held out | 2 | 7 | 7 | 4 |
+
+For panel 14, the first A in the A–B–A order vetoed Both. Its maximum
+wall time was 376.69 ms against 278.13 ms. CPU time also regressed on that
+check. The data cannot tell whether the excess came from a particular
+instruction, competition for resources or some other cause.
+
+For each order, clock and position, divide the ratio for Both by the
+product of the ratios for Narrow and Pair. These ratios use each variant's
+own control. A value below one means the combined change used less median
+time than predicted by independent multiplicative effects. Among eight
+panels with distinct alternatives, only panel 10 stayed below one in all
+eight comparisons. The other seven had mixed signs. These correlated
+observations justify testing tail risk on new inputs. They confer no
+hardware approval or additional search budget.
 
 ## What this leaves open for G2
 

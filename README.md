@@ -27,7 +27,7 @@
 
 </div>
 
-[Local dashboard](http://127.0.0.1:8080/live) · [Connect an app](#connect-an-app) · [Hardware support](#hardware-support) · [How the Pilot learns](#the-pilot) · [Benchmarks](#how-much-faster) · [HTTP API](docs/HTTP.md)
+[Local dashboard](http://127.0.0.1:8080/live) · [Connect an app](#connect-an-app) · [Hardware support](#hardware-support) · [How the Pilot learns](#the-pilot) · [IronMule vs. vLLM](#how-much-faster) · [HTTP API](docs/HTTP.md)
 
 ## Quick start
 
@@ -40,7 +40,7 @@ ironmule start
 
 If your shell cannot find `ironmule`, open a new terminal. On first use, confirm the suggested model download. Later starts use the first registered model.
 
-The chat opens at [http://127.0.0.1:8080](http://127.0.0.1:8080) after the hardware checks. Open [the live dashboard](http://127.0.0.1:8080/live) **on the machine running IronMule**. It shows the queue, first-token latency and the agent’s decisions. If port 8080 is busy, use `ironmule start --port 0` and append `/live` to the address it prints. Press `Ctrl+C` to stop.
+The chat opens at [http://127.0.0.1:8080](http://127.0.0.1:8080) after the hardware checks. Open [the live dashboard](http://127.0.0.1:8080/live) **on the machine running IronMule**. It shows the queue, first-token latency and the agent’s decisions. If port 8080 is busy, use `ironmule start --port 0` and append `/live` to the address it prints. Press `Ctrl+C` to stop. [Dashboard connection help](docs/HTTP.md#live-dashboard)
 
 **Already have a GGUF file?** With the [GGML backend installed](#serve-a-gguf-on-linux-cpu), pass the file directly. This skips model registration and download.
 
@@ -68,6 +68,10 @@ Choose one scheduling mode per worker. The [experience journal](docs/EXPERIENCE.
 Throughput is the total number of output tokens per second across all clients.
 Time to first token (TTFT) measures how long a client waits for the reply to start.
 A higher token rate can come with a longer wait.
+
+### IronMule vs. vLLM on one NVIDIA A40
+
+**The Qwen3-32B comparison was rejected.** Both engines completed all six loads in three rounds. One comparison used identical GGUF weights, the other used native AWQ on vLLM. IronMule selected five matrix shapes on the first launch and four after each restart. The two configurations cannot be scored as one. The [72 measurements and 1,296 answer grades](lab/portable_gpu/results/qwen3-32b-a40-drift-20261230.json) remain available for [auditing the rejection](docs/LAB.md#2026-12-30--a40-restart-changed-the-w4-table). A fixed memory ceiling still needs a fresh test on the GPU.
 
 ### Earlier Qwen3-32B measurements on NVIDIA L40S
 
@@ -277,6 +281,14 @@ An independent watcher compares the candidate with two fresh runs of the last qu
 After a hardware switch, previous results can suggest a first candidate. The new GPU must qualify it locally. When both comparison orders show a repeatable first-token slowdown at the same load, Dream can generate another CUDA layout. The [generation guide](docs/GENERATIONS.md) explains how to inspect a run or reopen a verified predecessor after a failure.
 
 The [GPU kernel profiler](docs/KERNEL_PROFILE.md) separates prompt processing from early decoding. It can nominate a repeated bottleneck for isolated CUDA experiments. An [offline comparison with random search](docs/KERNEL_PROFILE.md#does-the-trained-ranking-beat-random-search) found no consistent advantage for the existing reduction ranking. Neither measurement changes serving.
+
+The [kernel check](docs/LAB.md#2026-12-30--checking-every-gate-and-up-projection) used real 35B weights and synthetic routes. Five ways of distributing work across experts matched the CPU reference bit for bit. A simulated driver exercised the new checks. Device timing and G2 qualification remain open.
+
+In a [separate single-core test](docs/LAB.md#2026-12-30--reusing-one-activation-tile-across-both-row-halves), two of four 110-token inputs passed every timing check with a combination of narrower tiles and paired work. The trained cost model predicted durations more accurately. Its first choice passed on one of eight held-out inputs, compared with two for the untrained model. [Search comparison and decision](docs/PERFORMANCE_MODEL.md#does-a-host-cost-model-choose-better-experiments)
+
+A [second CPU experiment](docs/LAB.md#2026-12-30--generating-a-q4_k-scale-decoder-for-one-cpu-core) changed the way each block of weights was decoded. Across the four 110-token inputs, the median reduction in isolated projection time was 31.39% using each input’s least favorable median. The slowest calls vetoed two inputs. The server still uses its existing path.
+
+Dream also generated a [CUDA scale reader for 35B prefill](docs/LAB.md#2026-12-30--learning-different-scale-operations-for-different-prefill-branches). It compiled for SM86 with the same 118 registers. In a CPU replay, all 352,256 output words matched the reference across 52 synthetic inputs. GPU latency, throughput and G2 qualification remain unverified.
 
 Watch completed comparisons and pending trials in the [local Dream dashboard](docs/GENERATIONS.md#watch-a-study-locally). Run `python -m lab.portable_gpu.dashboard "$WORK/generations"` and open the loopback address it prints.
 
