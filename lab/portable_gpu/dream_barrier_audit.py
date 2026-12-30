@@ -109,8 +109,13 @@ def delta(a, b):
     }
 
 
-def assess(replay, http, serial):
+def assess(replay, http, serial, *, archived=False):
     fixed = play.mandate(http)
+    if archived:
+        from . import epyc_parent
+
+        need(sha(encode(replay) + b"\n") == PIN, "changed replay")
+        fixed["scope"] = epyc_parent.scope(fixed["scope"])
     need(
         encode({k: v for k, v in replay.items() if k != "waves"})
         == encode({"scope": sha(encode(fixed)), **p.plan.DENY})

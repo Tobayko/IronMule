@@ -3236,6 +3236,11 @@ def machine_key() -> str:
         binding["group_draft"] = 1
     if DRAFT_TAIL:
         binding["group_tail"] = {"version": 1, "rows": MAX_ROWS, "collective": COLLECTIVE}
+    if os.environ.get("IRONMULE_GGML_W4_PLAN") or os.environ.get("IRONMULE_W4") == "0":
+        # A stock retry may no longer recreate the failed generated library.
+        # Keep older aggregate gates and width trials out of that decision.
+        binding["w4_memory_policy"] = {"version": 1, "auto_attach": os.environ.get("IRONMULE_W4") != "0",
+                                       "packing": os.environ.get("IRONMULE_GGML_PACK") == "1"}
     if os.environ.get("IRONMULE_KG_LIB"):
         table = os.environ.get("IRONMULE_W4_TABLE")
         if table:

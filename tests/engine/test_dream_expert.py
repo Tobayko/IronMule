@@ -42,6 +42,24 @@ def test_replay_enforces_all_receipts_and_denies_deployment():
     assert all(0 < d["absolute_bound"] < 2**24 for d in fixed["cases"].values())
 
 
+def test_archived_scope_cannot_sign_a_new_experiment_or_hide_another_edit(monkeypatch):
+    stamp = study.collect.scope()
+    historical = study.epyc_parent.scope(stamp)
+    assert historical != stamp
+    with pytest.raises(ValueError, match="archived"):
+        study._current_scope({"scope": historical})
+    assert study._current_scope({"scope": stamp}) == stamp
+    name = "ironmule/ggml_engine.py"
+    with pytest.raises(ValueError, match="unknown"):
+        study.epyc_parent.scope({**stamp, name: "0" * 64})
+    current, old, _ = study.epyc_parent.REVISIONS[name]
+    monkeypatch.setitem(
+        study.epyc_parent.REVISIONS, name, (current, old, ((3238, 3242, b""),))
+    )
+    with pytest.raises(ValueError, match="ancestor"):
+        study.epyc_parent.scope(stamp)
+
+
 @pytest.mark.parametrize("file", study.PINS)
 def test_digest_rejects_modified_worker_receipt_or_binary(file):
     d = study.sealed()

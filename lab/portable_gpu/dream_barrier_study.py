@@ -57,8 +57,8 @@ def split(report):
 
 def replay():
     serial, http, worker = map(read, ("serial", "http", "worker"))
-    report = review.assess(http, serial)
-    result = audit.assess(worker, http, serial)
+    report = review.assess(http, serial, archived=True)
+    result = audit.assess(worker, http, serial, archived=True)
     need(
         sha(encode(report))
         == "ee14a7c6103ad29db896511e7fe918bd18ead0d3da74e5be35268b2ace508cdd"

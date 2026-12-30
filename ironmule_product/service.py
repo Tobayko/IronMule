@@ -276,6 +276,19 @@ class ProductService:
                 generation = self.backend.ggml_gate.get("kernel_generation")
                 if generation:
                     result["ggml"]["kernel_generation"] = generation
+                memory = self.backend.ggml_gate.get("w4_memory")
+                if memory:
+                    # The gate carries private bindings. Publish counts and the actual mode only.
+                    proposal = memory["proposal"]
+                    result["ggml"]["w4_memory"] = {
+                        "mode": proposal["mode"] if memory.get("library") else "stock",
+                        "repacked_bytes_at_start": meta.get("w4_repacked_bytes_at_start"),
+                        "proposed": {k: proposal[k] for k in (
+                            "mode", "initial_shapes", "retained_shapes", "initial_repack", "repack",
+                            "initial_physical", "physical", "workspace", "reserve", "kv", "width_limit",
+                            "initial_workspace", "free_bucket", "total", "model", "context", "gate_width", "other"
+                        ) if k in proposal},
+                    }
                 width = self.backend.ggml_gate.get("sequences")
                 if isinstance(width, dict):  # SEQ1: the width the engine chose on this machine, and why
                     result["ggml"]["sequences"] = {k: width.get(k) for k in ("sequences", "fitting", "rates", "reason")}

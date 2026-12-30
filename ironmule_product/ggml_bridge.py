@@ -439,6 +439,10 @@ class GgmlBridge:
                  _trial: _TrialGguf | None = None):
         from ironmule.ggml_engine import CHECK_TEXT, GgmlEngine, file_sha256
 
+        from . import w4_startup
+
+        memory = (gate or {}).get("w4_memory")
+        w4_startup.verify(memory, gguf)
         settings = {k: bool(v) for k, v in ((gate or {}).get("settings") or {}).items()
                     if k in ("flash_attn", "kv_unified", "kv_f32", "kv_q8")}  # GG1: what the first start measured, and the gate passed
         if bus := (gate or {}).get("placement_rocm_bus"):
@@ -462,6 +466,8 @@ class GgmlBridge:
                                   **({"draft_gguf": gate["draft"]["gguf"]} if speculate and (gate or {}).get("draft")
                                      else {}))
         try:
+            w4_startup.verify(memory, gguf)
+            self._w4_bytes = w4_startup.observed(memory)
             self._strategy = _native_strategy(self._engine)
             self._layout_counter = _layout_counter(self._engine, self._strategy)
             self._short_counter = _short_counter(self._engine, self._strategy)
@@ -675,6 +681,8 @@ class GgmlBridge:
             telemetry["trial_native"] = identity().get("sha256")
         if getattr(self, "_strategy", None) is not None:
             telemetry["strategy"] = dict(self._strategy)
+        if getattr(self, "_w4_bytes", None) is not None:
+            telemetry["w4_repacked_bytes_at_start"] = self._w4_bytes
         return {"configuration": "ggml", "plan": "strict_one_shot",
                 "ggml": {"gguf_sha256": self._gguf_sha256, **telemetry,
                          "gate": self._gate, "settings": engine.settings,

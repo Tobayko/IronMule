@@ -109,9 +109,13 @@ def fixed():
 
 
 def verify(serial):
+    _validate(serial, fixed())
+
+
+def _validate(serial, expected):
     records = roster()
     need(
-        serial["plan"] == sha(encode(fixed()))
+        serial["plan"] == sha(encode(expected))
         and serial["cpu"]["model"] == ref.prev.probe.MODEL
         and serial["cpu"]["native"] == ref_header()
         and not any(serial["cpu"][k] for k in ref.p.ready.trace.DENY),

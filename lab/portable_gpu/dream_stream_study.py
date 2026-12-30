@@ -30,10 +30,17 @@ def read(k):
 
 
 def assess(data, serial, inputs):
+    from . import epyc_parent
+
+    http_scope, serial_scope = collect.scope(), collect.ref.scope()
+    if data["source"] != http_scope or serial["source"] != serial_scope:
+        need(sha(encode(data) + b"\n") == PINS["http"], "changed stream artifact")
+        http_scope = epyc_parent.scope(http_scope)
+        serial_scope = epyc_parent.scope(serial_scope)
     need(
         sha(encode(serial) + b"\n") == collect.SERIAL
-        and data["source"] == collect.scope()
-        and serial["source"] == collect.ref.scope()
+        and data["source"] == http_scope
+        and serial["source"] == serial_scope
         and data["cpu"] == serial["cpu"]
         and data["plan"] == serial["plan"]
         and data["stopped"] is None,

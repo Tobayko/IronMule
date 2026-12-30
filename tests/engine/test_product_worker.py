@@ -165,19 +165,34 @@ def test_transport_write_backpressure_obeys_absolute_deadline(tmp_path: Path) ->
     assert not client.ready
 
 
-def test_cancellation_is_polled_while_waiting_and_finishes_once(tmp_path: Path) -> None:
+def test_cancellation_is_polled_while_waiting_and_finishes_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Read both lines from the same buffer as the real receiver. A slow child
+    # can read ahead into the second line, leaving the underlying pipe empty.
     body = (
-        "import json, select, sys; sys.stdin.buffer.readline(); "
-        "readable,_,_=select.select([sys.stdin],[],[],1); "
-        "json.loads(sys.stdin.buffer.readline()); "
+        "import json, sys; "
+        "request=json.loads(sys.stdin.buffer.readline()); "
+        "assert (request['type'],request['request_id'])==('generate','request-1'); "
+        "assert json.loads(sys.stdin.buffer.readline())=={'type':'cancel','request_id':'request-1'}; "
         "sys.stdout.write(json.dumps({'type':'done','request_id':'request-1','finish_reason':'cancelled','prompt_tokens':0,'completion_tokens':0,'variant':'reference'})+'\\n'); sys.stdout.flush()"
     )
     client = _attached_transport(tmp_path, body)
     cancel = threading.Event()
     timer = threading.Timer(.03, cancel.set)
+    commands = []
+    send = client._send
+
+    def send_and_record(command, deadline):
+        send(command, deadline)
+        commands.append((command["type"], command["request_id"]))
+        if command["type"] == "generate":
+            # A pre-cancelled call never reaches the child and cannot test polling.
+            timer.start()
+
     try:
-        timer.start()
-        events = list(client.stream(_request(max_tokens=1), cancel=cancel, timeout=.5))
+        with monkeypatch.context() as patch:
+            patch.setattr(client, "_send", send_and_record)
+            events = list(client.stream(_request(max_tokens=1), cancel=cancel, timeout=.5))
+        assert commands == [("generate", "request-1"), ("cancel", "request-1")]
     finally:
         timer.cancel()
         client.close()

@@ -261,7 +261,7 @@ def _ggml_agent_plan(width: dict[str, Any], root: Any, flash_only: bool = False)
 def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
     # Qualification sets these inputs for its subprocesses. Keep the results on
     # their worker; a later server in this process must see the caller's settings.
-    tuned_env = ("IRONMULE_W4_TABLE", "IRONMULE_GGML_PACK", "IRONMULE_GGML_UBATCH", "IRONMULE_CUDA_GRAPHS_ROWS")
+    from .w4_startup import TRACKED as tuned_env
     previous = {key: os.environ.get(key) for key in ("IRONMULE_KG_LIB", "IRONMULE_GGML_SEQS", *tuned_env)}
     try:
         result = _measure_ggml_options(args, spec, store, pinned=pinned)
@@ -298,7 +298,12 @@ def _qualify_ggml_kernels(snapshot, gguf, cache):
     # separate explicitly requested KG5 experiment must continue to require its dispatch witness.
     if (not first["passes"] and mode == "generated" and not probe
             and diagnostic.get("stage") not in {"tokenize", "reference", "model_changed"}):
-        os.environ.pop("IRONMULE_KG_LIB", None)
+        from .w4_startup import stock as use_stock
+
+        if os.environ.get("IRONMULE_W4_TABLE") or os.environ.get("IRONMULE_GGML_PACK") == "1":
+            use_stock()
+        else:
+            os.environ.pop("IRONMULE_KG_LIB", None)
         result, stock = qualify("stock")
         result = {**result, "kernel_fallback": {"attempts": [first, stock], "serving": "stock" if stock["passes"] else None}}
     if result.get("passes") is not True:
@@ -329,6 +334,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     if os.environ.get("IRONMULE_KG_LIB") and layers and not cuda:
         raise InvalidRequest("a generated CUDA kernel library needs exactly one GGML CUDA device")
     generation = None
+    managed_w4 = False
     requested = bool(os.environ.get("IRONMULE_KG_LIB")) or os.environ.get("IRONMULE_KG", "1") != "0"
     if cuda and requested:
         from ironmule.ggml_binary import cuda_kg1_hook
@@ -365,6 +371,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
                     got = None
                 if got is not None:
                     library = got[0]
+                    managed_w4 = True
                     os.environ["IRONMULE_W4_TABLE"] = str(got[1])
                     os.environ.setdefault("IRONMULE_GGML_PACK", "1")
                     os.environ.setdefault("IRONMULE_GGML_UBATCH", "8192")
@@ -381,7 +388,18 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         except Exception as exc:  # noqa: BLE001 - llama.cpp's own kernels serve without them
             print(json.dumps({"ggml_kernels": None, "reason": f"{type(exc).__name__}: {exc}"[:300]}),
                   flush=True)
+    from . import w4_startup
+
+    draft_bytes = (int(1.5 * os.path.getsize(args.draft_gguf)) + 2**30) if args.draft_gguf else 0
+    memory = w4_startup.prepare(args.gguf, store.root, managed=managed_w4, other=draft_bytes) if cuda else None
+    if memory:
+        print(json.dumps({"ggml_w4_memory": memory["proposal"]}), flush=True)
+    w4_startup.verify(memory, args.gguf)
     checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, Path(store.root) / "ggml-gate")
+    memory = w4_startup.after_gate(memory, checked)
+    if memory is not None:
+        w4_startup.verify(memory, args.gguf)
+        checked = {**checked, "w4_memory": memory}
     if generation is not None:
         checked = {**checked, "kernel_generation": generation}
     pooled = checked
@@ -390,9 +408,9 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         from ironmule.ggml_engine import choose_sequences
 
         # DM1: the draft model's weights (packed once more by the AMX kernels) and its few sequences
-        draft_bytes = (int(1.5 * os.path.getsize(args.draft_gguf)) + 2**30) if args.draft_gguf else 0
+        overhead = draft_bytes + w4_startup.width_cost(memory)
         width = choose_sequences(args.gguf, checked.get("settings"), cache=Path(store.root) / "ggml-gate",
-                                 extra_bytes=draft_bytes, **({"experience_root": Path(store.root)}
+                                 extra_bytes=overhead, **({"experience_root": Path(store.root)}
                                      if layers and args.agent == "on" else {}))
         os.environ["IRONMULE_GGML_SEQS"] = str(width["sequences"])  # the worker and its client follow it
         checked = {**checked, "sequences": width}
@@ -444,6 +462,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         checked = {**checked, "admission_state_root": str(store.root)}
     # PI1: the worker loads the GGUF, measures this machine's step costs for the Pilot and, with a draft
     # model, its draft calls before it is ready; on a 4-vCPU Xeon that took about 105 s of the default 120
+    w4_startup.verify(memory, args.gguf)
     return {"ggml_kernel_library": os.environ.get("IRONMULE_KG_LIB", ""),
             "ggml_sequences": int(os.environ.get("IRONMULE_GGML_SEQS") or 0) or None,
             "engine_configuration": "ggml", "ggml_gguf": str(Path(args.gguf).resolve()),
@@ -1198,6 +1217,10 @@ def dream_cmd(argv: list[str]) -> int:
                       help="compare measured operator timings with both controls, without writing state")
     mode.add_argument("--search-audit", type=Path, metavar="DATA",
                       help="compare structural search policies at identical limits without storing or running kernels")
+    parser.add_argument("--resident-pairs", type=int, metavar="N",
+                        help="compare fixed Q4 expert weight sets on recorded graphs, without allocating GPU memory")
+    parser.add_argument("--search-ms", type=int, metavar="MS",
+                        help="limit each offline search to four trials and MS after setup, stopping at first pass")
     mode.add_argument("--expert-replay", type=Path, metavar="DATA",
                       help="replay the verified Q4 compiler interventions and inspect held-out search results offline")
     mode.add_argument("--expert-profile", type=Path, metavar="DATA",
@@ -1207,6 +1230,30 @@ def dream_cmd(argv: list[str]) -> int:
     parser.add_argument("--previous", help="expected local tip when extending a stored replay")
     parser.add_argument("--dry-run", action="store_true", help="print the choice without storing it")
     args = parser.parse_args(argv)
+    if args.resident_pairs is not None:
+        from ironmule import expert_residency, trial_book
+
+        incompatible = (args.search_ms, args.through, args.previous, args.wave, args.lag_ms)
+        if args.expert_profile is None or args.sha256 is None or any(v is not None for v in incompatible):
+            parser.error("--resident-pairs requires --expert-profile, --sha256 and the complete ordered panel")
+        try:
+            result = expert_residency.report(trial_book.read(args.expert_profile), args.sha256, args.resident_pairs)
+        except (ValueError, OSError):
+            parser.error("invalid residency capacity, graph panel, partition or digest")
+        _print({"stored": False, **result})
+        return 0
+    if args.search_ms is not None:
+        from ironmule import trial_book, trial_horizon
+
+        incompatible = (args.through, args.previous, args.wave, args.lag_ms)
+        if args.search_audit is None or args.sha256 is None or any(v is not None for v in incompatible):
+            parser.error("--search-ms requires --search-audit, --sha256 and the complete ordered history")
+        try:
+            result = trial_horizon.report(trial_book.read(args.search_audit), args.sha256, args.search_ms)
+        except (ValueError, OSError):
+            parser.error("unverified structural history, time allowance or order")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
     if args.search_audit is not None:
         from ironmule import trial_audit, trial_book
 

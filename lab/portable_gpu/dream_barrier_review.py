@@ -117,12 +117,23 @@ def compare(block, spec, serial, seen):
     }
 
 
-def assess(data, serial):
-    setup.verify(serial)
+def assess(data, serial, *, archived=False):
+    expected = collect.mandate()
+    if archived:
+        from . import epyc_parent
+
+        need(sha(encode(serial) + b"\n") == collect.SERIAL, "changed serial capture")
+        fixed = setup.fixed()
+        fixed["scope"] = epyc_parent.scope(fixed["scope"])
+        setup._validate(serial, fixed)
+        expected["protocol"] = sha(encode(fixed))
+        expected["scope"] = epyc_parent.scope(expected["scope"])
+    else:
+        setup.verify(serial)
     need(
         set(data) == {"blocks", "scope", "fit", *p.plan.DENY}
         and all(data[k] is False for k in p.plan.DENY)
-        and data["scope"] == sha(encode(collect.mandate())),
+        and data["scope"] == sha(encode(expected)),
         "service or source drift",
     )
     seen = set()

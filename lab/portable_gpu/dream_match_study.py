@@ -22,7 +22,13 @@ def design():
     report = plan.prior.study.replay()
     raw = plan.prior.study.read("http")
     lesson = plan.prior.analyze(report, raw)
-    return {**plan.proposal(lesson, report, raw["waves"]), "scope": collect.scope()}
+    from . import epyc_parent
+
+    fixed = {**plan.proposal(lesson, report, raw["waves"]), "scope": collect.scope()}
+    if read()["plan"] != sha(encode(fixed)):
+        fixed["scope"] = epyc_parent.scope(fixed["scope"])
+    need(read()["plan"] == sha(encode(fixed)), "changed matched design")
+    return fixed
 
 
 def assess(data, fixed):

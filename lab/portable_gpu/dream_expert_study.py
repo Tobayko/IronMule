@@ -9,6 +9,7 @@ from ironmule._experience_store import encode, sha
 
 from . import dream_expert_collect as collect
 from . import dream_expert_transfer as transfer
+from . import epyc_parent
 from .dream_match import need
 
 model = transfer.model
@@ -19,6 +20,12 @@ PINS = {
     "compact.bin": "b78bb41554489baa7f5f7b6509b4e5efa2cc51ef994d36b8153d3ffe1fc7ce57",
     "padded.bin": "2e1276a80a6d471bd8d9f40f3f73f659ecff928906a4f57b2cdeaa02d0269212",
 }
+
+
+def _current_scope(fixed):
+    current = collect.scope()
+    need(current == fixed["scope"], "archived host study cannot qualify current runtime")
+    return current
 
 
 def sealed():
@@ -38,6 +45,8 @@ def host(data):
     manifest = json.loads(data["build.json"])
     fixed = collect.design(manifest)
     receipt = json.loads(data["capture.json"])
+    if receipt["plan"] != sha(encode(fixed)):
+        fixed = {**fixed, "scope": epyc_parent.scope(fixed["scope"])}
     need(receipt["plan"] == sha(encode(fixed)), "changed experimental design")
     records = []
     for mode in cases.MODES:
@@ -167,7 +176,7 @@ def remember(store, profile, prior, *, restore=False, metadata=None):
         need(restore or p.plan.record(db, "expert_claim"), "no host claim")
         fixed, evidence, report, files = analyze(profile, prior, metadata)
         code = p.scope("expert_study", "expert_forecast", "expert_transfer")
-        claim = p.plan.save(db, "expert_claim", collect.scope(), fixed, [parent])
+        claim = p.plan.save(db, "expert_claim", _current_scope(fixed), fixed, [parent])
         trial = p.plan.save(db, "expert_evidence", code, evidence, [claim], sealed())
         p.plan.save(db, "expert_decision", code, report, [trial], files)
     return evidence, report, files
