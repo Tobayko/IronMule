@@ -144,6 +144,11 @@ def evaluate(gpu, prepared, record):
     need(gpu.launches == 0, "preexisting launches")
     source.evaluate(gpu, prepared, record)
     need(gpu.launches == plan.LAUNCHES and record["step"] == "checked", "early exit")
+    translate(record)
+
+
+def translate(record):
+    """Relabel the original timing slots, preserving each recorded number."""
     for i, panel in enumerate(record["panels"]):
         panel["warm"] = [[plan.LABEL[key], d] for key, d in panel["warm"]]
         for (r, arm, order), window in zip(

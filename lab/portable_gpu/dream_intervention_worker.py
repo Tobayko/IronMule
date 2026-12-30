@@ -18,7 +18,7 @@ from . import dream_intervention_stage as stage
 d, need = plan.stock, plan.need
 
 
-def _run(record, parent):
+def _run(record, parent, full=None):
     record["step"] = "bootstrap"
     record["bootstrap"] = isolation.begin(parent)
     record["step"] = "driver"
@@ -42,13 +42,18 @@ def _run(record, parent):
         stage.load(gpu, cubes)
         record["modules"] = gpu.inventory
         record["step"] = "allocate"
-        staged, _ = stage.stage(gpu, spec, rows, weights)
+        staged, manifest = stage.stage(gpu, spec, rows, weights)
+        if full is not None:
+            challenge = full.prepare(gpu, manifest, rows)
         del weights, rows, cubes
         record["allocated_bytes"] = gpu.taken
         record["free_ready"] = gpu.free()
         record["step"] = "seal"
         record["isolation"]["seal"] = isolation.before_launch()
-        stage.evaluate(gpu, staged, record)
+        if full is None:
+            stage.evaluate(gpu, staged, record)
+        else:
+            full.evaluate(gpu, staged, challenge, record)
         record["free_end"] = gpu.free()
     finally:
         record["launches"] = gpu.launches
@@ -57,6 +62,17 @@ def _run(record, parent):
 
 
 def main(nonce, parent):
+    return _entry(nonce, parent, None)
+
+
+def main_full(nonce, parent):
+    """Require the additional projection bank before any device timing."""
+    from . import dream_projection_oracle
+
+    return _entry(nonce, parent, dream_projection_oracle)
+
+
+def _entry(nonce, parent, full):
     record = {
         "schema": "ironmule.expert-windows/1",
         "nonce": plan.original.sha(nonce),
@@ -68,9 +84,13 @@ def main(nonce, parent):
         "service": False,
         "accepted": False,
     }
+    if full is not None:
+        record.update(
+            schema=full.SCHEMA, projections=full.FULL, host_proof=full.EVIDENCE
+        )
     start = time.monotonic_ns()
     try:
-        _run(record, parent)
+        _run(record, parent, full)
     except Exception as exc:  # noqa: BLE001 - record failure before exiting
         # The child never forwards the diagnostic, paths or driver text.
         record["error"] = type(exc).__name__

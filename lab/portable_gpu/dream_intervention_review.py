@@ -27,7 +27,9 @@ CONTRASTS = (
 SCOPE = ("joint52", "joint110", "held_out")
 
 
-def _device(doc, meta, manifest):
+def _device(doc, meta, manifest, *, full=None):
+    allocation = manifest["allocated_bytes"] + (0 if full is None else full.EXTRA)
+    need(allocation <= plan.driver.MAX_ALLOC, "allocation limit")
     expected = {
         "uid": 65534,
         "gid": 65534,
@@ -62,7 +64,7 @@ def _device(doc, meta, manifest):
     ]
     need(
         44 << 30 <= min(free) <= max(free) <= device["total"]
-        and integer(doc["allocated_bytes"]) == manifest["allocated_bytes"]
+        and integer(doc["allocated_bytes"]) == allocation
         and abs(free[2] - free[1]) <= 128 << 20,
         "memory telemetry",
     )
@@ -105,6 +107,19 @@ def replay(raw, nonce, manifest_raw, cubins, *, elapsed_ns):
     Structural replay cannot prove provenance by itself. A future device study
     must also authenticate its supervisor, worker and operating environment.
     """
+    return _complete(raw, nonce, manifest_raw, cubins, elapsed_ns, None)
+
+
+def replay_full(raw, nonce, manifest_raw, cubins, *, elapsed_ns):
+    """Only the expanded protocol can provide full host projection evidence."""
+    from . import dream_projection_oracle
+
+    return _complete(
+        raw, nonce, manifest_raw, cubins, elapsed_ns, dream_projection_oracle
+    )
+
+
+def _complete(raw, nonce, manifest_raw, cubins, elapsed_ns, full):
     doc = old.strict(raw)
     manifest = plan.read_plan(manifest_raw)
     fixed = {
@@ -122,11 +137,21 @@ def replay(raw, nonce, manifest_raw, cubins, *, elapsed_ns):
         "accepted": False,
         "g2": False,
     }
+    extra = set()
+    if full is not None:
+        extra = {"projection"}
+        fixed.update(
+            schema=full.SCHEMA,
+            projections=full.FULL,
+            host_proof=full.EVIDENCE,
+            launches=plan.LAUNCHES + full.CALLS,
+        )
     need(
         type(doc) is dict
         and set(doc)
         == {
             *fixed,
+            *extra,
             "isolation",
             "device",
             "free_ready",
@@ -140,8 +165,24 @@ def replay(raw, nonce, manifest_raw, cubins, *, elapsed_ns):
         and 0 < integer(doc["wall_ns"]) <= integer(elapsed_ns) <= 180 * 10**9,
         "unverified completion",
     )
-    _device(doc, plan.images(cubins), manifest)
-    return summarize(doc["panels"], doc["wall_ns"], manifest)
+    _device(doc, plan.images(cubins), manifest, full=full)
+    if full is not None:
+        need(
+            type(doc["panels"]) is list and len(doc["panels"]) == len(d.LENGTHS),
+            "incomplete panels",
+        )
+        for p, shape in zip(doc["panels"], manifest["panels"], strict=True):
+            _suite(p, shape)
+        full.confirm(doc)
+    summary = summarize(doc["panels"], doc["wall_ns"], manifest)
+    if full is not None:
+        summary.update(
+            schema="ironmule.expert-clock/2",
+            projection_pairs=full.SIZE // 8,
+            oracle_launches=full.CALLS,
+            host_proof=full.EVIDENCE,
+        )
+    return summary
 
 
 def _suite(record, shape):

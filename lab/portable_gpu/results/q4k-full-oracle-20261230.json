@@ -1,0 +1,93 @@
+{
+  "accepted": false,
+  "attempts": [
+    {
+      "case": "none",
+      "receipt": "dde1d4f6dd01dbcd563e6c89e86b4e79b320de7494652237e8a26b5d4d5991eb",
+      "validation": {
+        "accepted": false,
+        "allocated_bytes": 392985088,
+        "calls": 43026,
+        "corruptions": 31,
+        "g2": false,
+        "gpu": false,
+        "inputs": "5a74494c947ae3b1f88ffe7b2b68d1eee772146a8a14561efa214781df194fcd",
+        "interfaces": 770,
+        "manifest": "d24b4b78ad4f4e42c787938ce2c010afc4967c1c34e62fd778206fa65e30fcdc",
+        "service": false,
+        "simulation_only": true,
+        "windows": 5280
+      }
+    },
+    {
+      "case": "shared",
+      "receipt": "bffe35f63d280738d288de7c190e6f82a5dbc5c6e12c219573cb3235d21ab424",
+      "validation": {
+        "accepted": false,
+        "calls": 34,
+        "fault": "shared",
+        "g2": false,
+        "gpu": false,
+        "manifest": "d24b4b78ad4f4e42c787938ce2c010afc4967c1c34e62fd778206fa65e30fcdc",
+        "service": false,
+        "simulation_only": true,
+        "timed": 0
+      }
+    },
+    {
+      "case": "sentinel",
+      "receipt": "ff84b544731f258d6f10a6fc7f841d198810ebe63cc3377816a6c1abb9279d69",
+      "validation": {
+        "accepted": false,
+        "calls": 0,
+        "fault": "sentinel",
+        "g2": false,
+        "gpu": false,
+        "manifest": "d24b4b78ad4f4e42c787938ce2c010afc4967c1c34e62fd778206fa65e30fcdc",
+        "service": false,
+        "simulation_only": true,
+        "timed": 0
+      }
+    },
+    {
+      "case": "rounding",
+      "receipt": "b5fe57d4086bc5fd356f3d3bd9203550ff2cffd12bb239c32491a555db7cd455",
+      "validation": {
+        "accepted": false,
+        "calls": 0,
+        "fault": "rounding",
+        "g2": false,
+        "gpu": false,
+        "manifest": "d24b4b78ad4f4e42c787938ce2c010afc4967c1c34e62fd778206fa65e30fcdc",
+        "service": false,
+        "simulation_only": true,
+        "timed": 0
+      }
+    }
+  ],
+  "g2": false,
+  "gpu": false,
+  "manifest": "d24b4b78ad4f4e42c787938ce2c010afc4967c1c34e62fd778206fa65e30fcdc",
+  "oracle_calls": 658,
+  "projection_digest": "90d6fa55a5dc905a9935678d42ee638f7aba69e8024554d68f02a273c0ce1a36",
+  "projection_pairs": 5365760,
+  "proof": "4615ffee9f41376b3def4b2ded5c7cf743976378b33072b395d4ba052cd683c4",
+  "schema": "ironmule.projection-oracle-host/1",
+  "service": false,
+  "simulation_only": true,
+  "sources": {
+    "dream_device284.py": "84e51e6b0a12a7f4a05d7ea54a11fbff2cb8442e8d640716179a13910df95faf",
+    "dream_device284_vectors.py": "d8ccd64331c01d061a50c63a75a18ab691175f976f49837c6219f831db92b092",
+    "dream_device285.py": "df365642c63cac70361f289f834c7b9dfc17e6b65de7337c24fbbd33d64257ad",
+    "dream_device285_isolate.py": "9ab2b7d558fd280579e440b336d1f1e131ec7fbc24b6a20402a0409cbb9faad4",
+    "dream_device285_work.py": "fc66283f94392f86386271f2d2e597c7d901484a8894bae21e71f4d6d7312acb",
+    "dream_device286.py": "9d115a35fcc643d82d32947db872e06ccab4b25e8139e562489c38ff8005e6b2",
+    "dream_device737.py": "8d94a572809b30a6a5146aa0b86bccaa133104a6a2e625ccb88ed6277c25ccc5",
+    "dream_intervention.py": "30bb9643370e27e424e0e05f56a36d3af9a3f243ffcf3130d5053c4b5a2c173f",
+    "dream_intervention_isolate.py": "2acfccf0a116b37410a42d6607cacdf647d8675829ae96f44d48f7635c6245d8",
+    "dream_intervention_review.py": "72a524e50a30db9e0fae26e084a1c2d8442ea340b2490f1e141fb8bb8b246127",
+    "dream_intervention_stage.py": "1d4d6b61cae50c1c901d4d03893e341201ccb5a0cdfbe96d0432af6f24bc7c64",
+    "dream_intervention_worker.py": "539069c4bda98c5c6a8079731caa92e3c26be73fbd046824b94ea5492267ae48",
+    "dream_projection_oracle.py": "1033ef1ee92f5d91403cdf14f0f07860ae6ed4041b1b4deff6eb296bb313a259"
+  }
+}
