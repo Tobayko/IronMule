@@ -3099,13 +3099,28 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
         key_parts.append(experience)
     key = hashlib.sha256(json.dumps(key_parts, sort_keys=True).encode()).hexdigest()[:24]
     cache = cache or Path(os.path.expanduser("~/.cache/ironmule/ggml_gate"))
-    stored = cache / f"width-{key}.json"
+    from . import ggml_cache
+    from . import ggml_gate_checkpoint as checkpoint
+
+    cache = ggml_cache.private_root(cache)
+    binding = checkpoint.binding(cache, gguf, gguf)
+    stored = cache / f"width-{key}.json" if binding else None
     model_bytes = os.path.getsize(gguf) + int(extra_bytes)
-    if kernel is not None and stored.exists():
+
+    def verify_inputs():
+        if (machine_key() != machine or _kernel_digest() != kernel or file_sha256(gguf) != model_digest
+                or binding != checkpoint.binding(cache, gguf, gguf)):
+            raise ValueError("the GGML configuration changed during width qualification")
+
+    if kernel is not None and stored is not None and stored.exists():
         try:
-            cached = json.loads(stored.read_text())
-            if fitting_widths(cached["cell_bytes"], seq_ctx, model_bytes, available, total,
-                              max_seqs=max_seqs) == cached["fitting"]:
+            cached = ggml_cache.load(stored, "width", binding=binding)
+            if (cached and cached["machine"] == machine and cached["version"] == WIDTH_VERSION
+                    and cached["seq_ctx"] == seq_ctx and cached["model_bytes"] == model_bytes
+                    and type(cached["sequences"]) is int and cached["sequences"] in cached["fitting"]
+                    and cached["fitting"] == fitting_widths(cached["cell_bytes"], seq_ctx, model_bytes,
+                                                            available, total, max_seqs=max_seqs)):
+                verify_inputs()
                 return cached
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -3120,12 +3135,16 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
     started = time.perf_counter()
 
     def child(code: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        verify_inputs()
         try:
             done = subprocess.run([sys.executable, "-c", code, gguf], env=env, input=json.dumps(payload),
                                   capture_output=True, text=True, timeout=3600, check=False)
             return json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 else None
         except (OSError, ValueError, IndexError, subprocess.SubprocessError):
             return None
+        finally:
+            # Even a failed child cannot choose a fallback for a different GPU.
+            verify_inputs()
 
     cell = child(CELL_CHILD, {"settings": settings, "seq_ctx": seq_ctx})
     record: dict[str, Any] = {"seq_ctx": seq_ctx, "memory_available": available, "memory_total": total,
@@ -3193,13 +3212,9 @@ def choose_sequences(gguf: str, settings: dict[str, bool] | None = None, *, seq_
                 alternatives.append(other)
         record["measured"] = alternatives
     record["seconds"] = round(time.perf_counter() - started, 1)
-    if kernel is None or _kernel_digest() != kernel:
-        return record
-    try:
-        cache.mkdir(parents=True, exist_ok=True)
-        stored.write_text(json.dumps(record))
-    except OSError:
-        pass
+    verify_inputs()
+    if kernel is not None and stored is not None and record["sequences"] in widths and record["machine"] == machine:
+        ggml_cache.save(stored, "width", record, binding=binding)
     return record
 
 
@@ -3418,6 +3433,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     import subprocess
 
     from .factual_gate import KG5_SHAPE, VERSION as FACT_VERSION, _protocol, compare, reference_tallies
+    from . import ggml_cache
     from . import ggml_gate_checkpoint as checkpoint
     from . import ggml_gate_diagnostics as diag
     from .numeric_choice import CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
@@ -3435,21 +3451,35 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     original = model_identity()
     key = gate_key(snapshot, gguf)
     cache = cache or Path(os.path.expanduser("~/.cache/ironmule/ggml_gate"))
-    stored = cache / f"{key}.json"
+    cache = ggml_cache.private_root(cache)
+    binding = checkpoint.binding(cache, snapshot, gguf)
+    stored = cache / f"{key}.json" if binding else None
     # A fresh worker in the opposite benchmark order may reuse its own content-matched gate.
     experimental = os.environ.get("IRONMULE_KG5") == "1"
     reduction_trial = os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
     batch_mode = os.environ.get("IRONMULE_GGML_PREFILL_BATCH")
     prefill_batch = (batch_mode == "1" or (batch_mode == "long-444" and cuda_kernel_device())) and gpu_layers() > 0
     shape = os.environ.get("IRONMULE_KG5_SHAPE") == KG5_SHAPE
-    cacheable = _kernel_digest() is not None and (not experimental or bool(_kg5_files()))
+    cacheable = stored is not None and _kernel_digest() is not None and (not experimental or bool(_kg5_files()))
+
+    def same_inputs():
+        # A failed final check cannot retroactively revoke a saved checkpoint.
+        # Check both sides of each subprocess before accepting any of its work.
+        try:
+            return (model_identity() == original and gate_key(snapshot, gguf) == key
+                    and checkpoint.binding(cache, snapshot, gguf) == binding)
+        except (OSError, ValueError, RuntimeError):
+            return False
+
     # Recompute trial acceptance from digest-checked per-child checkpoints.
     # A cached aggregate "passes" field alone cannot qualify this experiment.
     if cacheable and not reduction_trial and stored.exists():
         try:
-            kept = json.loads(stored.read_text())
+            kept = ggml_cache.load(stored, "gate", binding=binding)
             optional_failed = any("error" in (kept.get(k) or {}) for k in ("streams", "shared"))
-            if (model_identity() == original and not optional_failed
+            if (original is not None and same_inputs() and not optional_failed
+                    and ggml_cache.matches_gate(kept, key=key, machine=machine_key(), gate_version=GATE_VERSION,
+                                                factual_version=FACT_VERSION, bound=OPTION_BOUND)
                     and prefill_trial.matches_cache(trial, kept, key, OPTION_BOUND)
                     and not (gpu_layers() > 0 and kept.get("ran") and "streams" not in kept)):
                 return kept
@@ -3468,7 +3498,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
 
     def child(code: str, argument: str, payload: str | None = None, *, stock: bool = False):
         stage = "tokenize" if code == GATE_IDS else "tuning" if code == TUNE_CHILD else "reference" if stock else "candidate"
-        if model_identity() != original:
+        if not same_inputs():
             return None, diag.make("model_changed", "model_changed")
         child_env = ({**env, "IRONMULE_KG_LIB": "", "IRONMULE_KG5": "0", "IRONMULE_GGML_PREFILL_BATCH": "0",
                       "IRONMULE_W4": "0", "IRONMULE_GGML_PACK": "0", "IRONMULE_GGML_UBATCH": "0",
@@ -3494,7 +3524,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
                                   text=True, timeout=7200, check=False)
         except (subprocess.TimeoutExpired, OSError, UnicodeDecodeError) as exc:
             return None, diag.failed_child(stage, "", exception=exc)
-        if model_identity() != original:
+        if not same_inputs():
             return None, diag.make("model_changed", "model_changed")
         if done.returncode != 0:
             return None, diag.failed_child(stage, done.stderr, done.returncode)
@@ -3514,7 +3544,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
             or text["bos"] is not None and type(text["bos"]) is not int
             or not isinstance(text.get("facts_sha256"), str) or len(text["facts_sha256"]) != 64):
         return failure(diag.make("tokenize", "invalid_result", status=0))
-    folder = checkpoint.directory(cache, key=key, snapshot=snapshot, gguf=gguf, text=text,
+    folder = checkpoint.directory(cache, key=key, binding=binding, text=text,
                                   flags=[shape, experimental, SEQS, SEQ_CTX, THREADS, MAX_ROWS]) if cacheable else None
     completed = {"measured": 0, "reused": 0}
     def valid_tune(output):
@@ -3552,7 +3582,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     reference, error = measure(DEFAULT_SETTINGS, reference=True)
     if reference is None:
         return failure(error)
-    if model_identity() != original:
+    if not same_inputs():
         return failure(diag.make("model_changed", "model_changed"))
     tallies = reference_tallies(reference["facts"], reference["repeat"], kg5=shape)
     skipped = None
@@ -3644,7 +3674,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     streams = None
     if gpu_layers() > 0:
         streams = probe({**chosen["settings"], "flash_attn": True, "kv_unified": False}, "streams")
-    if model_identity() != original:
+    if not same_inputs():
         return failure(diag.make("model_changed", "model_changed"))
     result = {"ran": True, "shared": shared, "streams": streams, "recurrent": recurrent,
               **{k: chosen[k] for k in ("ratio", "interval", "chunks", "passes")},
@@ -3660,19 +3690,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         result.update(diagnostic=skipped, reason=skipped["code"])
     if not cacheable or any("error" in (row or {}) for row in (shared, streams)):
         return result
-    try:
-        cache.mkdir(parents=True, exist_ok=True)
-        import tempfile
-
-        with tempfile.NamedTemporaryFile(mode="w", dir=cache, delete=False) as handle:
-            try:
-                json.dump(result, handle, allow_nan=False)
-                handle.close()
-                os.replace(handle.name, stored)
-            finally:
-                Path(handle.name).unlink(missing_ok=True)
-    except OSError:
-        pass
+    ggml_cache.save(stored, "gate", result, binding=binding)
     return result
 
 

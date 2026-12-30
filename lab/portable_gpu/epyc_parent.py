@@ -1,4 +1,4 @@
-"""Read the pinned 26 December EPYC records across the W4 service update.
+"""Read the pinned 26 December EPYC records across the W4 and cache updates.
 
 Recover the exact recorded bytes in memory, without a Git checkout or
 execution of the old source. The decoder only accepts the named transition.
@@ -17,9 +17,54 @@ ROOT = Path(__file__).resolve().parents[2]
 # [start, stop) order, with the original lines where a replacement occurred.
 REVISIONS = {
     "ironmule/ggml_engine.py": (
-        "f05bf039f2033591061af437d65d3432615bfd64afc6f329a2dc0ec8cc265d75",
+        "3e7dc318ac424708a67220f1a547a3f93b95a713753252aa7a492b1d28eae2f7",
         "5e11160a1667f3b9a9e97871e1d1411da11bc9822278a926ac90d9cd66f78664",
-        ((3238, 3243, b""),),
+        (
+            (3692, 3693,
+                b'    try:\n'
+                b'        cache.mkdir(parents=True, exist_ok=True)\n'
+                b'        import tempfile\n'
+                b'\n'
+                b'        with tempfile.NamedTemporaryFile(mode="w", dir=cache, delete=False) as handle:\n'
+                b'            try:\n'
+                b'                json.dump(result, handle, allow_nan=False)\n'
+                b'                handle.close()\n'
+                b'                os.replace(handle.name, stored)\n'
+                b'            finally:\n'
+                b'                Path(handle.name).unlink(missing_ok=True)\n'
+                b'    except OSError:\n'
+                b'        pass\n'
+            ),
+            (3676, 3677, b'    if model_identity() != original:\n'),
+            (3584, 3585, b'    if model_identity() != original:\n'),
+            (3546, 3547, b'    folder = checkpoint.directory(cache, key=key, snapshot=snapshot, gguf=gguf, text=text,\n'),
+            (3526, 3527, b'        if model_identity() != original:\n'),
+            (3500, 3501, b'        if model_identity() != original:\n'),
+            (3479, 3482, b'            if (model_identity() == original and not optional_failed\n'),
+            (3477, 3478, b'            kept = json.loads(stored.read_text())\n'),
+            (3462, 3473, b'    cacheable = _kernel_digest() is not None and (not experimental or bool(_kg5_files()))\n'),
+            (3453, 3456, b'    stored = cache / f"{key}.json"\n'),
+            (3435, 3436, b''),
+            (3253, 3258, b''),
+            (3214, 3217,
+                b'    if kernel is None or _kernel_digest() != kernel:\n'
+                b'        return record\n'
+                b'    try:\n'
+                b'        cache.mkdir(parents=True, exist_ok=True)\n'
+                b'        stored.write_text(json.dumps(record))\n'
+                b'    except OSError:\n'
+                b'        pass\n'
+            ),
+            (3144, 3147, b''),
+            (3137, 3138, b''),
+            (3116, 3123,
+                b'            cached = json.loads(stored.read_text())\n'
+                b'            if fitting_widths(cached["cell_bytes"], seq_ctx, model_bytes, available, total,\n'
+                b'                              max_seqs=max_seqs) == cached["fitting"]:\n'
+            ),
+            (3108, 3115, b'    if kernel is not None and stored.exists():\n'),
+            (3101, 3107, b'    stored = cache / f"width-{key}.json"\n'),
+        ),
     ),
     "ironmule_product/ggml_bridge.py": (
         "e4168fa82dc245ed379f16a63e4e7a214c113fa9412cb13289f69844a20ab897",
@@ -27,9 +72,9 @@ REVISIONS = {
         ((683, 685, b""), (468, 470, b""), (441, 445, b"")),
     ),
     "ironmule_product/service.py": (
-        "63c6d0e8370bbee52982fb86f519d87d374c9add0f4d73d92e2621636e30fc6a",
+        "173ca208578234b4710bba880cd02f57a81696e4a962f9169bf691bdfd122f92",
         "411a9228ab6928377fdd37b79dbe9b2cec691387b00725cf225a6392745a2011",
-        ((278, 291, b""),),
+        ((278, 296, b""),),
     ),
     "lab/portable_gpu/dream_stream_study.py": (
         "d8d6318adb21aaeab9b539850bd4e101d910c77a814d572dce2c65b0f4aac653",

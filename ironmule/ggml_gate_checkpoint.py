@@ -22,13 +22,11 @@ def fixture_signature(tokenizer, kg5):
         for case in _protocol(0, kg5)]])
 
 
-def directory(cache, *, key, snapshot, gguf, text, flags):
-    from .ggml_binary import identity as native_identity
+def binding(cache, snapshot, gguf):
+    """Invalidate decisions when a tokenizer, host, runtime, CPU set or dispatch option changes."""
     from .ggml_engine import file_sha256
 
-    # Never write tokenized prompts or model content. The model's existing gate key includes its full SHA.
-    native = native_identity().get("sha256")
-    if not native or not isinstance(text.get("facts_sha256"), str) or len(text["facts_sha256"]) != 64:
+    if cache is None:
         return None
     snapshot = Path(snapshot).resolve()
     sources = [Path(__file__).with_name(f) for f in
@@ -45,8 +43,9 @@ def directory(cache, *, key, snapshot, gguf, text, flags):
                 cache_root = cache.resolve()
                 if cache_root == snapshot:
                     return None
+                auth_root = cache_root.with_name(f".{cache_root.name}.ggml-auth")
                 for p in snapshot.rglob("*"):
-                    if (cache_root.is_relative_to(snapshot) and p.is_relative_to(cache_root)
+                    if (p.is_relative_to(cache_root) or p.is_relative_to(auth_root)
                             or ".git" in p.relative_to(snapshot).parts):
                         continue
                     if p.is_symlink() and p.is_dir():
@@ -70,20 +69,47 @@ def directory(cache, *, key, snapshot, gguf, text, flags):
                 versions[name] = metadata.version(name)
             except metadata.PackageNotFoundError:
                 pass
-        env = {k: v for k, v in os.environ.items() if k.startswith(
-            ("IRONMULE_GGML_", "IRONMULE_PILOT", "IRONMULE_KG", "GGML_", "OMP_", "CUDA_", "HIP_", "ROCR_"))}
-        identity = _digest([1, key, native, contents, host, sys.version, versions, flags, text, env,
-                            sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None])
-        cache.mkdir(parents=True, exist_ok=True)
-        return cache / f"stages-{identity}"
-    except (OSError, ValueError):
+        # Bind execution controls only. A rotated HTTP credential should
+        # neither enter the fingerprint nor invalidate a local timing.
+        options = {
+            "IRONMULE_ARGMAX", "IRONMULE_CUBLAS_MIN_ROWS", "IRONMULE_CUDA_GRAPHS_ROWS",
+            "IRONMULE_EARLY_PREFILL", "IRONMULE_GROUP_DRAFT", "IRONMULE_GROUP_TAIL",
+            "IRONMULE_LT_LIB", "IRONMULE_LT_PLAN", "IRONMULE_MQ1", "IRONMULE_PK2",
+            "IRONMULE_PK6", "IRONMULE_ROTATE",
+        }
+        families = ("IRONMULE_GGML_", "IRONMULE_PILOT", "IRONMULE_KG", "IRONMULE_MOE_",
+                    "IRONMULE_W4", "GGML_", "OMP_", "CUDA_", "HIP_", "ROCR_")
+        env = {k: v for k, v in os.environ.items() if k in options or k.startswith(families)}
+        return _digest([2, contents, host, sys.version, versions, env,
+                        sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None])
+    except (OSError, ValueError, RuntimeError):
         return None
+
+
+def directory(cache, *, key, binding, text, flags):
+    from .ggml_binary import identity as native_identity
+
+    # Never write tokenized prompts or model content. The model's existing gate key includes its full SHA.
+    native = native_identity().get("sha256")
+    if not binding or not native or not isinstance(text.get("facts_sha256"), str) or len(text["facts_sha256"]) != 64:
+        return None
+    from ironmule_product.errors import StateError
+    from ironmule_product.state import _ensure_directory
+
+    try:
+        _ensure_directory(cache)
+    except StateError:
+        return None
+    identity = _digest([2, key, native, binding, flags, text])
+    return cache / f"stages-{identity}"
 
 
 def stage(folder, label, run, counts, valid):
     """Lock, recheck, run and atomically save. Interrupted or failed children produce no reusable record."""
     from ironmule_product.errors import StateError
-    from ironmule_product.state import _atomic_write, _locked, _read_json
+    from ironmule_product.state import _locked
+
+    from . import ggml_cache
 
     def measure():
         output, error = run()
@@ -100,7 +126,7 @@ def stage(folder, label, run, counts, valid):
         except (StateError, OSError):
             return measure()
         try:
-            record = _read_json(path)
+            record = ggml_cache.load(path, "stage")
             if (record["label"] == label and valid(record["output"])
                     and record["digest"] == _digest([folder.name, label, record["output"]])):
                 counts["reused"] += 1
@@ -109,8 +135,7 @@ def stage(folder, label, run, counts, valid):
             pass
         output, error = measure()
         if output is not None and not error and valid(output):
-            try:
-                _atomic_write(path, {"label": label, "output": output, "digest": _digest([folder.name, label, output])})
-            except (StateError, OSError, ValueError):
-                pass
+            ggml_cache.save(path, "stage", {
+                "label": label, "output": output, "digest": _digest([folder.name, label, output]),
+            })
         return output, error

@@ -72,3 +72,8 @@ docs/FORSCHUNGSENTSCHEID_2026-09-05.md
 # Local package builds (pip or uv installing from this checkout)
 build/
 *.egg-info/
+
+# GGML local qualification caches and their separate authentication keys
+.*.ggml-auth/
+ggml-gate/
+ggml_gate/
