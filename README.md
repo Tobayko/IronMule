@@ -1,3 +1,4 @@
+<a id="ironmule"></a>
 <h1 align="center">
   <img src="docs/assets/ironmule-banner.webp" width="100%" alt="IronMule">
 </h1>
@@ -41,7 +42,7 @@ We ran the original twice in each order. The charts use the higher total through
 
 ### IronMule vs. vLLM
 
-No matching vLLM run is available for the 35B setup above. In the [latest Qwen3-32B tests on an A40](docs/LAB.md#2026-12-30--a40-restart-changed-the-w4-table), IronMule changed its matrix configuration after restart. Both comparisons were rejected.
+No matching vLLM run is available for the 35B setup above. In the [latest Qwen3-32B tests on an A40](docs/MEASUREMENT_HISTORY.md#why-the-a40-comparison-was-rejected), IronMule changed its matrix configuration after restart. Both comparisons were rejected.
 
 [Compare on your hardware](docs/COMPARE.md) · [Earlier vLLM comparisons](docs/MEASUREMENT_HISTORY.md#earlier-vllm-comparisons) · [Measurement history](docs/MEASUREMENT_HISTORY.md)
 
@@ -80,9 +81,9 @@ The scheduler can test how many prompts to process together and track how long e
 
 [Dream](docs/CUDA_DREAM.md) is a separate Linux GPU experiment. It identifies bottlenecks, generates CUDA variants and tests them in isolation. An independent Watcher checks answers, throughput and latency against the last qualified version. If a trial fails, the previous version stays in place. Each machine needs its own test.
 
-The [latest CUDA variant](docs/LAB.md#2026-12-30--learning-different-scale-operations-for-different-prefill-branches) compiled for SM86 and matched the reference in CPU replay. Its speed on the GPU is still unknown.
+The [latest CUDA variant](docs/MEASUREMENT_HISTORY.md#what-the-cuda-replay-checked) compiled for SM86 and matched the reference in CPU replay. Its speed on the GPU is still unknown.
 
-[Local memory](docs/EXPERIENCE.md) · [Qualification and rollback](docs/GENERATIONS.md) · [Performance model](docs/PERFORMANCE_MODEL.md) · [Lab notes](docs/LAB.md)
+[Local memory](docs/EXPERIENCE.md) · [Qualification and rollback](docs/GENERATIONS.md) · [Performance model](docs/PERFORMANCE_MODEL.md) · [Kernel profiling](docs/KERNEL_PROFILE.md)
 
 ---
 

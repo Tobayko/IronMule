@@ -1,11 +1,36 @@
-# Earlier IronMule measurements
+# IronMule measurement history
 
-[Current results](../README.md#how-much-faster) · [Earlier vLLM comparisons](#earlier-vllm-comparisons) · [Experiment log](LAB.md) · [Generation rules](GENERATIONS.md)
+[Current results](../README.md#how-much-faster) · [Earlier vLLM comparisons](#earlier-vllm-comparisons) · [Full experiment log (plain text)](https://raw.githubusercontent.com/Tobayko/IronMule/main/docs/LAB.md) · [Generation rules](GENERATIONS.md)
 
 These notes preserve the results and limitations reported at each stage. The
 experiments used different models, workloads, hosts and builds. Each percentage
 belongs to the controls in its own study. A later offline result cannot qualify
 an earlier deployment on a different device.
+
+## 30 December 2026
+
+### Why the A40 comparison was rejected
+
+IronMule and vLLM 0.11.0 ran Qwen3-32B on one NVIDIA A40. The first
+comparison used the same Q4_K_M GGUF on both engines. In the second,
+vLLM used its native AWQ checkpoint. Both covered six loads in three rounds.
+
+IronMule chose five matrix shapes on the first launch and four after each
+restart. That changes the work being timed, so combining rounds would
+give a misleading ranking. **Neither comparison has a winner.** The new
+memory limit still needs a fresh GPU measurement.
+
+[72 timings and 1,296 answer grades](../lab/portable_gpu/results/qwen3-32b-a40-drift-20261230.json) · [Comparison method](COMPARE.md#replaying-the-ampere-comparison) · [Memory limit](COMPARE.md#keeping-a-w4-comparison-stable-across-launches)
+
+### What the CUDA replay checked
+
+Dream changed how the GPU would read quantized weights while processing
+a prompt for Qwen3.5-35B-A3B Q4_K_M. The new code compiled for SM86.
+An isolated CPU interpreter replayed the instructions on 52 synthetic
+inputs. All 352,256 output words matched the reference. These checks
+establish no GPU timing or second generation.
+
+[Build and replay evidence](../lab/portable_gpu/results/q4k-scale-replay-20261230.json) · [How the checker detects errors](../tests/engine/test_dream_scale_replay.py)
 
 ## Qwen3.5-35B-A3B through 29 December 2026
 

@@ -36,7 +36,10 @@ def check_comparisons(readme):
     assert drift["status"] == "rejected" and drift["allow_comparison"] is False
     assert drift["reason"] == "w4_table_changed_across_restarts"
     assert "Qwen3-32B" in comparison and "A40" in comparison and "Both comparisons were rejected" in comparison
-    assert "](docs/LAB.md#2026-12-30--a40-restart-changed-the-w4-table)" in comparison
+    assert "](docs/MEASUREMENT_HISTORY.md#why-the-a40-comparison-was-rejected)" in comparison
+    rejection = history.split("### Why the A40 comparison was rejected\n")[1].split("\n### ", 1)[0]
+    assert "](../lab/portable_gpu/results/qwen3-32b-a40-drift-20261230.json)" in rejection
+    assert "Neither comparison has a winner." in rejection
 
 
 def test_readme_vllm():

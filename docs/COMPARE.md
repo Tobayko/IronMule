@@ -279,7 +279,7 @@ W4 library, dispatch table and packed execution, set
 `IRONMULE_W4_MEMORY=repeatable` on the comparison process. This
 explicit mode rounds total device bytes down to a whole GiB and then
 subtracts two GiB. That leaves an extra bucket beyond the one crossed
-in the [rejected A40 study](LAB.md#2026-12-30--a40-restart-changed-the-w4-table).
+in the [rejected A40 study](MEASUREMENT_HISTORY.md#why-the-a40-comparison-was-rejected).
 The normal KV, scratch and allocator reserves still apply.
 
 The planner refuses an insufficient memory reading, an unusable table
