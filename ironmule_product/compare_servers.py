@@ -236,6 +236,8 @@ def refresh_identity(engine, server, deadline):
         binding = health['ggml'].get('experiment_binding')
         if binding:
             server['ggml'] = binding
+        if 'w4_memory' in health['ggml']:
+            server['w4_memory'] = health['ggml']['w4_memory']
         server['serving_device'] = health.get('device')
 
 

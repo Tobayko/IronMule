@@ -224,6 +224,12 @@ def test_controlled_cli_rotates_arms_and_keeps_real_partial_evidence(tmp_path, m
     assert partial["verdict"]["by_opponent"]["vllm"]["status"] == "does_not_qualify"
     empty = partial["verdict"]["by_opponent"]["llama_cpp"]["by_concurrency"]["1"]
     assert empty["paired_cells"] == 0 and not empty["ratios"] and not empty["faster_on_all_metrics"]
+    assert ironmule_cli.main([*argv, "--stop-on-failure"]) == 1
+    stopped = json.loads(report_file.read_text())
+    assert len(stopped["failures"]) == 1 and stopped["verdict"]["status"] == "incomplete"
+    assert stopped["error_code"] == "launch_failed" and stopped["stage"] == "starting"
+    assert stopped["failures"][0]["startup_reason"] == "gpu_out_of_memory" and "/private/log" not in str(stopped)
+    assert [(r["engine"], r["repeat"]) for r in stopped["runs"]] == [("ironmule", 0)] * 2
 
     with pytest.raises(compare.Unverified, match="expected"):
         compare.check_usage(["same prompt"], [{"prompt_tokens": 8}], {"same prompt": 7})

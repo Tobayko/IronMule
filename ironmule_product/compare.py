@@ -607,6 +607,12 @@ def run(args, report, save, deadline):
                 save(report["stage"])
                 if time.monotonic() >= deadline:
                     raise TimeoutError("comparison budget exhausted") from exc
+                if getattr(args, "stop_on_failure", False):
+                    # No more pairs are possible under a complete-study contract. Preserve
+                    # the original partial evidence, without disclosing a private startup log.
+                    if details:
+                        raise RuntimeError(error) from exc
+                    raise
     save("evaluating")
     report["verdict"] = evaluate(report)
 
@@ -635,6 +641,8 @@ def arguments(argv):
                    help="alternate short and shared-document requests and grade 36 tasks per load")
     p.add_argument("--max-tokens", type=int, default=32, help="maximum completion tokens in the timed traffic")
     p.add_argument("--budget-seconds", type=int, default=2700, help="whole comparison wall-time budget")
+    p.add_argument("--stop-on-failure", action="store_true",
+                   help="stop on the first technical failure and retain the incomplete report")
     p.add_argument("--context", type=int, default=2048, help="context tokens per sequence")
     p.add_argument("--startup-timeout", type=int, default=300, help="maximum time per server start, within total budget")
     args = p.parse_args(argv)
