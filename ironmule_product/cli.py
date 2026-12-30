@@ -1176,10 +1176,171 @@ def dream_cmd(argv: list[str]) -> int:
     from .serving_policy import ServingLog, dream, serving_policy
 
     parser = _parser("dream", "Learn group width, joining and gather wait from logged traffic (RSI4)")
-    parser.add_argument("--capacity", type=int, default=8, help="the backend's group capacity to dream within")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--capacity", type=int, default=8, help="the backend's group capacity to dream within")
+    mode.add_argument("--engine-check", type=Path, metavar="DATA",
+                      help="locate cold CPU timing misses in all controls and rank the next investigation offline")
+    mode.add_argument("--native-profile", type=Path, metavar="DATA",
+                      help="rank residual CPU work and test the diagnosis on held-out calls without serving")
+    mode.add_argument("--partition-check", type=Path, metavar="DATA",
+                      help="isolate a token change across two supplied CPU batch layouts without serving")
+    mode.add_argument("--arrival-forecast", type=Path, metavar="PROFILE",
+                      help="estimate cold CPU delivery times on the profile's device without running inference")
+    parser.add_argument("--wave", help="prompt lengths in tokens, e.g. 55,55+26,26 for a late group")
+    parser.add_argument("--lag-ms", type=int, help="availability offset of the late group in milliseconds")
+    mode.add_argument("--replay-cpu", type=Path, metavar="DATA",
+                      help="evaluate an isolated CPU operator study offline, without changing serving")
+    mode.add_argument("--learning-curve", type=Path, metavar="DATA",
+                      help="compare two histories and a cold start on an isolated eight-program CPU study")
+    mode.add_argument("--ablations", type=Path, metavar="DATA",
+                      help="evaluate matched changes, interactions and blinded predictions offline")
+    mode.add_argument("--control-risk", type=Path, metavar="DATA",
+                      help="compare measured operator timings with both controls, without writing state")
+    mode.add_argument("--search-audit", type=Path, metavar="DATA",
+                      help="compare structural search policies at identical limits without storing or running kernels")
+    mode.add_argument("--expert-replay", type=Path, metavar="DATA",
+                      help="replay the verified Q4 compiler interventions and inspect held-out search results offline")
+    mode.add_argument("--expert-profile", type=Path, metavar="DATA",
+                      help="test Q4 expert tile sharing on recorded counts without running code or changing state")
+    parser.add_argument("--sha256", help="expected digest of the complete study")
+    parser.add_argument("--through", type=int, help="replay through this many held-out tasks in total")
+    parser.add_argument("--previous", help="expected local tip when extending a stored replay")
     parser.add_argument("--dry-run", action="store_true", help="print the choice without storing it")
     args = parser.parse_args(argv)
+    if args.search_audit is not None:
+        from ironmule import trial_audit, trial_book
+
+        if args.sha256 is None or any(v is not None for v in (args.through, args.previous, args.wave, args.lag_ms)):
+            parser.error("--search-audit needs --sha256 and the complete ordered history")
+        try:
+            result = trial_audit.report(trial_book.read(args.search_audit), args.sha256)
+        except (ValueError, OSError):
+            parser.error("unverified structural history, budget or order")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
+    if args.expert_replay is not None:
+        from ironmule import expert_study, trial_book
+
+        if args.sha256 is None or any(v is not None for v in (args.through, args.previous, args.wave, args.lag_ms)):
+            parser.error("--expert-replay requires --sha256 and both complete structural panels")
+        try:
+            result = expert_study.report(trial_book.read(args.expert_replay), args.sha256)
+        except (ValueError, OSError):
+            parser.error("unverified structural study, digest or intervention")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
+    if args.expert_profile is not None:
+        from ironmule import expert_profile, trial_book
+
+        if args.sha256 is None or any(v is not None for v in (args.through, args.previous, args.wave, args.lag_ms)):
+            parser.error("--expert-profile requires --sha256 and the complete unmodified panel")
+        try:
+            result = expert_profile.report(trial_book.read(args.expert_profile), args.sha256)
+        except (ValueError, OSError):
+            parser.error("invalid expert count panel, overlap or digest")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
     store = ProductStore(args.state_dir)
+    if args.arrival_forecast is not None:
+        from ironmule import arrival_plan, trial_book
+
+        if args.sha256 is None or args.wave is None or args.previous is not None or args.through is not None:
+            parser.error("--arrival-forecast needs --sha256 and --wave without --through or --previous")
+        try:
+            profile = trial_book.read(args.arrival_forecast)
+            report = arrival_plan.report(profile, args.sha256, args.wave, args.lag_ms)
+        except (ValueError, OSError):
+            parser.error("invalid CPU profile, digest or workload for this cold two-token forecast")
+        _print({"input_sha256": args.sha256, "stored": False, **report})
+        return 0
+    if args.wave is not None or args.lag_ms is not None:
+        parser.error("--wave and --lag-ms require --arrival-forecast")
+    if args.native_profile is not None:
+        from ironmule import native_study, trial_book
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--native-profile needs both complete panels and --sha256")
+        try:
+            result = native_study.report(trial_book.read(args.native_profile), args.sha256)
+        except (ValueError, OSError):
+            parser.error("invalid CPU profile, digest, delivery order or observer controls")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
+    if args.engine_check is not None:
+        from ironmule import engine_deadlines, trial_book
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--engine-check needs the complete cold CPU study and --sha256")
+        try:
+            result = engine_deadlines.report(trial_book.read(args.engine_check), args.sha256)
+        except (ValueError, OSError):
+            parser.error("invalid CPU transfer study, digest, or incomplete timing controls")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
+    if args.partition_check is not None:
+        from ironmule import partition_reduction, trial_book
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--partition-check needs the complete contrast and --sha256")
+        try:
+            result = partition_reduction.report(trial_book.read(args.partition_check), args.sha256)
+        except (ValueError, OSError):
+            parser.error("invalid CPU partition study, digest, or incomplete counterexperiment")
+        _print({"input_sha256": args.sha256, "stored": False, **result})
+        return 0
+    if args.learning_curve is not None:
+        from ironmule import trial_book, trial_curve
+        from ironmule.trial_evidence import Study
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--learning-curve needs --sha256 and the full study without --through or --previous")
+        try:
+            study = Study.restore(trial_book.read(args.learning_curve), args.sha256)
+            plan = trial_curve.freeze(study.history(), tuple(p.task for p in study.validation))
+            report, _ = trial_curve.evaluate(study, plan, sha(encode(plan)))
+        except (ValueError, OSError):
+            parser.error("invalid learning curve input, digest or experimental design")
+        _print({"input_sha256": args.sha256, "stored": False, **report})
+        return 0
+    if args.ablations is not None:
+        from ironmule import trial_book, trial_factorial
+        from ironmule.trial_evidence import Study
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--ablations needs --sha256 and the full study without --through or --previous")
+        try:
+            study = Study.restore(trial_book.read(args.ablations), args.sha256)
+            plan = trial_factorial.prepare(study)
+            report, _ = trial_factorial.evaluate(study, plan, sha(encode(plan)))
+        except (ValueError, OSError):
+            parser.error("invalid ablation input, digest or experimental design")
+        _print({"input_sha256": args.sha256, "stored": False, **report})
+        return 0
+    if args.control_risk is not None:
+        from ironmule import trial_book, trial_risk
+        from ironmule.trial_evidence import Study
+
+        if args.sha256 is None or args.previous is not None or args.through is not None:
+            parser.error("--control-risk needs --sha256 and the full study without --through or --previous")
+        study = Study.restore(trial_book.read(args.control_risk), args.sha256)
+        targets = tuple(trial_risk.Target(p.task, p.programs, p.controls) for p in study.validation)
+        plan = trial_risk.freeze(study.training, targets, hardware=study.hardware, design=study.design)
+        report = trial_risk.assess(trial_risk.losses(plan, study.validation))
+        _print({"input_sha256": args.sha256, "source": "offline_cpu_control_replay",
+                "forecast_sha256": sha(encode(plan)), "weights": plan["weights"], "observations": report,
+                "stored": False, "votes": 0, "activation_allowed": False, "g2": False, "measurement": False})
+        return 0
+    if args.replay_cpu is not None:
+        from ironmule import trial_book
+
+        if args.sha256 is None or (args.previous is not None and args.dry_run):
+            parser.error("--replay-cpu requires --sha256, and --previous requires a stored replay")
+        memory = None if args.dry_run else experience.Memory(experience.directory(store.root))
+        _print(trial_book.evaluate(trial_book.read(args.replay_cpu), args.sha256, memory=memory,
+                                   count=args.through, previous=args.previous))
+        return 0
+    if any(v is not None for v in (args.sha256, args.through, args.previous)):
+        parser.error("choose --engine-check, --native-profile, --partition-check, --replay-cpu, --learning-curve, --ablations, --expert-profile or --control-risk for a study")
     records = ServingLog(store.root).read()
     if not 1 <= args.capacity <= 32:
         parser.error("--capacity must be in 1..32")

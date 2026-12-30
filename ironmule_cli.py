@@ -360,7 +360,7 @@ _COMMAND_GROUPS = (
         ("compare-watch", "Repeat local comparisons under a cumulative time budget"),
         ("tune", "Tune or inspect the existing local profile (--show)"),
         ("learn", "Bounded hardware session: learned test planner, confirmation, replay"),
-        ("dream", "Learn the serving policy (group width, joining, gather wait) from logged traffic"),
+        ("dream", "Replay traffic for serving policy or evaluate an isolated CPU study"),
         ("optimize", "Run bounded automatic calibration and inspect its history"),
         ("revalidate", "Canary-check the stored profile"),
         ("requalify", "Re-measure a locally learned action after monitoring took it away"),

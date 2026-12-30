@@ -55,6 +55,28 @@ class Memory:
                     return blob(db, row["artifacts"][name])
         raise KeyError(id)
 
+    def read_artifacts(self, id: str, names: list[str] | tuple[str, ...]) -> dict[str, bytes]:
+        """Read a group from one observation in a single verified snapshot.
+
+        Check the entire chain on every call. Resolve every name before loading
+        data, verify each distinct selected blob and keep no cross-call cache.
+        Imported observations remain imported. Use verify() to check all blobs.
+        """
+        if type(id) is not str or not isinstance(names, (list, tuple)):
+            raise TypeError("expected an observation ID and a list or tuple of artifact names")
+        requested = tuple(names)
+        if not requested or any(type(name) is not str for name in requested):
+            raise ValueError("expected one or more artifact names")
+        if len(set(requested)) != len(requested):
+            raise ValueError("duplicate artifact name")
+        with session(self.root) as (db, origin):
+            for row in scan(db, origin):
+                if row["id"] == id:
+                    selected = {name: row["artifacts"][name] for name in requested}
+                    data = {digest: blob(db, digest) for digest in dict.fromkeys(selected.values())}
+                    return {name: data[digest] for name, digest in selected.items()}
+        raise KeyError(id)
+
     def verify(self) -> dict:
         """Check the database, chain, dependencies and all referenced bytes."""
         with session(self.root) as (db, origin):

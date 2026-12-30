@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ironmule._experience_store import encode, sha
 
+from .archived_cost_proof import source_matches
 from .dream_match import need
 
 
@@ -25,7 +26,7 @@ def origin(study, raw):
     )
     need(
         all(
-            sha((Path(__file__).parents[2] / name).read_bytes()) == digest
+            source_matches(Path(__file__).parents[2], name, digest, raw)
             for name, digest in study.OTHER.items()
         ),
         "changed supporting code",
