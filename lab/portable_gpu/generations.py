@@ -41,6 +41,9 @@ from . import (
     watcher_learning,
     wave_watch,
 )
+from . import (
+    dream_performance_generation as performance,
+)
 from . import generation_history as journal
 
 
@@ -131,6 +134,7 @@ def binding(args):
     base["runtime"]["continuation"] = ttft_policy.CONTINUATION
     base["runtime"]["layout_feedback"] = layout_policy.FEEDBACK
     base["runtime"]["training"] = journal.TRAINING
+    base["runtime"][performance.FIELD] = performance.VERSION
     base["runtime"]["build_cache"] = generation_build.CACHE_VERSION
     base["runtime"]["mmvq_oracle"] = mmvq_check.VERSION
     base["runtime"]["trial_proof"] = generation_recovery.VERSION
@@ -149,7 +153,7 @@ def binding(args):
         base["runtime"]["width8"] = adaptive
     files = (champion_store, generation_build, journal, generation_recovery, watcher_learning, strategy_probe,
              strategy_search)
-    sources = [Path(m.__file__) for m in files] + [Path(__file__)]
+    sources = [Path(m.__file__) for m in files] + [Path(__file__), *performance.sources()]
     if ("IRONMULE_PROFILE_PAIR" in os.environ) != ("IRONMULE_PROFILE_MMQ" in os.environ):
         raise ValueError("missing isolated MMQ panel")
     if "IRONMULE_PROFILE_SHORT" in os.environ and "IRONMULE_PROFILE_PAIR" not in os.environ:
@@ -256,7 +260,7 @@ def _progress(h, *, at_ns=None, evolve=None):
 
 
 def _status(h, *, at_ns=None):
-    return {**asdict(h.state), "origin_binary": h.origin,
+    return {**asdict(h.state), **performance.status(h), "origin_binary": h.origin,
             "champion_shape": h.champion["shape"] if h.champion else None,
             **({"champion_strategy": h.champion["strategy"]} if h.champion and "strategy" in h.champion else {}),
             "learning": watcher_learning.train(h.watch), "progress": _progress(h, at_ns=at_ns)}

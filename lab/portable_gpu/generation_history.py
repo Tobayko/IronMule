@@ -32,6 +32,9 @@ from . import (
     watcher_learning,
     wave_watch,
 )
+from . import (
+    dream_performance_generation as performance,
+)
 
 CALIBRATION = "cuda.generation.calibration"
 PROPOSAL = "cuda.generation.proposal"
@@ -130,9 +133,10 @@ def _verify(memory, key, payload, base, parent, origin, observations):
             or encode(archive["champion"]) != encode(parent) or archive.get("origin_binary") != (None if parent else origin)
             or encode(archive["watch_history"]) != encode(observations)):
         raise ValueError("trial does not follow verified generation history")
-    if "strategy" in payload:
+    if "strategy" in payload or performance.enabled(base):
         proposal = next(r["payload"] for r in memory.entries(kind=PROPOSAL, scope=base)
                         if r["id"] == payload["proposal"])
+    if "strategy" in payload:
         ttft_feedback.bind(archive["screen"], payload["parent"])
         if encode(proposal["screen"]) != encode(archive["screen"]):
             raise ValueError("unbound selection evidence")
@@ -140,6 +144,11 @@ def _verify(memory, key, payload, base, parent, origin, observations):
     if (sha(encode(verdict)) != payload["verdict_sha256"] or verdict["status"] != payload["status"]
             or verdict["passed"] is not payload["passed"] or encode(verdict["observation"]) != encode(payload["observation"])):
         raise ValueError("generation replay changed")
+    if performance.enabled(base):
+        fields = performance.result(base, proposal, archive, verdict, payload["seconds"])
+        performance.check_result(payload, fields)
+    else:
+        performance.check_result(payload, {})
     if encode({k: payload[k] for k in ("timing_credit",) if k in payload}) != encode(timing_credit(base, archive)):
         raise ValueError("mixed timing evidence changed")
     if verdict["passed"]:
@@ -209,6 +218,9 @@ def _replay_records(memory, base, state, local):
                     raise ValueError("unverified strategy history")
                 observation["strategy"] = sha(encode(p["strategy"]))
             check_training(base, proposal, calibration, grids, trials.values(), champion, watch)
+            if status == "error":
+                fields = performance.technical(base, proposal["payload"], p["reason"])
+                performance.check_result(p, fields)
             grids[calibration["id"]] = calibration["payload"]["timings"]
             origin = origin or calibration["payload"]["binary"]
             trials[key] = p
@@ -451,6 +463,8 @@ def _check_choice(model, arms):
 
 def check_training(base, proposal, grid, grids, trials, champion, watch):
     """Audit the local model in its original branch. Never fit the receiver on an import."""
+    if performance.enabled(base) or performance.FORECAST in proposal["payload"]:
+        performance.check_proposal(base, proposal["payload"], grid["payload"]["timings"], trials)
     if not _bound(base):
         return  # Historical summaries did not require a complete local model.
     model = proposal["payload"]
@@ -514,6 +528,7 @@ def propose(memory, base, history, calibration, timings, seed=None, screen=None)
         if advice:
             model.update(advice=advice, unseeded_shape=model["shape"], shape=advice["shape"])
     model.update(parent=history.state.active, calibration=calibration, watcher=watcher_learning.train(history.watch))
+    model.update(performance.prepare(base, model, timings, history.trials))
     key = memory.append(PROPOSAL, base, model, dependencies=[*history.grids, calibration, *history.decisions])
     return key, model
 
@@ -685,6 +700,7 @@ def decide(memory, base, history, proposal, archive, source, oracle, verdict, ca
     data = {"status": verdict["status"], "shape": shape, "passed": passed, "seconds": seconds,
             "generation": state.generation + int(passed), "proposal": proposal, "oracle": oracle,
             "verdict_sha256": sha(encode(verdict)), "observation": verdict["observation"]}
+    data.update(performance.result(base, model, archive, verdict, seconds))
     if strategy is not None:
         data["strategy"] = strategy
         data.update(timing_credit(base, archive))
@@ -718,6 +734,7 @@ def failed(memory, base, history, proposal, shape, seconds, reason, artifacts):
     data = {"status": "error", "proposal": proposal, "reason": reason, "shape": shape, "passed": False,
             "generation": state.generation, "active": state.active, "seconds": seconds}
     model = next(r["payload"] for r in memory.entries(kind=PROPOSAL, scope=base) if r["id"] == proposal)
+    data.update(performance.technical(base, model, reason))
     if "strategy" in model:
         data["strategy"] = model["strategy"]
     return _commit(memory, base, state, data, artifacts, [proposal])
