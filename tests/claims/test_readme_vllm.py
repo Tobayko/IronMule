@@ -1,11 +1,20 @@
-"""Recompute the public comparison and keep the two hardware studies separate."""
+"""Keep a rejected deployment and archived comparisons out of the 35B result."""
+import json
 from pathlib import Path
+
+from measurement_archive import study_history
 
 from lab.pk1.score_archive import ARCHIVE, compare
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 def check_comparisons(readme):
-    a100 = readme.split("### Qwen3-32B on one A100 against vLLM\n")[1].split("\n### ", 1)[0]
+    history = study_history(ROOT)
+    assert "](docs/MEASUREMENT_HISTORY.md#earlier-vllm-comparisons)" in readme
+    assert "### Qwen3-32B on one A100 against vLLM" not in readme
+    archived = history.split("## Earlier vLLM comparisons\n", 1)[1]
+    a100 = archived.split("### Qwen3-32B on one A100 against vLLM\n")[1].split("\n### ", 1)[0]
     archive = compare(ARCHIVE / "a100-ironmule-http-20261212-swift.jsonl")
     assert archive["matches_quality_at_all_loads"]
     for width, data in archive["clients"].items():
@@ -19,11 +28,16 @@ def check_comparisons(readme):
         if width == 1:
             gap = iron["ttft_p50_ms"] - fast["ttft_p50_ms"]
             assert f"vLLM started replying {gap:.1f} ms sooner" in a100
-    lab = readme.split("### RTX A6000 lab test with Qwen3.5-35B-A3B Q4_K_M\n")[1].split("\n### ", 1)[0]
-    assert "No matching vLLM run is available" in lab.split("|", 1)[0]
-    assert "two IronMule controls" in lab
-    assert "(#qwen3-32b-on-one-a100-against-vllm)" in lab
+    lab = readme.split("## How much faster?\n")[1].split("\n## ", 1)[0]
+    study, comparison = lab.split("### IronMule vs. vLLM\n")
+    assert "two IronMule controls" in study and "Qwen3.5-35B-A3B Q4_K_M" in study and "RTX A6000" in study
+    assert "No matching vLLM run is available" in comparison
+    drift = json.loads((ROOT / "lab/portable_gpu/results/qwen3-32b-a40-drift-20261230.json").read_bytes())
+    assert drift["status"] == "rejected" and drift["allow_comparison"] is False
+    assert drift["reason"] == "w4_table_changed_across_restarts"
+    assert "Qwen3-32B" in comparison and "A40" in comparison and "Both comparisons were rejected" in comparison
+    assert "](docs/LAB.md#2026-12-30--a40-restart-changed-the-w4-table)" in comparison
 
 
 def test_readme_vllm():
-    check_comparisons((Path(__file__).resolve().parents[2] / "README.md").read_text())
+    check_comparisons((ROOT / "README.md").read_text())

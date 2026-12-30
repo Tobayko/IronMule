@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import figure_style as style  # noqa: E402
+import readme_figures
 
 matplotlib.rcParams["svg.hashsalt"] = "ironmule.figures.v1"
 style.configure(matplotlib)
@@ -660,6 +661,7 @@ def render(destination: Path) -> list[dict]:
         for theme, SUFFIX in (("light", ""), ("dark", "-dark")):
             style.configure(matplotlib, theme)
             manifest += [dict(figure(), theme=theme) for figure in FIGURES]
+            manifest += readme_figures.render(ROOT, destination, theme)
     finally:
         ASSETS, SUFFIX = previous, ""
         style.configure(matplotlib)

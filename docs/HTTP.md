@@ -8,9 +8,31 @@ framework, and the package gains no dependency for it.
 
 ## Start a chat with a local GGUF
 
-After [building the GGML backend](../README.md#serve-a-gguf-on-linux-cpu), run `ironmule start --gguf /path/to/chat.gguf --placement auto`. The file needs a chat template. This command initializes missing settings, checks local workers and opens the chat when ready. Add `--port 0` for a free port and `--no-browser` to print the address without opening it. `--placement auto` enables the worker agent unless you pass `--agent off`. Plain `start --gguf FILE` uses one worker with agent mode off.
+After [building the GGML backend](#build-the-ggml-backend-on-linux), run `ironmule start --gguf /path/to/chat.gguf --placement auto`. The file needs a chat template. This command initializes missing settings, checks local workers and opens the chat when ready. Add `--port 0` for a free port and `--no-browser` to print the address without opening it. `--placement auto` enables the worker agent unless you pass `--agent off`. Plain `start --gguf FILE` uses one worker with agent mode off.
 
 The chat starts with a 1,024-token reply limit. A shorter limit may truncate the answer. Learned routing is only available for limits up to 128 and within the measured prompt and queue range. The last route shown belongs to the whole server. [Placement measurements](../training/hardware-placement.md)
+
+## Build the GGML backend on Linux
+
+For the Linux CPU build, you need Python 3.10 or newer, a C/C++ toolchain, CMake, Git, `patch` and a local GGUF with a chat template. This example uses Python 3.12. Replace the model path in the last command.
+
+```bash
+git clone https://github.com/Tobayko/IronMule.git
+cd IronMule
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[cpu]'
+python tools/build_ggml.py --env-file .venv/ggml.env
+source .venv/ggml.env
+ironmule start --gguf /path/to/chat.gguf
+```
+
+In a new terminal, source both `.venv/bin/activate` and `.venv/ggml.env` before starting IronMule.
+For accelerator builds, add `--auto` to the build command above. The build can fall back to CPU.
+Check the active device at [`/health`](#routes).
+
+- **NVIDIA** requires the CUDA toolkit. Use `--cuda 86` for an RTX A6000 or `--cuda 80` for an A100.
+- **AMD Radeon** support is experimental. Use `--rocm` with the ROCm toolkit and run `ironmule doctor --ggml rocm` after sourcing the environment file.
 
 ## Run it
 
@@ -353,6 +375,8 @@ result). Metal is unchanged.
   `127.0.0.1` or put it behind something that does the rest.
 
 ## Verifying it yourself
+
+Use the ID returned by the first command in the second request. If the server requires authentication, include its bearer token in both requests.
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/models

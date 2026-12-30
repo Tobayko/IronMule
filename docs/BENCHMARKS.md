@@ -1,8 +1,7 @@
 # Benchmarks
 
-The full numbers behind IronMule's speed claims. The short version lives in
-[README.md](../README.md); this page keeps every model family, the native-kernel and
-quality-gate detail, and server batching, unshortened.
+This page covers MLX performance, native kernels, quality checks and server batching.
+See the [current GGUF results](../README.md#how-much-faster) and the [measurement history](MEASUREMENT_HISTORY.md) for other backends.
 
 ## How much faster?
 
@@ -12,9 +11,13 @@ quality-gate detail, and server batching, unshortened.
 </picture>
 
 Same model, same prompts, greedy decoding, each device against its own stock MLX
-reference — **higher is faster**. The Gemma 3 1B/4B/12B summary table (Apple M1 Max,
-NVIDIA Tesla T4, and the T4's opt-in `--compute-dtype float32` column) is in
-[README.md](../README.md#how-much-faster).
+reference — **higher is faster**. The last column uses the optional `--compute-dtype float32` plan.
+
+| Model (4-bit) | Apple M1 Max | NVIDIA Tesla T4 | T4, opt-in `--compute-dtype float32` |
+| :-- | --: | --: | --: |
+| Gemma 3 1B | **1.61× · +61%** | **1.82× · +82%** | — |
+| Gemma 3 4B | **1.27× · +27%** | 1.05× · +5% | **1.91× · +91%** |
+| Gemma 3 12B | **1.11× · +11%** | 1.03× · +3% | **2.04× · +104%** |
 
 Every run in the first two columns of that table returned the same tokens as its
 reference — the speed-up costs nothing in output. As wall-time ratios, which is how the

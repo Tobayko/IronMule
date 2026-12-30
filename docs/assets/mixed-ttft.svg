@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="286" viewBox="0 0 380 286" role="img" aria-labelledby="title description">
+<title id="title">Time to first token · RTX A6000 · Qwen3.5-35B-A3B Q4_K_M</title>
+<desc id="description">Median ms · lower is better. Mixed requests. Each order compares G1 with the stronger of two original controls.</desc>
+<rect x=".5" y=".5" width="379" height="285" rx="14" fill="#f4f9f8" stroke="#cddfdf"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="15">
+<text x="20" y="33" fill="#062b31" font-size="22" font-weight="700">Time to first token</text>
+<text x="20" y="56" fill="#405c61">Median ms · lower is better</text>
+<circle cx="337" cy="27" r="10" fill="#d65312"/>
+<path d="M280 60 308 31 330 51 347 36 366 60Z" fill="#cddfdf"/>
+<path d="M293 60 321 36 338 51 348 44 366 60Z" fill="#d65312"/>
+<path d="M323 60 348 44 366 60Z" fill="#a83705"/>
+<path d="M20 73h340" stroke="#cddfdf"/>
+<text x="20" y="98" font-weight="700" fill="#062b31">Original first</text>
+<text x="360" y="99" text-anchor="end" font-size="18" font-weight="700" fill="#a83705">−17.8%</text>
+<text x="20" y="125" font-weight="400" fill="#405c61">Original</text>
+<rect x="94" y="113" width="177.17" height="13" rx="3" fill="#81969b"/>
+<text x="360" y="125" text-anchor="end" font-size="16" font-weight="400" fill="#405c61">230.88</text>
+<text x="20" y="152" font-weight="700" fill="#062b31">G1</text>
+<rect x="94" y="140" width="145.63" height="13" rx="3" fill="#d65312"/>
+<text x="360" y="152" text-anchor="end" font-size="16" font-weight="700" fill="#062b31">189.78</text>
+<path d="M20 174h340" stroke="#cddfdf"/>
+<text x="20" y="199" font-weight="700" fill="#062b31">G1 first</text>
+<text x="360" y="200" text-anchor="end" font-size="18" font-weight="700" fill="#a83705">−24.6%</text>
+<text x="20" y="226" font-weight="400" fill="#405c61">Original</text>
+<rect x="94" y="214" width="185.00" height="13" rx="3" fill="#81969b"/>
+<text x="360" y="226" text-anchor="end" font-size="16" font-weight="400" fill="#405c61">241.09</text>
+<text x="20" y="253" font-weight="700" fill="#062b31">G1</text>
+<rect x="94" y="241" width="139.52" height="13" rx="3" fill="#d65312"/>
+<text x="360" y="253" text-anchor="end" font-size="16" font-weight="700" fill="#062b31">181.82</text>
+</g>
+</svg>

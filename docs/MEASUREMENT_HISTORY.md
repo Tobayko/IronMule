@@ -1,6 +1,6 @@
 # Earlier IronMule measurements
 
-[Current results](../README.md#how-much-faster) · [Experiment log](LAB.md) · [Generation rules](GENERATIONS.md)
+[Current results](../README.md#how-much-faster) · [Earlier vLLM comparisons](#earlier-vllm-comparisons) · [Experiment log](LAB.md) · [Generation rules](GENERATIONS.md)
 
 These notes preserve the results and limitations reported at each stage. The
 experiments used different models, workloads, hosts and builds. Each percentage
@@ -807,7 +807,7 @@ The isolated CUDA reduction took 6.16% and 6.00% less time at exactly eight outp
 
 #### 21 December 2026 · Selective prompt triples on A6000 with Intel Xeon Gold 6342
 
-**G1 remains qualified.** IronMule tested whether grouping three short prompts could reduce the wait for the last first token. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](../README.md#qwen3-32b-on-one-a100-against-vllm).
+**G1 remains qualified.** IronMule tested whether grouping three short prompts could reduce the wait for the last first token. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
 
 | Original control → G1 | A, B, AA | B, A, AA |
 | --- | ---: | ---: |
@@ -827,7 +827,7 @@ Each pair follows A/B/AA and B/A/AA relative to the better control in each order
 
 #### 21 December 2026 · Earlier queue dispatch on A6000 with Intel Xeon Gold 6342
 
-**G1 remains qualified.** IronMule tried sending waiting requests to the worker before starting the output readers. Each figure uses the stronger of two controls in its own order. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](../README.md#qwen3-32b-on-one-a100-against-vllm).
+**G1 remains qualified.** IronMule tried sending waiting requests to the worker before starting the output readers. Each figure uses the stronger of two controls in its own order. The 35B test has no matching vLLM run. See the [separate 32B comparison on A100](#qwen3-32b-on-one-a100-against-vllm).
 
 | Original control → G1 | A, B, AA | B, A, AA |
 | --- | ---: | ---: |
@@ -1140,3 +1140,104 @@ Each cell shows A/B/AA followed by B/A/AA. B is compared with the stronger contr
 [Measurements for this study](../lab/portable_gpu/results/rtx-a6000-mixed-cuda-20261219.json) · [How Dream checks short prompts](GENERATIONS.md#generating-and-checking-the-short-prompt-path) · [Study notes](LAB.md)
 
 At the time of this earlier study, the small-queue admission change had CPU coverage only. The worker admission study above also screened it directly on the GPU. The following tables describe earlier, separate studies.
+
+## CUDA Dream
+
+These two December 2026 studies used separate GPUs. Each generation was judged against its own local controls.
+
+### RTX A6000 with Qwen3.5-35B-A3B-Q4_K_M
+
+On 19 December 2026 the RTX A6000 started with an empty local history. An earlier A40 result suggested a first candidate. The original worker ran twice as A and AA. Each comparison uses the stronger control separately for throughput and time to first token (TTFT).
+
+| Candidate vs. local control | Run order | Output tokens/s, control → B | Change | Median TTFT, control → B | Change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| G1 vs. original | A, B, AA | 373.08 → 403.15 | +8.06% | 223.37 → 204.21 ms | -8.58% |
+| G1 vs. original | B, A, AA | 371.79 → 404.03 | +8.67% | 226.70 → 198.36 ms | -12.50% |
+| G2 trial vs. G1 | A, B, AA | 405.65 → 423.36 | +4.36% | 196.05 → 169.25 ms | -13.67% |
+| G2 trial vs. G1 | B, A, AA | 403.13 → 424.05 | +5.19% | 202.74 → 167.37 ms | -17.45% |
+
+All 1,272 answers passed the task checks. G1 was the last qualified worker in this study. The second trial received a veto. With eight concurrent requests the median wait increased by 3.05% and 1.60%. Mixed tasks took 13.14% and 7.64% longer to produce the first token. The first order also had a 6.56% higher aggregate p95. These runs used the earlier FIFO recorder. The [mixed-prompt study](MEASUREMENT_HISTORY.md#mixed-prompts-on-rtx-a6000) uses the later recorder.
+
+[RTX A6000 measurements](../lab/portable_gpu/results/rtx-a6000-35b-20261219.json) · [Experiment log](LAB.md) · [Qualification rules](GENERATIONS.md#how-a-trial-is-decided)
+
+### One measured example on an NVIDIA A40
+
+In the December 19 study, each order compared the first qualified generation (B) with the original worker (A) and a repeat of the original (AA). Each metric uses the stronger of its two controls.
+
+| Run order | Output tokens/s, control → B | Change | Median time to first token, control → B |
+| --- | ---: | ---: | ---: |
+| A, B, AA | 325.72 → 353.20 | +8.43% | 249.20 → 229.66 ms |
+| B, A, AA | 326.49 → 352.16 | +7.86% | 250.54 → 230.78 ms |
+
+All 636 answers across the six workers passed the task checks, including 108 mixed-task answers. The next candidate stopped after 17 preliminary probes. **One generation qualified.** At the time of this A40 study, the updated FIFO clock and adaptive layout search had CPU and build checks only. These results apply to the tested Q4_K_M build and workload.
+
+[Aggregate measurements](../lab/portable_gpu/results/a40-35b-columns-20261219.json) · [Study notes](LAB.md#2026-12-19--a40-one-requalified-35b-generation-and-one-stopped-search) · [Build requirements](CUDA_DREAM.md#reproduce-the-experiment) · [Run, resume and roll back](GENERATIONS.md)
+
+From a source checkout with the Python dependencies installed, inspect the available options without starting a GPU trial.
+
+```bash
+python -m lab.portable_gpu.cuda_dream --help
+```
+
+## Earlier vLLM comparisons
+
+Throughput is total output tokens per second. Each table reports a separate Qwen3-32B study. The [current 35B result](../README.md#how-much-faster) uses a different model and hardware.
+
+### Earlier Qwen3-32B measurements on NVIDIA L40S
+
+Two November 2026 studies used the same GPU model and different vLLM weight formats.
+Their results illustrate why the choice of baseline matters.
+
+| Concurrent clients | IronMule GGUF | vLLM, identical GGUF | IronMule GGUF in the second study | vLLM, native AWQ-Marlin |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 38.11 | 15.28 | 37.91 | 32.92 |
+| 8 | 112.32 | 25.30 | 107.36 | 143.24 |
+| 32 | 174.46 | 27.22 | 165.02 | 225.11 |
+
+Both engines passed 162 short-answer checks per study. IronMule had higher
+throughput on the [identical Q4_K_M file](../evidence/comparison/qwen3-32b-l40s-20261118.json).
+With [different weight files](../evidence/comparison/qwen3-32b-l40s-native-awq-20261118.json),
+vLLM had higher throughput at 8 and 32 clients. Each cell is a median of three waves.
+
+<a id="what-the-pilot-found-on-an-a100"></a>
+
+### Qwen3-32B on one A100 against vLLM
+
+These are **archived runs on separate machines**. The IronMule run took place on 12 December 2026. IronMule used the optional `swift` profile and Q4_K_M GGUF. vLLM used AWQ-Marlin.
+
+IronMule served **241 tokens/s with 8 clients** and **330 tokens/s with 32 clients**. That’s **22.02% and 12.36% more throughput** than the fastest archived vLLM run. With 32 clients, the median wait for the first text fell from **1.51 s to 1.21 s**.
+
+| Clients | IronMule | Last vLLM | Change | Fastest vLLM | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 100.03 | 51.78 | +93.18% | 54.08 | +84.97% |
+| 8 | 241.03 | 183.27 | +31.52% | 197.53 | +22.02% |
+| 32 | 329.63 | 273.18 | +20.66% | 293.37 | +12.36% |
+
+**Median time to first text** in milliseconds, measured against the fastest archived vLLM run by throughput. Lower is better. With a single client, vLLM started replying 8.6 ms sooner.
+
+| Clients | IronMule | vLLM |
+| ---: | ---: | ---: |
+| 1 | 118.5 | 109.9 |
+| 8 | 363.3 | 766.6 |
+| 32 | 1207.3 | 1514.6 |
+
+**What that means for a chat app**
+
+- **Faster first replies.** With eight clients, the median wait for the first text was **363 ms** versus **767 ms** for the fastest archived vLLM run.
+- **Room for bursts.** IronMule handled a [load test up to 64 clients](../lab/pk1/results/a100-recovery-20261212-swift.json) with **236 completed requests** and zero errors or cancellations.
+- **Checked answers.** All **162 short-answer checks** in the comparison passed, along with [180 additional arithmetic and extraction questions](../lab/pk1/results/a100-holdout-20261212-swift.json).
+
+**How we measured.** The [IronMule run](../lab/pk1/results/a100-ironmule-http-20261212-swift.jsonl) used Q4_K_M GGUF and the optional [`swift` profile](../lab/pk1/rotate/README.md#run-locally) with a 1,280-token limit per prompt and answer combined. The table shows median total output tokens/s across three HTTP waves with 32-token answers. Repeated prompt patterns helped later waves. The first single-client wave reached 53.51 tokens/s.
+
+The comparison uses four earlier vLLM 0.11.0 AWQ-Marlin runs on separate A100 SXM4 80 GB machines. [Pod 21](../lab/pk1/results/a100-vllm-awq-pod21.jsonl) was the last and [pod 19](../lab/pk1/results/a100-vllm-awq-pod19.jsonl) the fastest. IronMule led all four runs by at least 10% at every load.
+
+[Full results, streaming pauses and harder tasks](LAB.md#2026-12-12-a100-shared-ffn-inputs) · [Compare performance profiles](../lab/pk1/rotate/README.md)
+
+From the checkout, recalculate the result and preview the build without a GPU. The normal installer leaves the experiment off.
+
+```bash
+python -m lab.pk1.score_archive lab/pk1/results/a100-ironmule-http-20261212-swift.jsonl --summary
+python -m lab.pk1.rotate.prepare --profile swift --output ./a100-trial --dry-run
+```
+
+[Archive scoring guide](COMPARE.md#comparing-one-ironmule-server-with-the-a100-archive)

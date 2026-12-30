@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from measurement_archive import study_history
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -448,10 +450,62 @@ def test_the_registry_readback_candidate_is_not_the_measured_one():
     )
 
 
-def test_cuda_dream_readme_uses_the_stronger_a40_control_for_each_metric():
+def test_readme_tracks_the_latest_qualified_a6000_study():
+    """A later qualification or matched comparison needs a new editorial review."""
+    from tools.readme_figures import SOURCE
+
+    readme = document("README.md")
+    assert f"]({SOURCE.as_posix()})" in readme
+    current = json.loads((ROOT / SOURCE).read_bytes())
+    date = SOURCE.stem[-8:]
+    for path in (ROOT / SOURCE.parent).glob("rtx-a6000-*-35b-????????.json"):
+        if path.name == SOURCE.name or path.stem[-8:] < date:
+            continue
+        other = json.loads(path.read_bytes())
+        if other.get("model") != current["model"]:
+            continue
+        if path.stem[-8:] == date and other.get("previous") != current["artifact"]:
+            continue  # Multiple studies on the same day. Follow the recorded parent.
+        if other.get("qualified_generations") or other.get("matched_vllm"):
+            pytest.fail(f"Refresh README.md and its charts against {path.name}")
+
+
+def test_readme_charts_match_the_qualified_mixed_requests():
+    """Recompute both controls, each visible value and all four accessible labels."""
+    readme = document("README.md")
+    source = "lab/portable_gpu/results/rtx-a6000-before-35b-20261222.json"
+    assert f"]({source})" in readme
+    data = json.loads(document(source))
+    assert data["hardware"]["gpu"] == "NVIDIA RTX A6000" and data["model"] in readme
+    assert "22 December 2026" in readme and "18 mixed requests" in readme
+    assert data["columns"] == ["A", "B", "AA"] and data["orders"] == ["A,B,AA", "B,A,AA"]
+    assert data["qualified_generations"] == 1 and data["matched_vllm"] is False
+    g1 = data["trials"][0]
+    assert g1["status"] == "passed" and g1["parent"] == "original" and g1["correct"] == 636
+    assert f"All {g1['correct']} answers" in readme
+    assert len(g1["measurements"]) == 2
+    for metric, slug, better in (("output_tps", "throughput", max), ("ttft_p50_ms", "ttft", min)):
+        names = [f"docs/assets/mixed-{slug}{suffix}.svg" for suffix in ("", "-dark")]
+        alt = readme.split(f'src="{names[0]}"', 1)[1].split('alt="', 1)[1].split('"', 1)[0]
+        expected, changes = [], []
+        for order, group in zip(("Original first", "G1 first"), g1["measurements"], strict=True):
+            a, b, aa = group["mixed"][metric]
+            control = better(a, aa)
+            delta = b / control - 1
+            changes.append(f"{abs(delta) * 100:.1f}")
+            expected += [order, f"{delta:+.1%}".replace("-", "−"), "Original", f"{control:.2f}", "G1", f"{b:.2f}"]
+            assert f"{control:.2f}" in alt and f"{b:.2f}" in alt
+        assert "–".join(changes) + "%" in readme
+        for name in names:
+            assert f'"{name}"' in readme
+            labels = ET.parse(ROOT / name).findall(".//{http://www.w3.org/2000/svg}text")
+            assert [label.text for label in labels[2:]] == expected
+
+
+def test_cuda_dream_archive_uses_the_stronger_a40_control_for_each_metric():
     """Each run order has two independent controls. Keep the stopped search separate."""
     summary = json.loads((ROOT / "lab/portable_gpu/results/a40-35b-columns-20261219.json").read_text())
-    section = document("README.md").split("\n## CUDA Dream\n", 1)[1].split("\n## ", 1)[0]
+    section = study_history(ROOT).split("\n### One measured example on an NVIDIA A40\n", 1)[1].split("\n## ", 1)[0]
     assert summary["hardware"]["gpu"] == "NVIDIA A40" and summary["model"] == "Qwen3.5-35B-A3B-Q4_K_M"
     assert summary["controls"] == ["A", "AA"] and summary["candidate"] == "B"
     assert [r["order"] for r in summary["orders"]] == [["A", "B", "AA"], ["B", "A", "AA"]]
@@ -471,10 +525,10 @@ def test_cuda_dream_readme_uses_the_stronger_a40_control_for_each_metric():
     assert summary["second_http_trial"] is False
 
 
-def test_rtx_a6000_generations_and_readme_match_both_orders():
+def test_rtx_a6000_generations_and_archive_match_both_orders():
     """Recompute the aggregate columns and enforce separate approval per local parent."""
     data = json.loads((ROOT / "lab/portable_gpu/results/rtx-a6000-35b-20261219.json").read_text())
-    section = document("README.md").split("\n### RTX A6000 with ", 1)[1].split("\n### ", 1)[0]
+    section = study_history(ROOT).split("\n### RTX A6000 with ", 1)[1].split("\n### ", 1)[0]
     assert data["hardware"]["gpu"] == "NVIDIA RTX A6000" and data["model"] in section
     assert data["controls"] == ["A", "AA"] and data["candidate"] == "B" and not data["import_authorized"]
     comparisons = data["comparisons"]
