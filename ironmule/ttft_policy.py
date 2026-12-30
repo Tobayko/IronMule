@@ -29,6 +29,7 @@ WAKE_VERSION = "j8-j16-wake-v1"
 BEFORE_VERSION = "j8-j16-before-v1"
 BEFORE = "fifo-before-v1"
 PREFIX_VERSION = "j8-j16-prefix-v1"
+LIVE_VERSION = "j8-j16-live-y-v1"
 PREFIX = "paired-prefix-v1"
 MIXED_DECODE = "mixed-rows-v1"
 MIXED_DECODE_SHA = "6b3d7de78bdc1d664e9d22d0a84553f08d7f5846fccb299d2f31fa6ece91a30c"
@@ -73,7 +74,7 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
         s["profile_pair"] = pair
     if isinstance(runtime, dict):
         version = (s.get("profile_mmq") or {}).get("version")
-        marked = version in (SHORT_VERSION, WAKE_VERSION, BEFORE_VERSION, PREFIX_VERSION)
+        marked = version in (SHORT_VERSION, WAKE_VERSION, BEFORE_VERSION, PREFIX_VERSION, LIVE_VERSION)
         if marked or "short_wave" in runtime:
             if (not marked or "profile_pair" not in s or runtime.get("short_wave") != SHORT_WAVE
                     or s["baseline"]["ordered"] != 0):
@@ -84,15 +85,30 @@ def start(champion, trials, *, protocol=PROTOCOL, routes=None, parent=None, scre
                     or sha(encode(runtime.get("wake_costs"))) != WAKE_COST_SHA):
                 raise ValueError("unbound FIFO wake feedback")
             s.update(fifo_wake=FIFO_WAKE, wake_costs=runtime["wake_costs"])
-        if version in (BEFORE_VERSION, PREFIX_VERSION) or "before_send" in runtime:
-            if (version not in (BEFORE_VERSION, PREFIX_VERSION) or runtime.get("before_send") != BEFORE
+        if version in (BEFORE_VERSION, PREFIX_VERSION, LIVE_VERSION) or "before_send" in runtime:
+            if (version not in (BEFORE_VERSION, PREFIX_VERSION, LIVE_VERSION) or runtime.get("before_send") != BEFORE
                     or s["baseline"]["burst"] != 0):
                 raise ValueError("unbound pre-send admission")
             s["before_send"] = BEFORE
-        if version == PREFIX_VERSION or "paired_prefix" in runtime:
-            if version != PREFIX_VERSION or runtime.get("paired_prefix") != PREFIX:
+        if version in (PREFIX_VERSION, LIVE_VERSION) or "paired_prefix" in runtime:
+            if version not in (PREFIX_VERSION, LIVE_VERSION) or runtime.get("paired_prefix") != PREFIX:
                 raise ValueError("unbound paired prefix")
             s["paired_prefix"] = PREFIX
+        if version == LIVE_VERSION or "profile_live" in runtime:
+            live = runtime.get("profile_live")
+            if (version != LIVE_VERSION or type(live) is not dict
+                    or set(live) != {"version", "ticket", "study", "tip"}
+                    or live["version"] != "live-y-recheck-v1"
+                    or any(type(live[k]) is not str or not re.fullmatch("[a-f0-9]{64}", live[k])
+                           for k in ("ticket", "study", "tip"))
+                    or len({live["ticket"], live["study"], live["tip"]}) != 3):
+                raise ValueError("unbound live panel review")
+            s.update(profile_live=live, live_preflight=None)
+        if "live_credit" in runtime:
+            if ("profile_live" not in s or runtime["live_credit"] != ttft_feedback.LIVE_CREDIT
+                    or not ttft_feedback.enabled(champion) or runtime.get("panel_feedback") != ttft_feedback.PANELS):
+                raise ValueError("unbound live credit protocol")
+            s["live_credit"] = ttft_feedback.LIVE_CREDIT
     if protocol == layout_policy.PROTOCOL:
         native = layout_policy.native(screen_binary)
         if (champion["hardware"]["cc"] != "8.6" or set(screen_binary) != set(layout_policy.NATIVE.values())
@@ -455,7 +471,7 @@ def _wake_penalty(screen, plan):
 def _score(screen, samples, controls, *, plan=None):
     # Different widths can regress on different repeats, even with equal overall scores.
     worst = max(_cost(sample, control) for sample in samples for control in controls)
-    penalty = ttft_feedback.penalty(screen.get("feedback"), samples, controls, burst=(plan or {}).get("burst"))
+    penalty = ttft_feedback.penalty(screen.get("feedback"), samples, controls, burst=(plan or {}).get("burst"), plan=plan)
     if "profile_pair" in screen:
         # The 2+14 and 7+9 completions have matched answers. Their timings
         # only affect nomination. The original HTTP gates are unchanged.
@@ -1004,8 +1020,12 @@ def validate_screen(screen, plan, champion, *, history=None):
     replay = start(champion, [], protocol=screen.get("protocol"), **extra)
     if any(encode(replay.get(k)) != encode(screen.get(k))
            for k in ("profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send",
-                     "paired_prefix")):
+                     "paired_prefix", "profile_live", "live_credit")) or ("live_credit" in screen) != ("live_credit" in replay):
         raise ValueError("profile panel identity changed")
+    if "profile_live" in replay:
+        if type(screen.get("live_preflight")) is not dict:
+            raise ValueError("missing live preflight")
+        replay["live_preflight"] = screen["live_preflight"]
     if encode(replay.get("wave")) != encode(screen.get("wave")):
         raise ValueError("wave policy differs from verified history")
     if encode(replay.get("feedback")) != encode(screen.get("feedback")):

@@ -140,6 +140,8 @@ def _verify(memory, key, payload, base, parent, origin, observations):
     if (sha(encode(verdict)) != payload["verdict_sha256"] or verdict["status"] != payload["status"]
             or verdict["passed"] is not payload["passed"] or encode(verdict["observation"]) != encode(payload["observation"])):
         raise ValueError("generation replay changed")
+    if encode({k: payload[k] for k in ("timing_credit",) if k in payload}) != encode(timing_credit(base, archive)):
+        raise ValueError("mixed timing evidence changed")
     if verdict["passed"]:
         effect = _effect(verdict)
         if (type(payload.get("log_ratio")) is not float
@@ -149,6 +151,17 @@ def _verify(memory, key, payload, base, parent, origin, observations):
     elif "log_ratio" in payload:
         raise ValueError("unexpected Dream effect on a veto")
     return scope
+
+
+def timing_credit(base, archive):
+    """Auxiliary evidence only. Called after the independent Watcher replay."""
+    runtime = base.get("runtime", {})
+    if "live_credit" not in runtime or "strategy" not in archive["scope"]:
+        return {}
+    if (runtime["live_credit"] != ttft_feedback.LIVE_CREDIT or "profile_live" not in runtime
+            or archive["scope"]["runtime"] != runtime):
+        raise ValueError("unbound mixed timing protocol")
+    return {"timing_credit": ttft_feedback.ttft_credit.timing(archive)}
 
 
 def load(memory, base):
@@ -250,6 +263,11 @@ def nomination(history, screen):
     layout_policy.bind(strategy, history.state.active)
     ttft_feedback.bind(screen, history.state.active)
     evolution.validate_screen(screen, strategy, champion, history=history.watch)
+    if "profile_live" in champion["runtime"]:
+        from . import profile_live_probe
+
+        receipt = screen["live_preflight"]
+        profile_live_probe.verify(receipt, champion, screen, receipt["binary"])
     return strategy
 
 
@@ -556,6 +574,8 @@ def check_prefix(previous, current, wave, scope):
               profile_watch.REGROUP_FIELD: 0, profile_watch.SHORT_FIELD: 1, profile_watch.PREFIX_FIELD: 1}
     if missed != 2 or any(current["prefill"][k] - previous["prefill"][k] != n for k, n in deltas.items()):
         raise ValueError("missing paired prefix startup dispatch")
+    if "profile_live" in scope["runtime"]:
+        profile_watch._live_delta(previous["prefill"], current["prefill"], lengths, 0, 0, True)
     profile_watch._check_admission(previous, current, scope, wave, lengths, 0, 0, 0, 1)
     if "mixed_decode" in scope["runtime"]:
         from . import profile_scalar
@@ -667,6 +687,7 @@ def decide(memory, base, history, proposal, archive, source, oracle, verdict, ca
             "verdict_sha256": sha(encode(verdict)), "observation": verdict["observation"]}
     if strategy is not None:
         data["strategy"] = strategy
+        data.update(timing_credit(base, archive))
     if passed:
         check_canary(canary, scope)
         data.update(canary=canary, log_ratio=_effect(verdict))

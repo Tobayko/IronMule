@@ -439,6 +439,10 @@ def _judge(archive):
 
     width_watch.verify(archive)
     profiled = profile_watch.inspect(archive)
+    if "profile_live" in scope["runtime"] or "live_preflight" in archive:
+        from . import profile_live_service
+
+        profile_live_service.preflight(archive)
     short_wave = "strategy" in scope and "short_wave" in scope["runtime"]
     handoffs = handoff_watch.verify(archive)
     assigned = arrival_policy.cold_handoff(scope, scope.get("strategy"))

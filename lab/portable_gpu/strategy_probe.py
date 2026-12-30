@@ -327,6 +327,11 @@ def probe(model):
                 or engine._argmax_only is None or not engine.prefill_batch
                 or engine.settings.get('kv_unified') or not engine.settings.get('flash_attn')):
             raise RuntimeError('required recurrent GPU compact pair configuration unavailable')
+        if "IRONMULE_LIVE_PREFLIGHT" in os.environ:
+            # One disposable engine. Never include these prompts in any timing sample.
+            from . import profile_live_probe
+
+            return profile_live_probe.isolated(engine, tokenizer)
         handoff = "IRONMULE_MOE_HANDOFF" in os.environ
         if handoff:
             from . import handoff_probe

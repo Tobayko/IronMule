@@ -76,7 +76,14 @@ def combined(stock):
 
 def sources():
     """Generate an independent editor. Every older marker remains rollback-only."""
-    overlay = profile_overlap.panel_sources(with_binding=True)
+    # In a sealed service archive the four generated prefix modules live
+    # beside this generator. Accept only the independently pinned complete
+    # overlay. A source checkout still has to generate it from old templates.
+    if (Path(profile_pair.__file__).resolve().parent == Path(__file__).resolve().parent
+            and profile_trial.profile_repeat.CELLS == 198):
+        overlay = {p.name: p.read_bytes() for p in profile_trial.prefix_sources()[:4]}
+    else:
+        overlay = profile_overlap.panel_sources(with_binding=True)
     text = overlay["profile_binding.py"].decode()
     once = profile_mmq._once
     text = once(

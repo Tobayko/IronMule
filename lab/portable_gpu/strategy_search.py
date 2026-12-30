@@ -40,6 +40,11 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
             if profile or "IRONMULE_PROFILE_MMQ" in os.environ:
                 from . import profile_binding
 
+                if "IRONMULE_PROFILE_LIVE" in os.environ:
+                    from . import profile_live_service
+
+                    profile_live_service.anchors()
+                    profile_binding = profile_live_service.editor()
                 profile_binding.recover(tree)
             if profile:
                 if (descriptor is not None or width8 or not plan or
@@ -72,8 +77,18 @@ def build(tree, build, shape, jobs, log, plan=None, *, screen_layout=None, width
 
 
 def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=None, stagger=None, scope=None,
-           profile_role=None, paired_prefix=None, mixed_decode=False):
+           profile_role=None, paired_prefix=None, mixed_decode=False, preflight=False):
     env = trial_worker._environment(True)
+    live = os.environ.get("IRONMULE_PROFILE_LIVE")
+    if live is not None or preflight:
+        from ironmule._experience_store import DIGEST
+
+        if (not DIGEST.fullmatch(live or "") or paired_prefix is None or frozen is None
+                or profile_role not in ("control", "candidate")):
+            raise ValueError("unassigned live profile probe")
+        env["IRONMULE_PROFILE_LIVE"] = live
+        if preflight:
+            env["IRONMULE_LIVE_PREFLIGHT"] = live
     if paired_prefix is not None:
         from . import profile_trial
 
@@ -88,7 +103,7 @@ def _probe(args, folder, plan, label, *, frozen=None, mixed=None, lead_protocol=
             raise ValueError("unbound mixed decode probe")
         # A screen contains all routes. The confirmation must instead be
         # linked against the chosen specialization. Neither is a G1 control.
-        checks["mixed_plan"] = (plan if label == "confirmation" else
+        checks["mixed_plan"] = (plan if label in ("confirmation", "live-specialist-candidate") else
                                 None if profile_role == "control" else "screen")
     env['IRONMULE_GGML_BINDINGS'] = str(args.bindings)
     directory = Path(args.build) / "bin"
@@ -241,6 +256,12 @@ def search(args, folder, h):
             screen = ttft_policy.start(h.champion, h.trials, protocol=ttft_policy.POOLED, **history)
     else:
         screen = evolution.start(h.champion, h.trials)
+    if "profile_live" in h.champion.get("runtime", {}):
+        from . import profile_live_probe
+
+        screen["live_preflight"] = profile_live_probe.run(args, folder, h.champion, screen)
+        profile_live_probe.verify(screen["live_preflight"], h.champion, screen, binary)
+        _write(folder / "screen.json", screen)
     while (plan := evolution.next_plan(screen)) is not None:
         index = len(screen['rows'])
         print(f'screening strategy {index}: {plan}', flush=True)

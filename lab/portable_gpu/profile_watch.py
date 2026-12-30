@@ -6,7 +6,7 @@ replays. A positive delta only proves that the target was submitted by the host.
 from __future__ import annotations
 
 from collections import Counter
-from itertools import combinations
+from itertools import combinations, product
 from typing import NamedTuple
 
 from ironmule._experience_store import DIGEST, encode, sha
@@ -22,6 +22,20 @@ PREFIX_VERSION = "j8-j16-prefix-v1"
 PREFIX = "paired-prefix-v1"
 PREFIX_HEADER = "aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
 PREFIX_BUILD = "1277a374304c1e34d148e10a1a3bb8ed3dc3110ac24118cb1355949fc030cdda"
+# Independent of the proposal code and the worker's environment.
+LIVE_VERSION = "j8-j16-live-y-v1"
+LIVE_HEADER = "166dd96da88fb6f96211ea521f80f00c1a9a0c38d320f473b641ad3c1b9e23ca"
+LIVE_BUILD = "515aa82af3ddbad14a806b84c39b9212c4e7702abe58d700ce8956c91c3dea31"
+LIVE_PAIR_BUILD = "6b9201e2ccfa9224c77d534b66eb3da4209a46f1ab626fbe626d66e7513c9244"
+LIVE_MARKER = "bdd77d9f71154c8b0dce5b3236ff769483347d135b8637007275aa967ae0f1e6"
+LIVE_ROWS = (62, 110, 31, 26, 55, 60, 35, 30, 27, 52, 29)
+LIVE_TICKET = "profile_mmq_ticket"
+LIVE_PANEL = "profile_mmq_marker"
+ROW_FIELD = "profile_mmq_rows"
+PREVIOUS_LIVE = (
+    "2e1796fc328ecb575f203ffc969e5a9e965eea326b725df42d12217e571ef506",
+    "7f0db1f6ee4aa474e5a66ffe6a593fb0c58a3484516b215c8d9e6f0813b1b0b9",
+)
 PREVIOUS_BEFORE = (
     "b2ff4dde4f4e10e53b56741174fa8cc48088c5debd481917141c4b6bd96f9c3b",
     "8cf6201d9445a08292502bd87fe5815171ec01cfbb7984d97dc8fd2ca004776a",
@@ -67,17 +81,32 @@ class Activation(NamedTuple):
     inactive_pair: bool
 
 
+def _live_review(review, receipt, pair):
+    if (type(review) is not dict or set(review) != {"version", "ticket", "study", "tip"}
+            or review["version"] != "live-y-recheck-v1"):
+        raise ValueError("unbound live MMQ review")
+    ids = (review["ticket"], review["study"], review["tip"], receipt["device"], receipt["panel"], pair["panel"])
+    excluded = STALE + V25 + PREVIOUS_SHORT + PREVIOUS_WAKE + PREVIOUS_BEFORE + PREVIOUS_LIVE
+    if (not all(type(v) is str and DIGEST.fullmatch(v) for v in ids)
+            or len(set(ids)) != len(ids)
+            or set(ids).intersection(("0" * 64, LIVE_MARKER, LIVE_HEADER, LIVE_BUILD, LIVE_PAIR_BUILD, *excluded))):
+        raise ValueError("ambiguous or stale live MMQ review")
+
+
 def assigned(scope):
     runtime = scope.get("runtime")
     if not isinstance(runtime, dict) or {
             "profile_mmq", "profile_pair", "short_wave", "fifo_wake", "wake_costs", "before_send",
-            "paired_prefix"}.isdisjoint(runtime):
+            "paired_prefix", "profile_live"}.isdisjoint(runtime):
         return False
     receipt = runtime.get("profile_mmq")
     hardware = scope["hardware"]
     prefix = "paired_prefix" in runtime
+    live = "profile_live" in runtime
+    if live and (not prefix or hardware.get("arch") != "x86_64"):
+        raise ValueError("live MMQ requires a paired prefix on x86_64")
     if (type(receipt) is not dict or set(receipt) != {"version", "header", "build", "panel", "device"}
-            or receipt["build"] != (PREFIX_BUILD if prefix else BUILD)
+            or receipt["build"] != (LIVE_BUILD if live else PREFIX_BUILD if prefix else BUILD)
             or not all(type(receipt[k]) is str and DIGEST.fullmatch(receipt[k]) for k in ("panel", "device"))
             or hardware.get("gpu") != "NVIDIA RTX A6000" or hardware.get("cc") != "8.6"
             or receipt["device"] != hardware.get("device_sha256") or "width8" in runtime):
@@ -112,14 +141,18 @@ def assigned(scope):
             excluded += PREVIOUS_WAKE
         version = BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
         if prefix:
-            version = PREFIX_VERSION
+            version = LIVE_VERSION if live else PREFIX_VERSION
             excluded += PREVIOUS_BEFORE
+        header = LIVE_HEADER if live else PREFIX_HEADER if prefix else HEADER
         if (receipt["version"] != version
-                or receipt["header"] != (PREFIX_HEADER if prefix else HEADER) or receipt["panel"] in excluded
-                or type(pair) is not dict or set(pair) != {"build", "panel"} or pair["build"] != PAIR_BUILD
+                or receipt["header"] != header or receipt["panel"] in excluded
+                or type(pair) is not dict or set(pair) != {"build", "panel"}
+                or pair["build"] != (LIVE_PAIR_BUILD if live else PAIR_BUILD)
                 or type(pair["panel"]) is not str or not DIGEST.fullmatch(pair["panel"])
                 or pair["panel"] in excluded or pair["panel"] == receipt["panel"]):
             raise ValueError("invalid dual MMQ profile receipts")
+        if live:
+            _live_review(runtime["profile_live"], receipt, pair)
     if "strategy" not in scope:
         return False
     plan = scope["strategy"]
@@ -157,6 +190,15 @@ def _reading(state, runtime, *, regroup=False):
         expected.add(SHORT_FIELD)
     if "paired_prefix" in runtime:
         expected.add(PREFIX_FIELD)
+    if "profile_live" in runtime:
+        expected.update((LIVE_TICKET, LIVE_PANEL, ROW_FIELD))
+        rows = prefill.get(ROW_FIELD)
+        if (prefill.get(LIVE_TICKET) != runtime["profile_live"]["ticket"]
+                or prefill.get(LIVE_PANEL) != LIVE_MARKER
+                or type(rows) is not dict or set(rows) != set(map(str, LIVE_ROWS))
+                or any(type(n) is not int or not 0 <= n < 2**63 for n in rows.values())
+                or sum(rows.values()) != prefill.get(FIELD)):
+            raise ValueError("invalid live MMQ submission snapshot")
     pair = prefill.get(PAIR_FIELD, 0)
     deferrals = prefill.get(REGROUP_FIELD, 0)
     short = prefill.get(SHORT_FIELD, 0)
@@ -256,6 +298,41 @@ def _check_admission(previous, current, scope, wave, lengths, pairs, rows, defer
         raise ValueError("impossible mixed FIFO regroup admission")
 
 
+def _live_delta(before, after, lengths, pairs, rows, prefix):
+    """Match submission shapes to a feasible partition of the observed prompts.
+
+    Replays can omit host calls, so each observed shape needs a possible
+    source. The cold prefix has a stronger, exact two-call requirement.
+    """
+    used = Counter()
+    for size in LIVE_ROWS:
+        delta = after[ROW_FIELD][str(size)] - before[ROW_FIELD][str(size)]
+        if delta < 0 or delta % LAYERS:
+            raise ValueError("impossible live MMQ submission delta")
+        if delta:
+            used[size] = delta // LAYERS
+    if prefix:
+        if used != Counter((52, 29)):
+            raise ValueError("unmatched live MMQ prefix shapes")
+        return
+    if not used:
+        return
+    jobs = Counter(lengths)
+    # At most sixteen requests. Enumerate counts of same-length pairs,
+    # never permutations of individual arrivals.
+    for counts in product(*(range(n // 2 + 1) for n in jobs.values())):
+        groups = dict(zip(jobs, counts, strict=True))
+        if sum(counts) != pairs or 2 * sum(n * c for n, c in groups.items()) != rows:
+            continue
+        possible = jobs.copy()
+        for n, count in groups.items():
+            possible[n] -= 2 * count
+            possible[2 * n] += count
+        if all(count <= possible[n] for n, count in used.items()):
+            return
+    raise ValueError("unmatched live MMQ submissions")
+
+
 def _candidate(arm, seed, scope):
     from . import wave_watch
 
@@ -295,6 +372,8 @@ def _candidate(arm, seed, scope):
                     or current - short != 1 or total != deferred or pairs or rows
                     or delta != 2 * LAYERS or copy_delta):
                 raise ValueError("unmatched prefix dispatch")
+            if "profile_live" in runtime:
+                _live_delta(before, after, lengths, pairs, rows, completed != prefix)
             if section == "copy_waves":
                 if delta or total or current or set(lengths) != {149}:
                     raise ValueError("unexpected MMQ profile copy activation")
@@ -338,6 +417,8 @@ def _inspect(archive):
                     or parent["runtime"].get("fifo_wake") != runtime.get("fifo_wake")
                     or parent["runtime"].get("before_send") != runtime.get("before_send")
                     or parent["runtime"].get("paired_prefix") != runtime.get("paired_prefix")
+                    or ("profile_live" in parent["runtime"]) != ("profile_live" in runtime)
+                    or encode(parent["runtime"].get("profile_live")) != encode(runtime.get("profile_live"))
                     or encode(parent["runtime"].get("wake_costs")) != encode(runtime.get("wake_costs"))
                     or "profile_pair" in parent["runtime"] and "profile_pair" not in runtime):
                 raise ValueError("missing MMQ profile G1 controls")

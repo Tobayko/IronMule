@@ -160,6 +160,14 @@ def binding(args):
         raise ValueError("pre-send trial needs the short-wave guard")
     if "IRONMULE_PROFILE_PREFIX" in os.environ and "IRONMULE_PROFILE_BEFORE" not in os.environ:
         raise ValueError("prefix trial needs the pre-send guard")
+    if {"IRONMULE_PROFILE_LIVE", "IRONMULE_PROFILE_LIVE_STUDY", "IRONMULE_PROFILE_LIVE_TIP"}.intersection(os.environ):
+        from . import profile_live_service
+
+        profile_live_service.anchors()
+        if ("IRONMULE_PROFILE_PREFIX" not in os.environ or "IRONMULE_PROFILE_FRONT" not in os.environ
+                or "IRONMULE_LIVE_PREFLIGHT" in os.environ):
+            raise ValueError("live service requires a paired prefix and mixed decode search")
+        sources.extend(profile_live_service.sources())
     if (panel := os.environ.get("IRONMULE_PROFILE_MMQ")) is not None:
         from . import profile_trial
 
@@ -180,6 +188,9 @@ def binding(args):
                 or "mixed_decode" in base["runtime"]):
             raise ValueError("mixed decode search requires fresh prefix qualification")
         base["runtime"]["mixed_decode"] = profile_front.nomination()
+        if "profile_live" in base["runtime"]:
+            base["runtime"]["live_credit"] = ttft_feedback.LIVE_CREDIT
+            sources.extend(Path(m.__file__) for m in (ttft_feedback, ttft_feedback.ttft_credit))
         sources.extend(Path(m.__file__) for m in (profile_front, profile_front.profile_overlap,
                                                   profile_scalar, ttft_policy, moe_codegen))
     if adaptive is not None:
@@ -509,6 +520,15 @@ def step(args, memory, base, h, folder, *, checked_routes=_UNCHECKED, check_cach
             comparison["mixed_decode_test"] = mmvq_check.experiment(
                 tree, args.state, scope, h.champion, h.origin, device=True)
             profile_front.check_receipt(dict(comparison, scope=scope, screen=screen), h.origin)
+            _current(args, memory, base, h.state)
+        if strategy and "profile_live" in base["runtime"]:
+            from . import profile_live_probe, profile_live_service
+
+            expected = screen["live_preflight"]["binary"]
+            frozen = profile_live_service.frozen_screen(generation_build._destination(args.state, expected))
+            profile_live_probe.verify(screen["live_preflight"], h.champion, screen, frozen)
+            comparison["live_preflight"] = profile_live_probe.run(args, folder, h.champion, screen, plan=strategy)
+            profile_live_probe.verify(comparison["live_preflight"], h.champion, screen, scope["binary"], plan=strategy)
             _current(args, memory, base, h.state)
         if strategy:
             assigned = "odd_triple" in strategy or arrival_policy.late_pair_dispatch(scope, strategy)

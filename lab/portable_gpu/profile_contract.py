@@ -71,9 +71,16 @@ GENERATION = [
 ]
 
 
-def fingerprints(files):
+def fingerprints(files, *, live_release=None):
     """Match the actual overlay, Rust library and generated study code by path."""
-    worker._release(files)
+    additional = ()
+    if live_release is None:
+        worker._release(files)
+    else:
+        from . import profile_live_worker
+
+        profile_live_worker.check(files, live_release)
+        additional = profile_live_worker.GENERATION
     core = {
         name[3:]: sha(body)
         for name, body in files.items()
@@ -91,7 +98,7 @@ def fingerprints(files):
         core[Path(name).name] = sha(files[name])
     generation = {}
     for name in (
-        *[worker.LAB + k + ".py" for k in GENERATION],
+        *[worker.LAB + k + ".py" for k in (*GENERATION, *additional)],
         worker.LAB + "mmq_oracle.cu",
         worker.LAB + "mmvq_oracle.cu",
         "im/ironmule/ttft_policy.py",

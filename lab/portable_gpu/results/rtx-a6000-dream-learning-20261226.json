@@ -1,0 +1,1151 @@
+{
+  "blocks_per_host": 3,
+  "causal_proof": false,
+  "curve": [
+    {
+      "absolute_log_error": 0.008519347839786117,
+      "best": 0.4444444444444444,
+      "excess_log_cost": 0.005136090576698788,
+      "training_hosts": 0,
+      "worse_than_anchor": 0.6666666666666666
+    },
+    {
+      "absolute_log_error": 0.006636691981388392,
+      "best": 0.2222222222222222,
+      "excess_log_cost": 0.006652796060161176,
+      "training_hosts": 1,
+      "worse_than_anchor": 0.2222222222222222
+    },
+    {
+      "absolute_log_error": 0.00646122573104665,
+      "best": 0.4444444444444444,
+      "excess_log_cost": 0.005081265087644047,
+      "training_hosts": 2,
+      "worse_than_anchor": 0.6666666666666666
+    },
+    {
+      "absolute_log_error": 0.005990298891479749,
+      "best": 0.4444444444444444,
+      "excess_log_cost": 0.005310852601212002,
+      "training_hosts": 3,
+      "worse_than_anchor": 0.6666666666666666
+    },
+    {
+      "absolute_log_error": 0.005928134154341842,
+      "best": 0.4444444444444444,
+      "excess_log_cost": 0.005136090576698788,
+      "training_hosts": 4,
+      "worse_than_anchor": 0.6666666666666666
+    }
+  ],
+  "data_sha256": "7382e5042d50fc26f41896289b44130ead2f075d32ad63efa2d9f3210489a4d4",
+  "elapsed": {
+    "anchor_multiplier": 4,
+    "blockers": [
+      "no_meta",
+      "grid",
+      "no_targeting",
+      "coordinate"
+    ],
+    "equal_billed_cost_verified": false,
+    "excludes": "setup, compilation, unrecorded overhead and common reverse evaluation",
+    "hosts": [
+      {
+        "coordinate": {
+          "absolute_log_error": 0.0074691522444690385,
+          "best": 0.0,
+          "completed_ms": 20419.46640233333,
+          "excess_log_cost": 0.01353182286847258,
+          "opened": 3.3333333333333335,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "dream": {
+          "absolute_log_error": 0.004962996574737259,
+          "best": 0.3333333333333333,
+          "completed_ms": 20420.626452666667,
+          "excess_log_cost": 0.0084802073618279,
+          "opened": 3.3333333333333335,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 1.0
+        },
+        "grid": {
+          "absolute_log_error": 0.007500153712274375,
+          "best": 0.3333333333333333,
+          "completed_ms": 20405.916848999997,
+          "excess_log_cost": 0.0084802073618279,
+          "opened": 3.3333333333333335,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 1.0
+        },
+        "historical": {
+          "absolute_log_error": 0.006434467093381746,
+          "best": 0.3333333333333333,
+          "completed_ms": 22440.171910999998,
+          "excess_log_cost": 0.0084802073618279,
+          "opened": 3.6666666666666665,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 1.0
+        },
+        "no_meta": {
+          "absolute_log_error": 0.007531079573081149,
+          "best": 0.3333333333333333,
+          "completed_ms": 20420.626452666667,
+          "excess_log_cost": 0.0084802073618279,
+          "opened": 3.3333333333333335,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 1.0
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.0052165224575991135,
+          "best": 0.3333333333333333,
+          "completed_ms": 20405.916848999997,
+          "excess_log_cost": 0.0084802073618279,
+          "opened": 3.3333333333333335,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 1.0
+        },
+        "random": {
+          "absolute_log_error": 0.00700881952955662,
+          "best": 0.13333333333333333,
+          "completed_ms": 21032.3308345,
+          "excess_log_cost": 0.008539352457814208,
+          "opened": 3.4333333333333336,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6777777777777777
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.00539924698589047,
+          "best": 0.14444444444444446,
+          "completed_ms": 21032.3308345,
+          "excess_log_cost": 0.009048660467791623,
+          "opened": 3.4333333333333336,
+          "spent_ms": 24489.540213333337,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.7000000000000001
+        }
+      },
+      {
+        "coordinate": {
+          "absolute_log_error": 0.008891491457000337,
+          "best": 0.6666666666666666,
+          "completed_ms": 20086.677934333333,
+          "excess_log_cost": 0.0018934356927289286,
+          "opened": 3.0,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.0
+        },
+        "dream": {
+          "absolute_log_error": 0.004830184680928489,
+          "best": 0.3333333333333333,
+          "completed_ms": 22291.781843666668,
+          "excess_log_cost": 0.003953160883555018,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "grid": {
+          "absolute_log_error": 0.00861447711570079,
+          "best": 0.3333333333333333,
+          "completed_ms": 22291.781843666668,
+          "excess_log_cost": 0.003953160883555018,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "historical": {
+          "absolute_log_error": 0.00716635884965075,
+          "best": 0.3333333333333333,
+          "completed_ms": 20067.280748333334,
+          "excess_log_cost": 0.003953160883555018,
+          "opened": 3.0,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "no_meta": {
+          "absolute_log_error": 0.00861447711570079,
+          "best": 0.3333333333333333,
+          "completed_ms": 22291.781843666668,
+          "excess_log_cost": 0.003953160883555018,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.004830184680928489,
+          "best": 0.3333333333333333,
+          "completed_ms": 22291.781843666668,
+          "excess_log_cost": 0.003953160883555018,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "random": {
+          "absolute_log_error": 0.008746978140158434,
+          "best": 0.3666666666666667,
+          "completed_ms": 20968.176059066667,
+          "excess_log_cost": 0.0041925922599708966,
+          "opened": 3.1333333333333333,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.004805553373358644,
+          "best": 0.3666666666666667,
+          "completed_ms": 20968.176059066667,
+          "excess_log_cost": 0.0041925922599708966,
+          "opened": 3.1333333333333333,
+          "spent_ms": 26687.933768,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.3
+        }
+      },
+      {
+        "coordinate": {
+          "absolute_log_error": 0.007843981246349802,
+          "best": 0.3333333333333333,
+          "completed_ms": 20050.972862,
+          "excess_log_cost": 0.004553852382560268,
+          "opened": 3.0,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "dream": {
+          "absolute_log_error": 0.008327514692877394,
+          "best": 0.6666666666666666,
+          "completed_ms": 20045.710106,
+          "excess_log_cost": 0.002974903484713446,
+          "opened": 3.0,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "grid": {
+          "absolute_log_error": 0.008820847976331262,
+          "best": 0.6666666666666666,
+          "completed_ms": 22273.855386,
+          "excess_log_cost": 0.002974903484713446,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "historical": {
+          "absolute_log_error": 0.009243909295276548,
+          "best": 0.3333333333333333,
+          "completed_ms": 22277.63426666667,
+          "excess_log_cost": 0.004718328849724489,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "no_meta": {
+          "absolute_log_error": 0.00941117372876546,
+          "best": 0.6666666666666666,
+          "completed_ms": 20045.710106,
+          "excess_log_cost": 0.002974903484713446,
+          "opened": 3.0,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.007719789733930803,
+          "best": 0.6666666666666666,
+          "completed_ms": 22273.855386,
+          "excess_log_cost": 0.002974903484713446,
+          "opened": 3.3333333333333335,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "random": {
+          "absolute_log_error": 0.00971539206640632,
+          "best": 0.3666666666666667,
+          "completed_ms": 20738.941916422224,
+          "excess_log_cost": 0.004494432228178624,
+          "opened": 3.1,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.5333333333333333
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.007930473632165333,
+          "best": 0.3666666666666667,
+          "completed_ms": 20738.941916422224,
+          "excess_log_cost": 0.004601708755016413,
+          "opened": 3.1,
+          "spent_ms": 26697.772036,
+          "timed_out": 1.0,
+          "worse_than_anchor": 0.6333333333333333
+        }
+      }
+    ],
+    "overall": {
+      "coordinate": {
+        "absolute_log_error": 0.008068208315939726,
+        "best": 0.3333333333333333,
+        "completed_ms": 20185.705732888888,
+        "excess_log_cost": 0.006659703647920592,
+        "opened": 3.111111111111111,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.4444444444444444
+      },
+      "dream": {
+        "absolute_log_error": 0.006040231982847714,
+        "best": 0.4444444444444444,
+        "completed_ms": 20919.37280077778,
+        "excess_log_cost": 0.005136090576698788,
+        "opened": 3.2222222222222228,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "grid": {
+        "absolute_log_error": 0.008311826268102143,
+        "best": 0.4444444444444444,
+        "completed_ms": 21657.184692888888,
+        "excess_log_cost": 0.005136090576698788,
+        "opened": 3.3333333333333335,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "historical": {
+        "absolute_log_error": 0.007614911746103015,
+        "best": 0.3333333333333333,
+        "completed_ms": 21595.028975333335,
+        "excess_log_cost": 0.005717232365035802,
+        "opened": 3.3333333333333335,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "no_meta": {
+        "absolute_log_error": 0.008518910139182467,
+        "best": 0.4444444444444444,
+        "completed_ms": 20919.37280077778,
+        "excess_log_cost": 0.005136090576698788,
+        "opened": 3.2222222222222228,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "no_targeting": {
+        "absolute_log_error": 0.0059221656241528016,
+        "best": 0.4444444444444444,
+        "completed_ms": 21657.184692888888,
+        "excess_log_cost": 0.005136090576698788,
+        "opened": 3.3333333333333335,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "random": {
+        "absolute_log_error": 0.008490396578707125,
+        "best": 0.2888888888888889,
+        "completed_ms": 20913.14960332963,
+        "excess_log_cost": 0.005742125648654576,
+        "opened": 3.2222222222222228,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.5037037037037037
+      },
+      "random_with_meta": {
+        "absolute_log_error": 0.0060450913304714825,
+        "best": 0.2925925925925926,
+        "completed_ms": 20913.14960332963,
+        "excess_log_cost": 0.0059476538275929774,
+        "opened": 3.2222222222222228,
+        "spent_ms": 25958.415339111114,
+        "timed_out": 1.0,
+        "worse_than_anchor": 0.5444444444444444
+      }
+    },
+    "random_permutations": 120,
+    "scope": "retrospective first-sweep elapsed wave budget",
+    "timeout": "charge remaining time, reveal no partial observation, stop"
+  },
+  "equal_count": {
+    "blockers": [
+      "grid",
+      "random",
+      "no_meta",
+      "no_targeting",
+      "random_with_meta"
+    ],
+    "hosts": [
+      {
+        "coordinate": {
+          "absolute_log_error": 0.0069095311208885275,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "dream": {
+          "absolute_log_error": 0.005053312466764367,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "grid": {
+          "absolute_log_error": 0.007276366830692962,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "historical": {
+          "absolute_log_error": 0.0070759021398105445,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "no_meta": {
+          "absolute_log_error": 0.007307292691499736,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.005306838349626221,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0084802073618279,
+          "worse_than_anchor": 1.0
+        },
+        "random": {
+          "absolute_log_error": 0.00700881952955662,
+          "best": 0.19999999999999998,
+          "excess_log_cost": 0.007710737368307748,
+          "worse_than_anchor": 0.7999999999999999
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.005399246985890469,
+          "best": 0.19999999999999998,
+          "excess_log_cost": 0.00821039354533073,
+          "worse_than_anchor": 0.7999999999999999
+        }
+      },
+      {
+        "coordinate": {
+          "absolute_log_error": 0.008505070031948806,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.00464192342425888,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "dream": {
+          "absolute_log_error": 0.004783821605146608,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.003953160883555018,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "grid": {
+          "absolute_log_error": 0.00891460362059092,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.003953160883555018,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "historical": {
+          "absolute_log_error": 0.008130658055325984,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.003953160883555018,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "no_meta": {
+          "absolute_log_error": 0.00891460362059092,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.003953160883555018,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.004783821605146608,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.003953160883555018,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "random": {
+          "absolute_log_error": 0.008746978140158434,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0043560900592492695,
+          "worse_than_anchor": 0.3333333333333333
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.004805553373358644,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.0043560900592492695,
+          "worse_than_anchor": 0.3333333333333333
+        }
+      },
+      {
+        "coordinate": {
+          "absolute_log_error": 0.009080932978458573,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.004553852382560268,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "dream": {
+          "absolute_log_error": 0.007947268391114553,
+          "best": 0.6666666666666666,
+          "excess_log_cost": 0.002974903484713446,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "grid": {
+          "absolute_log_error": 0.009367073068074468,
+          "best": 0.6666666666666666,
+          "excess_log_cost": 0.002974903484713446,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "historical": {
+          "absolute_log_error": 0.00881359667277857,
+          "best": 0.3333333333333333,
+          "excess_log_cost": 0.004718328849724489,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "no_meta": {
+          "absolute_log_error": 0.009941055030303852,
+          "best": 0.6666666666666666,
+          "excess_log_cost": 0.002974903484713446,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "no_targeting": {
+          "absolute_log_error": 0.007620056838615611,
+          "best": 0.6666666666666666,
+          "excess_log_cost": 0.002974903484713446,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "random": {
+          "absolute_log_error": 0.00971539206640632,
+          "best": 0.39999999999999997,
+          "excess_log_cost": 0.003900075520883206,
+          "worse_than_anchor": 0.6666666666666666
+        },
+        "random_with_meta": {
+          "absolute_log_error": 0.007930473632165333,
+          "best": 0.3,
+          "excess_log_cost": 0.0054729397786722695,
+          "worse_than_anchor": 0.7666666666666666
+        }
+      }
+    ],
+    "overall": {
+      "coordinate": {
+        "absolute_log_error": 0.008165178043765303,
+        "best": 0.3333333333333333,
+        "excess_log_cost": 0.005891994389549016,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "dream": {
+        "absolute_log_error": 0.005928134154341842,
+        "best": 0.4444444444444444,
+        "excess_log_cost": 0.005136090576698788,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "grid": {
+        "absolute_log_error": 0.008519347839786117,
+        "best": 0.4444444444444444,
+        "excess_log_cost": 0.005136090576698788,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "historical": {
+        "absolute_log_error": 0.008006718955971699,
+        "best": 0.3333333333333333,
+        "excess_log_cost": 0.005717232365035802,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "no_meta": {
+        "absolute_log_error": 0.008720983780798169,
+        "best": 0.4444444444444444,
+        "excess_log_cost": 0.005136090576698788,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "no_targeting": {
+        "absolute_log_error": 0.005903572264462813,
+        "best": 0.4444444444444444,
+        "excess_log_cost": 0.005136090576698788,
+        "worse_than_anchor": 0.6666666666666666
+      },
+      "random": {
+        "absolute_log_error": 0.008490396578707125,
+        "best": 0.31111111111111106,
+        "excess_log_cost": 0.005322300982813408,
+        "worse_than_anchor": 0.6
+      },
+      "random_with_meta": {
+        "absolute_log_error": 0.006045091330471482,
+        "best": 0.27777777777777773,
+        "excess_log_cost": 0.006013141127750757,
+        "worse_than_anchor": 0.6333333333333333
+      }
+    }
+  },
+  "g2": false,
+  "http": {
+    "learning": {
+      "g1_vs_original": {
+        "mean_brier": {
+          "learned": 0.09827777777777778,
+          "neutral": 0.25,
+          "recent": 0.05
+        },
+        "warm_brier": {
+          "learned": 0.06034722222222222,
+          "neutral": 0.25,
+          "recent": 0
+        }
+      },
+      "g2_vs_g1": {
+        "mean_brier": {
+          "learned": 0.19201998824221048,
+          "neutral": 0.25,
+          "recent": 0.18544973544973545
+        },
+        "warm_brier": {
+          "learned": 0.1775249853027631,
+          "neutral": 0.25,
+          "recent": 0.1693121693121693
+        }
+      }
+    },
+    "limitations": [
+      "Post-hoc comparisons of archived summaries. Correctness is the archived count.",
+      "Order and seed vary together. Control ranges only check sensitivity and have no probability interpretation.",
+      "Trials were not randomized factorial experiments. Similar hardware labels need not identify a board.",
+      "Repeat any proposed contrast in both directions with fresh G1 and both controls on one GPU.",
+      "Retrospective order follows docs/LAB.md on 2026-12-22. Only wake and before name the previous artifact.",
+      "Five selected A6000 studies include only passed G1 and vetoed G2. These conditional risks cannot predict qualification.",
+      "Hosts and strategies differ. Metrics share requests and controls. No independent replication or cross-device validation.",
+      "Only common workloads are scored. First 16 and final two requests are available in three studies only."
+    ],
+    "matched_contrasts": 9,
+    "proposals": [
+      {
+        "control": "unchanged candidate",
+        "factor": "two-client dispatch",
+        "falsifier": "any order loses two-client throughput or fails to improve mixed throughput",
+        "g2": false,
+        "orders": [
+          "A,B,AA",
+          "B,A,AA"
+        ],
+        "prediction": "recover G1 throughput at two clients while retaining mixed gains",
+        "qualification_required": true,
+        "requires_fresh_g1": true,
+        "serving_authorized": false,
+        "study": "before",
+        "target": "2.output_tps",
+        "treatment": "retain G1 when exactly two clients are active",
+        "trials": [
+          "before/2"
+        ]
+      },
+      {
+        "control": "serial short-first prefill",
+        "factor": "paired prefix",
+        "falsifier": "any order fails to reduce the longer wait or raises the pair maximum",
+        "g2": false,
+        "orders": [
+          "A,B,AA",
+          "B,A,AA"
+        ],
+        "prediction": "reduce the longer prompt wait without raising the pair maximum",
+        "qualification_required": true,
+        "requires_fresh_g1": true,
+        "serving_authorized": false,
+        "study": "short/wake/before",
+        "target": "last2.55_ttft_ms",
+        "treatment": "prefill both first prefixes together, with the same kernels and policy",
+        "trials": [
+          "short/1",
+          "short/2",
+          "short/3",
+          "wake/1",
+          "wake/2",
+          "wake/3",
+          "before/1",
+          "before/2",
+          "before/3"
+        ]
+      },
+      {
+        "control": {
+          "burst": 1,
+          "gather": 2,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 1,
+          "rows": 2,
+          "stripe": 32,
+          "tile": 0,
+          "triple": 0
+        },
+        "factor": "gather",
+        "falsifier": "any order fails to improve against both fresh controls",
+        "g2": false,
+        "orders": [
+          "A,B,AA",
+          "B,A,AA"
+        ],
+        "prediction": "removing the higher setting improves the target",
+        "qualification_required": true,
+        "requires_fresh_g1": true,
+        "serving_authorized": false,
+        "study": "j8",
+        "target": "4.ttft_p95_ms",
+        "treatment": {
+          "burst": 1,
+          "gather": 0,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 1,
+          "rows": 2,
+          "stripe": 32,
+          "tile": 0,
+          "triple": 0
+        },
+        "trials": [
+          "j8/2",
+          "j8/1"
+        ]
+      },
+      {
+        "control": {
+          "burst": 1,
+          "gather": 0,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 1,
+          "rows": 2,
+          "stripe": 8,
+          "tile": 0,
+          "triple": 0
+        },
+        "factor": "packed",
+        "falsifier": "any order fails to improve against both fresh controls",
+        "g2": false,
+        "orders": [
+          "A,B,AA",
+          "B,A,AA"
+        ],
+        "prediction": "removing the higher setting improves the target",
+        "qualification_required": true,
+        "requires_fresh_g1": true,
+        "serving_authorized": false,
+        "study": "before",
+        "target": "8.ttft_p50_ms",
+        "treatment": {
+          "burst": 1,
+          "gather": 0,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 0,
+          "rows": 2,
+          "stripe": 8,
+          "tile": 0,
+          "triple": 0
+        },
+        "trials": [
+          "before/1",
+          "before/2"
+        ]
+      },
+      {
+        "control": {
+          "burst": 0,
+          "gather": 0,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 1,
+          "rows": 2,
+          "stripe": 32,
+          "tile": 0,
+          "triple": 0
+        },
+        "factor": "stripe",
+        "falsifier": "any order fails to improve against both fresh controls",
+        "g2": false,
+        "orders": [
+          "A,B,AA",
+          "B,A,AA"
+        ],
+        "prediction": "removing the higher setting improves the target",
+        "qualification_required": true,
+        "requires_fresh_g1": true,
+        "serving_authorized": false,
+        "study": "dual",
+        "target": "aggregate.ttft_p50_ms",
+        "treatment": {
+          "burst": 0,
+          "gather": 0,
+          "graph": 0,
+          "ordered": 0,
+          "packed": 1,
+          "rows": 2,
+          "stripe": 8,
+          "tile": 0,
+          "triple": 0
+        },
+        "trials": [
+          "dual/1",
+          "dual/3"
+        ]
+      }
+    ],
+    "sources": [
+      "01bd8b3b7e081f21ae2eec265b5530784d7a793d530ee1005433075f74fae8a6",
+      "c42a6c937193ff4f8ce0008cb7084aab9c780367d0d38bf55358dcd9c0068695",
+      "4bc91620fb9c45cc2426480e10446f8e7a7672a60dea45d49101581c3004c8fe",
+      "aa7ed82d79dda0951058df08574f0bb97970f1cbbb490d4e35f9451efac0e585",
+      "864e10161fd0a4801d0aa87681a24fef9d030bf8d917a3a21c948ce88ace17ae"
+    ],
+    "summary": {
+      "answers_correct": 12720,
+      "g1_passed": 5,
+      "g2_vetoed": 15,
+      "mixed_throughput_wins_both": [
+        "wake/2",
+        "before/2"
+      ],
+      "two_client_loss_any": 15,
+      "two_client_loss_both": 8
+    }
+  },
+  "metrics": [
+    "four_tail",
+    "mixed_tail",
+    "stagger_tail",
+    "four_elapsed",
+    "mixed_elapsed",
+    "two_decode",
+    "four_decode",
+    "wide_decode"
+  ],
+  "new_gpu_runs": 0,
+  "performance_evidence": false,
+  "primary": "Mean excess worst-axis log cost in reverse, lower is better. Ties are not improvements.",
+  "random_subsets": 10,
+  "reverse_evaluation_actions": 6,
+  "scope": "Retrospective replay. Direct costs are not an HTTP score. The full qualification trials were already run.",
+  "search_actions": 4,
+  "serving_authorized": false,
+  "test_hosts": 3,
+  "training_hosts": 4,
+  "transfer": {
+    "blocks": [
+      {
+        "block": 1,
+        "causal_proof": false,
+        "choice": 1,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "325ff6458fde1eb4a61127a687622ce6abf0154ccde015ae62a888d34ac306c5",
+        "name": "tail",
+        "order": [
+          0,
+          1,
+          4,
+          5
+        ],
+        "proposed_plan": "b239788e9d4bc35182ca243932402fccedf4963d963b38aacc3fe62411a5821a",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 2,
+        "causal_proof": false,
+        "choice": 1,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "c4e04977b5203386e54876f4e993c38ac65c41c822bd4c8bd440f24fbb287b7d",
+        "name": "tail",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "b239788e9d4bc35182ca243932402fccedf4963d963b38aacc3fe62411a5821a",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 3,
+        "causal_proof": false,
+        "choice": 2,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "8130e918bd1023d06da05163750740454347c599121a17080435ea96ba977e4c",
+        "name": "tail",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "b3f84c2577e7e5963859215c968127c3528a17cb1dfd5f3a0180a08de0db7d0f",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 1,
+        "causal_proof": false,
+        "choice": 0,
+        "counterfactual_measured": false,
+        "exact_plan_match": true,
+        "g2": false,
+        "measured_orders_if_matched": [
+          {
+            "16": {
+              "latency_p50_ms": 0.037921025959899705,
+              "latency_p95_ms": 0.03963781530336595,
+              "output_tps": 0.040476817269567304,
+              "per_user_tps": 0.039415727893401156,
+              "requests_per_s": 0.04047681726956738,
+              "ttft_p50_ms": 0.07526733295752633,
+              "ttft_p95_ms": 0.06781162896324451
+            },
+            "2": {
+              "latency_p50_ms": 0.0006520191841418979,
+              "latency_p95_ms": -0.0012372611876312527,
+              "output_tps": 0.0006128887444367469,
+              "per_user_tps": 0.0006548990644785235,
+              "requests_per_s": 0.0006128887444368226,
+              "ttft_p50_ms": 0.037079872950540084,
+              "ttft_p95_ms": 0.004845420355702045
+            },
+            "4": {
+              "latency_p50_ms": 0.02710264361721938,
+              "latency_p95_ms": -0.008188837243408756,
+              "output_tps": 0.01821870625370007,
+              "per_user_tps": 0.027852712277136104,
+              "requests_per_s": 0.01821870625370025,
+              "ttft_p50_ms": 0.03147864745822842,
+              "ttft_p95_ms": 0.019658342030163974
+            },
+            "8": {
+              "latency_p50_ms": 0.07141950796647242,
+              "latency_p95_ms": 0.06511407980238848,
+              "output_tps": 0.07767255617559518,
+              "per_user_tps": 0.07686021683765738,
+              "requests_per_s": 0.07767255617559513,
+              "ttft_p50_ms": 0.12490965407620098,
+              "ttft_p95_ms": 0.029813153361980423
+            },
+            "aggregate": {
+              "latency_p50_ms": 0.07989885884488858,
+              "latency_p95_ms": 0.03835949983338761,
+              "output_tps": 0.04168927056994928,
+              "per_user_tps": 0.08683698924720809,
+              "requests_per_s": 0.04168927056994927,
+              "ttft_p50_ms": 0.23808128360878833,
+              "ttft_p95_ms": 0.07434289875967352
+            },
+            "quality": {
+              "latency_p50_ms": 0.022405296608080195,
+              "latency_p95_ms": 0.06418517740726114,
+              "output_tps": 0.05310268032840307,
+              "per_user_tps": 0.08880922874439819,
+              "requests_per_s": 0.05310268032840298,
+              "ttft_p50_ms": -0.0322600306690773,
+              "ttft_p95_ms": 0.0021032790952826485
+            }
+          },
+          {
+            "16": {
+              "latency_p50_ms": 0.022510858713315617,
+              "latency_p95_ms": 0.03163608735009517,
+              "output_tps": 0.02667622771642311,
+              "per_user_tps": 0.023029265302707935,
+              "requests_per_s": 0.02667622771642311,
+              "ttft_p50_ms": 0.0015954774025045125,
+              "ttft_p95_ms": -0.02077674235015289
+            },
+            "2": {
+              "latency_p50_ms": 0.0008927402850959739,
+              "latency_p95_ms": 0.0013185371441602693,
+              "output_tps": 0.0011273385617124295,
+              "per_user_tps": 0.0008886650498299895,
+              "requests_per_s": 0.0011273385617124043,
+              "ttft_p50_ms": 0.02580449534972677,
+              "ttft_p95_ms": 0.03563751412989227
+            },
+            "4": {
+              "latency_p50_ms": 0.02996203925214076,
+              "latency_p95_ms": 0.036164014982297765,
+              "output_tps": 0.03220024201793472,
+              "per_user_tps": 0.030641189607478553,
+              "requests_per_s": 0.032200242017934665,
+              "ttft_p50_ms": 0.026531387555466444,
+              "ttft_p95_ms": 0.026295112729418438
+            },
+            "8": {
+              "latency_p50_ms": 0.083389061160893,
+              "latency_p95_ms": 0.07049938588871718,
+              "output_tps": 0.099620938641477,
+              "per_user_tps": 0.09097541908684323,
+              "requests_per_s": 0.09962093864147696,
+              "ttft_p50_ms": 0.014545441193296774,
+              "ttft_p95_ms": 0.13967207022591643
+            },
+            "aggregate": {
+              "latency_p50_ms": 0.08620899076959551,
+              "latency_p95_ms": 0.02997624192611068,
+              "output_tps": 0.04867371900047482,
+              "per_user_tps": 0.09434217869705926,
+              "requests_per_s": 0.04867371900047468,
+              "ttft_p50_ms": 0.0026347282638583993,
+              "ttft_p95_ms": 0.053333023759838005
+            },
+            "quality": {
+              "latency_p50_ms": -0.011860481045530431,
+              "latency_p95_ms": -0.06977428867012893,
+              "output_tps": -0.0574406492447174,
+              "per_user_tps": -0.051530792241479065,
+              "requests_per_s": -0.05744064924471734,
+              "ttft_p50_ms": -0.27811430040821455,
+              "ttft_p95_ms": -0.09521375616661959
+            }
+          }
+        ],
+        "measured_plan": "7c3aef7e04e663c87de7bbd046cf9e62d73dc37a9123366ab92d3f4e419a93c3",
+        "name": "early",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "7c3aef7e04e663c87de7bbd046cf9e62d73dc37a9123366ab92d3f4e419a93c3",
+        "recorded_verdict_for_selected_plan": "veto",
+        "serving_authorized": false
+      },
+      {
+        "block": 2,
+        "causal_proof": false,
+        "choice": 1,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "9c0915abf59ff7dcf004a3e45c55f1ec7104270552fac08d65161be3bfb4b55c",
+        "name": "early",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "a8a24d1dab2f1db01f85e1b943904b0f2dd577dac6755731a23d5cca6370371b",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 3,
+        "causal_proof": false,
+        "choice": 0,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "f37348dc888e44cf7f21be7d9807faf30e6ca81486e3844e629343462be9833d",
+        "name": "early",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "39b24acef7f99d1bd77272ddcf5f4c9e5f60148a36abb891242ee09d689fd831",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 1,
+        "causal_proof": false,
+        "choice": 2,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "2776ae4ccd4ce8d9343e044f595d61f5467ce29b2d072213e46c96906f4eec04",
+        "name": "odd",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "573f514ebc35ccc1f3e3d50a9ed4444fd17c06ae7054a17c636e8ddeb28394f8",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 2,
+        "causal_proof": false,
+        "choice": 1,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "68ce5307ccb289f36bfc5a62803d286d80fa5ff2eef5024daee3b97f79330901",
+        "name": "odd",
+        "order": [
+          0,
+          1,
+          4,
+          5
+        ],
+        "proposed_plan": "e1a52f32d74607418120f0c374e94acdb4977460a63de9f7317adb30f956fa45",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      },
+      {
+        "block": 3,
+        "causal_proof": false,
+        "choice": 0,
+        "counterfactual_measured": false,
+        "exact_plan_match": false,
+        "g2": false,
+        "measured_orders_if_matched": null,
+        "measured_plan": "438127f7dc5bc8a35898a981a97813628c6e0bdabf2396ba24f32b3162921d0d",
+        "name": "odd",
+        "order": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "proposed_plan": "3ee66539d8fda602fbc13e8c80a2336086749e8f55ca1f6cc072480c0dea3272",
+        "recorded_verdict_for_selected_plan": null,
+        "serving_authorized": false
+      }
+    ],
+    "causal_proof": false,
+    "g2": false,
+    "matched": 1,
+    "scope": "Archived samples looked up in proposed order. No new timing or counterfactual service result.",
+    "serving_authorized": false
+  },
+  "version": "dream-mirrored-v1"
+}

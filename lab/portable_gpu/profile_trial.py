@@ -228,15 +228,23 @@ def _version(short, wake, before, prefix):
     return BEFORE_VERSION if before else WAKE_VERSION if wake else SHORT_VERSION if short else VERSION
 
 
-def validate(entry, hardware, *, short=False, wake=False, before=False, prefix=False):
+def validate(entry, hardware, *, short=False, wake=False, before=False, prefix=False, live=False):
     version = _version(short, wake, before, prefix)
+    header = PREFIX_HEADER if prefix else HEADER
+    build = PREFIX_BUILD if prefix else BUILD
+    if live:
+        from . import profile_live_service as service
+
+        if not prefix or entry["panel"] in service.CLOSED:
+            raise ValueError("unbound live panel")
+        version, header, build = service.VERSION, service.binding.HEADER, service.panel.BUILD
     if (type(entry) is not dict or set(entry) != {"version", "header", "build", "panel", "device"}
             or entry["version"] != version
             or (prefix and (not before or entry["panel"] in PREVIOUS_BEFORE))
             or (before and (wake or entry["panel"] in PREVIOUS_WAKE))
             or ((wake or before) and (not short or entry["panel"] in PREVIOUS_SHORT))
-            or entry["header"] != (PREFIX_HEADER if prefix else HEADER)
-            or entry["build"] != (PREFIX_BUILD if prefix else BUILD)
+            or entry["header"] != header
+            or entry["build"] != build
             or (short and entry["panel"] in PREVIOUS_DUAL)
             or not DIGEST.fullmatch(entry["panel"]) or entry["panel"] in HISTORICAL
             or entry["device"] != hardware["device_sha256"] or not DIGEST.fullmatch(entry["device"])
@@ -268,6 +276,10 @@ def bind(args, base, digest):
     root = Path(args.state).parent / "screening"
     archive = root / "panel.zip"
     prefix = os.environ.get("IRONMULE_PROFILE_PREFIX")
+    live = "IRONMULE_PROFILE_LIVE" in os.environ
+    if ("profile_live" in base["runtime"] or live and not prefix
+            or not live and {"IRONMULE_PROFILE_LIVE_STUDY", "IRONMULE_PROFILE_LIVE_TIP"}.intersection(os.environ)):
+        raise ValueError("unassigned live receipt")
     if "paired_prefix" in base["runtime"] or prefix is not None and (
             prefix != PREFIX or os.environ.get("IRONMULE_PROFILE_BEFORE") != BEFORE
             or getattr(args, "action", None) == "learn" and time.time_ns() < PREFIX_AFTER_NS):
@@ -280,8 +292,9 @@ def bind(args, base, digest):
         if not advice or advice["candidate"] != "paired-prefix":
             raise ValueError("missing historical prefix nomination")
     build = PREFIX_BUILD if prefix else BUILD
-    if (not DIGEST.fullmatch(digest) or archive.is_symlink() or archive.stat().st_size > 32 << 20
-            or sha(archive.read_bytes()) != digest or sha((root / "panel.json").read_bytes()) != build
+    if (not DIGEST.fullmatch(digest) or not live and (
+            archive.is_symlink() or archive.stat().st_size > 32 << 20
+            or sha(archive.read_bytes()) != digest or sha((root / "panel.json").read_bytes()) != build)
             or getattr(args, "layout_traces", None) is not None
             or any(key in base["runtime"] for key in ("width8", "width_search", "stagger_dispatch", "burst_counterprobe"))):
         raise ValueError("changed panel or conflicting CUDA protocol")
@@ -303,6 +316,12 @@ def bind(args, base, digest):
                                or before_advice(TIMING.read_bytes(), WAKE_RESULT.read_bytes(),
                                                 WAKE_WAVES.read_bytes()) != before):
         raise ValueError("unbound or premature pre-send trial")
+    if live:
+        from . import profile_live_service
+
+        verified = profile_live_service.audit(root.parent, hw, digest, os.environ.get("IRONMULE_PROFILE_PAIR"))
+        base["runtime"].update(**verified, short_wave=short, before_send=before, paired_prefix=prefix)
+        return
     version = _version(short, wake, before, prefix)
     entry = {"version": version, "header": PREFIX_HEADER if prefix else HEADER, "panel": digest,
              "build": build, "device": hw["device_sha256"]}
@@ -417,6 +436,17 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None, pre
     paired = getattr(image, "ironmule_profile_pair_calls", None)
     if (paired is None) != (marker is None):
         raise ValueError("unexpected paired profile exports")
+    header = PREFIX_HEADER if prefix else HEADER
+    if "IRONMULE_PROFILE_LIVE" in os.environ:
+        from . import profile_live_binding as binding
+
+        if not prefix or not DIGEST.fullmatch(os.environ["IRONMULE_PROFILE_LIVE"]):
+            raise ValueError("unassigned live probe")
+        binding.snapshot(image, candidate=split_candidate)
+        header = binding.HEADER
+    elif any(getattr(image, name, None) is not None for name in (
+            "ironmule_profile_mmq_rows", "ironmule_profile_mmq_panel")):
+        raise ValueError("live exports outside live probe")
     if marker is not None:
         paired.argtypes, paired.restype = [], ctypes.c_uint64
         copy_calls = paired()
@@ -424,7 +454,7 @@ def challenge(engine, tokenizer, digest, *, staggered=None, short_wave=None, pre
             raise ValueError("missing J16 execution on paired workloads")
         marker.argtypes, marker.restype = [], ctypes.c_char_p
         calls.argtypes, calls.restype = [], ctypes.c_uint64
-        if marker() != (PREFIX_HEADER if prefix else HEADER).encode("ascii"):
+        if marker() != header.encode("ascii"):
             raise ValueError("wrong J8 kernel")
     regroup = staggered is not None and _regroup_probe(engine, role)
     if split_candidate and not regroup:

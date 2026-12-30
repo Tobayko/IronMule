@@ -422,6 +422,8 @@ def worker(state, scope, model, root, *, candidate: bool, timeout: float):
         if profile_watch.assigned(scope) and strategy:
             if not grouped:
                 raise ValueError("prefix trial needs grouped prompts")
+            if "profile_live" in scope["runtime"]:
+                overrides["IRONMULE_PROFILE_LIVE"] = scope["runtime"]["profile_live"]["ticket"]
             overrides.update(IRONMULE_PROFILE_PREFIX=scope["runtime"]["paired_prefix"],
                              IRONMULE_PROFILE_SHORT=scope["runtime"]["short_wave"],
                              IRONMULE_PROFILE_PAIR=scope["runtime"]["profile_pair"]["panel"],

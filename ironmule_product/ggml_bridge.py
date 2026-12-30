@@ -159,7 +159,7 @@ def _short_counter(engine, strategy) -> Callable[[], int] | None:
     return read
 
 
-def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]] | None:
+def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, Any]] | None:
     """Bind the combined private image to both device panels and track host submissions."""
     import ctypes
     import re
@@ -167,11 +167,16 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
     panel = os.environ.get("IRONMULE_PROFILE_MMQ")
     paired = os.environ.get("IRONMULE_PROFILE_PAIR")
     prefix = os.environ.get("IRONMULE_PROFILE_PREFIX")
+    live = os.environ.get("IRONMULE_PROFILE_LIVE")
     image, mapped = _cuda_image(engine)
+    marker = getattr(image, "ironmule_profile_mmq_panel", None)
+    row_calls = getattr(image, "ironmule_profile_mmq_rows", None)
+    if (marker is None) != (live is None) or (row_calls is None) != (live is None):
+        raise ValueError("unassigned live MMQ exports")
     digest = getattr(image, "ironmule_profile_mmq_sha256", None)
     calls = getattr(image, "ironmule_profile_mmq_calls", None)
     copies = getattr(image, "ironmule_profile_pair_calls", None)
-    if (calls is None and digest is None and copies is None and prefix is None
+    if (calls is None and digest is None and copies is None and prefix is live is None
             and (strategy is None or panel is paired is None)):
         return None
     if (not mapped or calls is None or digest is None or copies is None or panel == paired
@@ -196,10 +201,20 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
         if prefix != PREFIX or short != SHORT_WAVE or not regroup:
             raise ValueError("unbound paired prefix plan")
         expected = b"aa54ef8e9fcfb202e04931825b7b6fc6d277d6179be6a5ca5ed14427981597b3"
+    if live is not None:
+        if (prefix != PREFIX or not re.fullmatch("[a-f0-9]{64}", live)
+                or live in (panel, paired, "0" * 64)):
+            raise ValueError("unbound live MMQ review")
+        expected = b"166dd96da88fb6f96211ea521f80f00c1a9a0c38d320f473b641ad3c1b9e23ca"
+        checked_panel = b"bdd77d9f71154c8b0dce5b3236ff769483347d135b8637007275aa967ae0f1e6"
+        marker.argtypes, marker.restype = [], ctypes.c_char_p
+        row_calls.argtypes, row_calls.restype = [ctypes.c_int], ctypes.c_uint64
+    sizes = (62, 110, 31, 26, 55, 60, 35, 30, 27, 52, 29)
+    previous_rows = (0,) * len(sizes)
     previous = (0, 0, 0, 0, 0)
 
     def read():
-        nonlocal previous
+        nonlocal previous, previous_rows
         with lock:
             if digest() != expected:
                 raise ValueError("MMQ profile header differs from the device-tested header")
@@ -208,8 +223,7 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
             if (any(type(n) is not int or not old <= n < 2**63 for n, old in zip(counts, previous, strict=True))
                     or counts[4] > counts[3]):
                 raise ValueError("invalid or decreasing MMQ profile counter")
-            previous = counts
-            values = {"profile_mmq_sha256": expected.decode("ascii"), "profile_mmq_panel": panel,
+            values: dict[str, Any] = {"profile_mmq_sha256": expected.decode("ascii"), "profile_mmq_panel": panel,
                       "profile_pair_panel": paired, "profile_mmq_calls": counts[0], "profile_pair_calls": counts[1]}
             if regroup:
                 values["profile_pair_regroups"] = counts[2]
@@ -217,6 +231,16 @@ def _profile_mmq_counter(engine, strategy) -> Callable[[], dict[str, str | int]]
                 values["profile_pair_short"] = counts[3]
             if prefix:
                 values["profile_pair_prefix"] = counts[4]
+            if live is not None:
+                rows = tuple(row_calls(n) for n in sizes)
+                if (marker() != checked_panel
+                        or any(type(n) is not int or n < old for n, old in zip(rows, previous_rows, strict=True))
+                        or sum(rows) != counts[0] or calls() != counts[0] or copies() != counts[1]):
+                    raise ValueError("inconsistent live MMQ submission counters")
+                previous_rows = rows
+                values.update(profile_mmq_ticket=live, profile_mmq_marker=checked_panel.decode("ascii"),
+                              profile_mmq_rows=dict(zip(map(str, sizes), rows, strict=True)))
+            previous = counts
             return values
 
     initial = read()
