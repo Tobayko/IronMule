@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = "lab/portable_gpu/results/rtx-a6000-mixed-cuda-20261219.json"
 HIGHER = {"output_tps", "per_user_tps", "requests_per_s"}
@@ -26,7 +28,7 @@ def test_mixed_cuda_numbers_and_vetoes():
     assert study["audit_verified"] and study["rollback_verified"] and not study["import_authorized"]
     assert study["answers_checked"] == 2544 and study["promotions"] == 1
     assert len(study["comparisons"]) == 4
-    section = (ROOT / "README.md").read_text().split("### Mixed prompts on RTX A6000\n", 1)[1].split("\n### ", 1)[0]
+    section = study_history(ROOT).split("### Mixed prompts on RTX A6000\n", 1)[1].split("\n### ", 1)[0]
     log = (ROOT / "docs/LAB.md").read_text().split("Generated short and long CUDA layouts on RTX A6000\n", 1)[1]
     assert RESULTS in section and "G1 remains the last qualified worker" in section
     assert "2,544 HTTP answers" in section and "CPU coverage only" in section

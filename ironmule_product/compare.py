@@ -322,6 +322,54 @@ def _sha256(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
+def _repeatable_binding(identity):
+    """Keep admission tied to the planned bytes, independently of timing."""
+    from ironmule.w4_memory import GIB, repeatable_capacity
+
+    try:
+        native = identity["ggml"]
+        memory = identity["w4_memory"]
+        frozen = memory["capacity"]
+        plan = memory["proposed"]
+        observed = frozen["observed_bucket"]
+        limit = repeatable_capacity(observed, plan["total"])
+        copies = memory["repacked_bytes_at_start"]
+        if (frozen["policy"] != "repeatable" or observed % GIB
+                or limit != frozen["ceiling"] or limit != plan["free_bucket"]
+                or memory["mode"] != plan["mode"] or memory["mode"] not in ("bounded", "partial", "full")
+                or type(copies) is not int or copies <= 0 or copies != plan["repack"]
+                or not all(_sha256(native[k]) for k in ("w4_table_sha256", "kg_sha256", "implementation"))
+                or not native["machine"] or not 0 < native["seqs"] <= plan["width_limit"]):
+            raise ValueError
+        return plan, copies, native["seqs"]
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise Unverified("repeatable W4 capacity was not verified after warmup") from exc
+
+
+def check_restarts(arms):
+    """Reject mixed native code before timing a different arm.
+
+    Warmup may choose a new mask using the same measurement policy. A
+    replacement program, W4 dispatch table or host needs a new study.
+    """
+    required = os.environ.get("IRONMULE_W4_MEMORY") == "repeatable"
+    first = None
+    for arm in arms:
+        identity = arm["identity"]
+        if identity.get("engine", arm.get("engine")) != "ironmule":
+            continue
+        native = identity.get("ggml") or {}
+        signature = tuple(native.get(k) for k in (
+            "machine", "implementation", "engine_version", "kg_sha256", "w4_table_sha256"))
+        if required or "capacity" in (identity.get("w4_memory") or {}):
+            signature += _repeatable_binding(identity)
+        if first is not None and first != signature:
+            raise Unverified("IronMule implementation or W4 capacity changed at restart")
+        first = signature
+    if required and first is None:
+        raise Unverified("repeatable W4 requires verified IronMule warmup")
+
+
 def _bound_arm(report, arm):
     """Recheck the launcher's device and artifact checks across engines on saved reports."""
     identity, artifacts, device = arm.get("identity"), report.get("artifacts"), report.get("device")
@@ -331,6 +379,15 @@ def _bound_arm(report, arm):
         return False
     if arm["engine"] == "ironmule" and identity.get("autonomous") is not True:
         return False
+    if arm["engine"] == "ironmule":
+        memory = identity.get("w4_memory")
+        if memory is not None and not isinstance(memory, dict):
+            return False
+        if memory is not None and "capacity" in memory:
+            try:
+                _repeatable_binding(identity)
+            except Unverified:
+                return False
     return (all(isinstance(identity.get(k, {}), dict) for k in ("ggml", "identity"))
             and all(_sha256(artifacts.get(k)) and identity.get(k) == artifacts[k]
                     for k in ("gguf_sha256", "tokenizer_sha256")))
@@ -491,7 +548,10 @@ def evaluate(report):
             # The native machine key fingerprints the backend DSOs and provider. Learned plans may evolve.
             signature = [server.get(key) for key in ("version", "device", "gguf_sha256", "tokenizer_sha256")]
             if engine == "ironmule":
-                signature += [native.get(key) for key in ("implementation", "machine", "engine_version", "kg_sha256")]
+                signature += [native.get(key) for key in ("implementation", "machine", "engine_version", "kg_sha256",
+                                                       "w4_table_sha256")]
+                if "capacity" in (server.get("w4_memory") or {}):
+                    signature += list(_repeatable_binding(server))
             elif engine == "llama_cpp":
                 signature += [stock.get(key) for key in ("executable_sha256", "library_sha256", "verified_upstream_commit")]
             versions.add(json.dumps(signature, sort_keys=True))
@@ -572,6 +632,8 @@ def run(args, report, save, deadline):
                     refresh_identity(engine, server, deadline)
                     if engine == "ironmule" and server.get("autonomous") is not True:
                         raise Unverified("autonomous IronMule serving was not verified after warmup")
+                    if engine == "ironmule":
+                        check_restarts(report["arms"])
                     for width, (prompts, cases) in data.items():
                         report["current"]["concurrency"] = width
                         save("benchmark")

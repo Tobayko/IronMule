@@ -113,6 +113,8 @@ def measure(args, name, rep, data, report, save, deadline, *, profile=None, labe
         compare_servers.refresh_identity(engine, server, deadline)
         if engine == 'ironmule' and server.get('autonomous') is not True:
             raise compare.Unverified('IronMule agent did not handle the warmup')
+        if engine == 'ironmule':
+            compare.check_restarts(report['deployments'])
         texts, lengths, cells = [compare.WARMUP], [warm['prompt_tokens']], []
         for width, (prompts, cases) in data.items():
             report['current']['concurrency'] = width

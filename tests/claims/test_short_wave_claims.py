@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from statistics import median
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "lab/portable_gpu/results"
 HISTORY = RESULTS / "rtx-a6000-short-history-20261222.json"
@@ -248,7 +250,7 @@ def test_only_fresh_two_order_service_trials_can_change_generation():
 
 
 def test_readme_distinguishes_service_from_isolated_and_unmatched_results():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = study_history(ROOT)
     sections = re.split(r"^#{1,6} ", readme, flags=re.MULTILINE)
     section = next(s for s in sections if SERVICE.relative_to(ROOT).as_posix() in s)
     text = " ".join(section.replace("*", "").casefold().split())

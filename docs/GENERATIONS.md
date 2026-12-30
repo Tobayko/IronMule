@@ -1420,3 +1420,2452 @@ its dependencies, artifacts and the full result. No CPU record can qualify
 a CUDA arm, replace a generation or authorize serving. A GPU study still
 needs its own worker, independent watcher, both G1 controls and unforced
 arrivals at the HTTP boundary.
+
+## Checking Dream's predictions
+
+Run the public comparison from the repository root with the usual Python environment.
+
+```sh
+python -m lab.portable_gpu.dream_replay > dream-replay.json
+```
+
+This CPU command verifies the digest of the [compact 35B measurements](../lab/portable_gpu/results/rtx-a6000-dream-inputs-20261226.json).
+It recomputes the full training curve, the fixed-count and elapsed-time comparisons,
+the matched interactions and the HTTP diagnosis. The [summary](../lab/portable_gpu/results/rtx-a6000-dream-learning-20261226.json)
+also records agreement with measured HTTP plans. Checking binary and plan identity
+for that last step requires the original private archives.
+
+For maintainers with the original sealed study directories, pass their parent as
+`ROOT` and use a new private directory as `STATE`. Keep the terminal ID separately.
+
+```sh
+python -m lab.portable_gpu.dream_study --root "$ROOT" --state "$STATE" > full.json
+tip=$(python -c 'import json; print(json.load(open("full.json"))["tip"])')
+python -m lab.portable_gpu.dream_study --root "$ROOT" --state "$STATE" --tip "$tip" > replayed.json
+cmp full.json replayed.json
+```
+
+[The study](../lab/portable_gpu/dream_study.py) verifies the chronological index,
+audit, cumulative receipts, model, physical devices, controls, quality and active
+parent. It links forecasts, measured errors, fit revisions, selections, reverse
+checks, service outcomes and counterexperiments in the local experience store.
+A changed dependency, missing record, extra record or wrong external ID stops
+replay. A new run cannot overwrite that state. Keep private journals and their
+keys off shared systems. The compact data can check the calculations alone.
+
+### How an investigation stops
+
+In the native tuner, each one-knob screen records its parent's forecast before
+measurement. The log shows actual minus predicted log cost and separate prefill
+and decode changes. Two predictive standard deviations mark an unusual result
+for diagnosis only. A slower second change can trigger one missing comparison
+per tree. For a path from defaults to change A to A plus B, try B alone if the
+planner is still open, the arm is eligible and the setting has never been tried.
+The interaction compares the effect of B with and without A. Unsupported plans,
+output changes, unstable output and crashes count as failures and supply no speed
+label. A screen always needs independent confirmation.
+
+[The 35B lab session](../lab/portable_gpu/dream_session.py) has a separate
+diagnostic API. A supervisor with a current locally qualified parent, frozen
+layout screen and existing worker budget can call
+`diagnose_local(args, model, deadline=absolute_monotonic_deadline)`.
+The fit comes from `dream_learning.fit(training)` with verified earlier hosts.
+This supports the mirrored layout protocol with a 7+9 split. It does not cover
+the separate profiled J8/J16 service build. The supervisor owns the resource
+deadline, cleanup and evidence retention. The diagnostic has no rental API.
+
+The session checks the active revision, cooldown, device identity and time
+before issuing probes. Two parent controls bracket four distinct settings
+and their four repeats in reverse. The forecast precedes the first repeat.
+A wrong output, changed dispatch, timeout or repeated sample ends the session.
+`step` can verify an existing ticket without launching anything. Keep the latest
+ticket externally. Report an interrupted worker as a failure. Never re-run an
+outstanding request. A completed review grants no qualification rights.
+Only the independent Watcher may qualify an actual service comparison.
+
+## Live kernel admission and mixed-load feedback
+
+This private experimental path needs the frozen seed archive and two
+fresh device panels. The [builder](../lab/portable_gpu/profile_live_worker.py)
+reconstructs the worker from the seed and current sources. The supervisor
+pins the release digest before transferring it and holds the study ID,
+last checkpoint and ticket digest separately. It supplies all three
+anchors to every stage. The process receiving the ticket has no access to
+the journal keys. An earlier ticket cannot authorize a new hardware scope.
+
+1. Recheck both panels against the device and the pinned executables. Use
+   a separate interpreter on the receiver. The historical mode accepts
+   only the closed panel pair and zero HTTP bundles.
+2. Run the new G1 against the original. Only a local winner can become
+   the parent. Freeze the screen and read its real library digests in a
+   separate supervisor observation. Use `frozen_screen` and `screen_pin`
+   in the [service](../lab/portable_gpu/profile_live_service.py) with
+   the current ticket and preceding verified bundle digest. Keep that pin
+   outside the candidate archive for every proposed successor.
+3. Before ranking, run a disposable 55/26 prompt check against G1.
+   Repeat it for the selected specialization before confirmation.
+   Each answer digest must match. In the candidate, the first synchronized
+   submission must add 39 J8 calls on 52 rows. The next must add 39 on 29
+   rows. Reject extra shapes. The preflights contribute no performance
+   samples. The HTTP watcher and the restart canary check the same split.
+   These counters measure host submissions and exclude CUDA graph replays.
+4. The [receiver](../lab/portable_gpu/profile_live_receiver.py) rebuilds
+   the identity, checks the entire chain from G1, and verifies the external
+   screen pins. A successful replay grants no import or serving rights.
+   Retain each predecessor and require the separate recovery checks.
+
+The [feedback model](../ironmule/ttft_feedback.py) keeps candidate and
+control triples for mixed output tokens/s, per-user tokens/s and requests/s,
+plus two- and four-client copy output tokens/s. It records matched answers
+from passes and vetoes. A changed parent starts a new fit. For a setting
+warning, two local vetoes must differ only in stripe or packing. The same
+metric must lose to both controls and to the peer in both orders. The loss
+must also survive comparing the weaker control for the losing setting
+against the stronger one for its peer. The maximum supported penalty is
+`log(1.20) / 5`. It applies only when modifying the other setting with
+all remaining fields fixed. Keep the largest single warning, so related
+rates cannot multiply the evidence. No positive credit or extra attempts
+are awarded. The existing per-load latency checks remain mandatory.
+
+Run `python -m pytest -n 0 tests/engine/test_ttft_live_feedback.py tests/engine/test_profile_live_counters.py tests/engine/test_profile_live_service.py`
+for CPU checks of the learning rule and the evidence boundaries. These
+fixtures exercise the policy and supply no measured throughput.
+
+## Learning from G1 and checking search errors
+
+Run these commands from the source directory in the project environment.
+
+```sh
+python -m lab.portable_gpu.dream_parent_replay > parent.json
+python -m lab.portable_gpu.dream_regret > search-errors.json
+```
+
+The [parent replay](../lab/portable_gpu/dream_parent_replay.py) checks the
+digest of 21 projected studies before reading them. The projections came from
+full, individually regraded service archives. To extend this history locally
+use a trusted transport digest obtained independently of the archive.
+
+```sh
+python -m lab.portable_gpu.dream_parent_replay --journal "$PRIVATE/parents" \
+    --additional "$NEW_G1" "$EXPECTED_SHA256"
+```
+
+An additional transfer must pass the full bundle replay, including the
+independent Watcher, both original controls, both orders and all answers.
+Only first-generation attempts with the same model, workloads, shape and
+generated source are comparable. Runtime and binary hashes remain distinct.
+A journal links a complete analysis to its inputs. Restarts reuse complete
+local analyses, ignore imported decisions and uncommitted observations,
+and reject changed evidence. Resubmitting identical observations does not
+increase support. This command never starts a worker.
+
+The [diagnostic](../lab/portable_gpu/dream_parent.py) estimates the risk
+that at least one of two p95 times regressed at two clients. It uses
+observed prefill counters after dispatch and holds out every run on the
+target card. For each order, every other card contributes one average.
+Each class gets a half-count. The control ablation drops the grouping
+feature and retains order and card weighting. The Brier scores were
+0.00339 with grouping and 0.04242 without. Lower is better. Only two
+cards showed the signal and each had just one positive peer. The feature
+was selected after inspecting the losses. This exploratory result needs
+unseen cards and an intervention before any causal claim.
+
+The proposed counterexperiment crosses both seeds and orders with two
+unchanged controls, one bounded retry after an empty worker take and
+a real singleton check. The plan stops after one sweep. It cannot change
+admission, authorize a lease or relax the full HTTP gates. See the
+[observations and limitations](LAB.md#2026-12-26--g1-veto-at-two-clients).
+
+The [search diagnostic](../lab/portable_gpu/dream_regret.py) fixes every
+strategy's order and selection before scoring the reverse measurements.
+It uses one common risk scale across all six settings. The loss from
+unseen settings is the best observed cost minus the best available cost.
+The selection loss is the chosen cost minus the best observed cost.
+Their sum must match the earlier result on every card under both budgets.
+Random comparisons retain the full weights of ten subsets and 120 timed
+paths, including prefixes cut short by the clock.
+
+## Testing a second take and a new ranking model
+
+The [CPU study](../lab/portable_gpu/dream_take_study.py) reconstructs the
+G1 diagnosis and requires the exact one-sweep proposal. A separate
+[worker](../lab/portable_gpu/dream_take_worker.py) runs Qwen3.5-0.8B
+Q4_K_M on native CPU GGML. The worker has no registration in the product.
+It uses one secondary dequeue at most. The two millisecond limit bounds
+the **start** of a retry after the first empty take. A dequeued job must
+still be delivered if rendering finishes late. The review counts that as
+a failure. Time spent waking a thread can also exceed a requested timeout.
+
+Use a new private directory and the CPU-only GGML setup described in
+[the worker instructions](#replaying-the-isolated-cpu-worker). The model
+SHA-256 must equal `bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517`.
+
+```sh
+export CUDA_VISIBLE_DEVICES=-1 IRONMULE_GGML_GPU_LAYERS=0
+python -m lab.portable_gpu.dream_rank_replay --journal "$PRIVATE/experience"
+python -m lab.portable_gpu.dream_take_study --model "$SMALL_GGUF" --store "$PRIVATE" --run
+python -m lab.portable_gpu.dream_take_study --model "$SMALL_GGUF" --store "$PRIVATE"
+```
+
+Omit `--run` for offline replay. To review an existing transfer in a fresh
+directory use `--receipts "$RAW" --sha256 "$MANIFEST_SHA256"` instead.
+Supply the trusted SHA-256 of `manifest.json` independently. The receipt
+digest binds all four blocks and the worker sources. Identical repeated
+commands in the same store reuse a completed observation. A prior claim
+without a complete result blocks automatic relaunch, even on restart.
+A different native backend, model or altered journal invalidates replay.
+A transfer is evidence for analysis only. It cannot attest to execution
+or grant deployment rights.
+
+The CPU study records the first verified block and a
+[forecast](../lab/portable_gpu/dream_take_forecast.py) before running the
+remaining blocks. For each requested delay and binary outcome, one
+success raises a uniform prior's mean to 2/3 and one failure lowers it
+to 1/3. Both orders of the second seed score those frozen probabilities.
+The other order of the first seed is excluded from fitting and scoring
+the forecast. The [review](../lab/portable_gpu/dream_take_review.py) still
+requires all four blocks, exact prompt and answer checks, independent
+clocks, chronological token delivery and the correct native counters.
+A recorded wait and an actual paired native prefill are distinct events.
+
+The [ranking experiment](../lab/portable_gpu/dream_rank_replay.py) can
+also run by itself without a journal. Four archived training cards supply
+all fits and nested leave-one-device-out decisions. Each candidate
+receives exactly the observations already purchased by the original
+search. No selection can add another probe. Failed internal checks
+retain the incumbent. The report still scores the rejected ranker on
+the same frozen paths. With a journal the fitted model and digest of the
+decisions precede the score in separate dependent records. The CPU
+intervention and the ranking experiment share storage and keep separate
+outcomes. Neither can authorize a GPU trial.
+
+### Testing parallel contexts and forecast selection
+
+The [55/26 study](LAB.md#2026-12-26--two-ready-requests-on-separate-contexts)
+is a local follow-up to the specific rejected second-take receipts. The
+[study supervisor](../lab/portable_gpu/dream_lanes_study.py) regrades that
+parent and the G1 diagnostic before claiming the one allowed sweep in its
+journal. Keep the same private store. The second-take evidence can be
+restored using the V69 evidence directory and a trusted manifest digest.
+The prior digest is also fixed in [the plan](../lab/portable_gpu/dream_lanes.py).
+Use a CPU-only build with the same native libraries, model and tokenizer
+as the preceding study. Set the two device variables in the shell.
+
+```bash
+export CUDA_VISIBLE_DEVICES=-1 IRONMULE_GGML_GPU_LAYERS=0
+python -m lab.portable_gpu.dream_take_study --model "$model" --store "$store" \
+  --receipts "$proof/prior" --sha256 "$trusted_take_digest"
+python -m lab.portable_gpu.dream_lanes_study --model "$model" --store "$store" \
+  --receipts "$proof/raw" --sha256 "$trusted_lanes_digest"
+python -m lab.portable_gpu.dream_lanes_clock --model "$model" --store "$store"
+```
+
+With a completed local store omit both transfer options. No model generation
+is needed for regrading. Only an explicit `--run` on a fresh lane study can
+launch the three bounded CPU subprocesses. Never use a fresh journal to
+retry a spent sweep. Incomplete claims fail closed. Archive hashes verify
+integrity given a trusted pin. They cannot certify an external execution
+or a physical clock. The local run recorded two forecasts before launching
+their respective target blocks.
+
+The [review](../lab/portable_gpu/dream_lanes_review.py) checks identities,
+two independent control measurements, exact answers, host call intervals,
+step barriers, serial order and overlapping calls. The
+[selection rule](../lab/portable_gpu/dream_lanes_meta.py) starts at 50%
+per event. It also fits a smoothed success rate per treatment across the
+two dispatch directions and one conditioned on which prompt is submitted
+first. A change must reduce Brier error separately for both validation
+seeds. The resulting probabilities order additional probes by their
+weakest predicted event, then by the sum of predictions. At evaluation
+time every method gets the same opening, the same controls and the same
+two additional probes by count. Coordinate search compares the first
+neighbor with the opening before choosing the second axis. The
+[clock audit](../lab/portable_gpu/dream_lanes_clock.py) also charges
+recorded durations in order without skipping probes. It records dependent
+lessons in the same journal. The search cannot authorize a lease, change
+the Watcher or install a candidate.
+
+To reproduce the later bound, run
+`python -m lab.portable_gpu.dream_lanes_diagnosis --model "$model" --store "$store"`.
+It rechecks the verified call traces and the preceding lessons, then
+appends a single dependent diagnosis. It cannot change a forecast,
+ignore a failed comparison or request a new sweep.
+
+### Replaying the native CPU study
+
+The [native study](LAB.md#2026-12-26--generated-cpu-matrix-kernels-for-55-and-26-tokens)
+requires the preceding two-context diagnosis. Start with the same private
+store and CPU environment. For a fresh replay, first restore both earlier
+CPU receipt directories as described above. The V70 evidence archive uses
+`prior` for the first-take study and `lanes` for the second study.
+
+```bash
+python -m lab.portable_gpu.dream_native_study --model "$model" --store "$store" \
+  --receipts lab/portable_gpu/results/epyc-native-20261226.json \
+  --sha256 0d82931fd8965d80546d008ba5012626eb6b5830db4c4f6036faaba76ad14144
+python -m lab.portable_gpu.dream_native_study --model "$model" --store "$store"
+```
+
+The [supervisor](../lab/portable_gpu/dream_native_study.py) stores a claim
+before any work. The CPU profile, screen, expansion forecast, validation,
+application forecast, two-control review and lesson depend on their
+predecessors. The [additional audit](../lab/portable_gpu/dream_native_audit.py)
+records changes for A, B and X separately. Replay verifies the same
+dependency chain. An incomplete claim blocks another sweep. Receipts
+require a separately trusted digest. Replaying a receipt cannot establish
+the time it was originally written.
+
+Only explicit `--run` on a new local study invokes the
+[isolated subprocesses](../lab/portable_gpu/dream_native_driver.py).
+This is a research path specific to the pinned Linux x86-64 AVX-512
+GGML build and objects, a trusted local source tree in the 0.3.38 bindings,
+GCC and a matching native environment. It derives a candidate from the
+[measured shape](../lab/portable_gpu/dream_native_tiles.py), checks the
+[unmodified numerical oracle](../lab/portable_gpu/dream_native_panel.py),
+and permits [one bounded extension](../lab/portable_gpu/dream_native_adapt.py)
+on the identified asymmetric result. The driver fails closed if the
+profile or trigger differs. It cannot install libraries into the service.
+The recorded experiment ran through explicitly staged local processes.
+Its receipts were subsequently imported for independent regrading.
+Automated supervisor sequencing was tested with recorded stage outputs.
+
+The evidence package includes check70.py. It can verify the commitments
+and decisions without a model. Its optional `--model` uses the real
+tokenizer. With `--native` pointing to the matching upstream llama.cpp
+tree it regenerates the source transformations. With `--build` it
+recomputes the numerical panel against the pinned original library.
+The profiler embeds its original source path. A byte-identical rebuild
+requires that same empty build directory and toolchain. Generated native
+binaries and model weights are excluded from the packages.
+
+### Replaying selective dispatch
+
+Use the preceding native study store and the same pinned CPU tokenizer.
+The [new supervisor](../lab/portable_gpu/dream_selective_study.py) first
+verifies the attribution from that study. Reconstruct the frozen CPU
+decision and its [post-study diagnosis](../lab/portable_gpu/dream_selective_meta.py)
+with the following commands.
+
+```bash
+python -m lab.portable_gpu.dream_selective_study --model "$model" --store "$store" \
+  --receipt lab/portable_gpu/results/epyc-selective-20261226.json \
+  --sha256 caf34fe256339f724be124baa77665cd79559d3bc5f1e712f86699b0a97aeeff
+python -m lab.portable_gpu.dream_selective_study --model "$model" --store "$store"
+python -m lab.portable_gpu.dream_selective_meta --model "$model" --store "$store"
+```
+
+The [plan](../lab/portable_gpu/dream_selective.py) and
+[worker](../lab/portable_gpu/dream_selective_worker.py) were pinned at
+the claim. Two separately launched worker processes collected the original
+records. The review and search implementations are bound at the result.
+The faster-control sensitivity and exact random-path analysis are
+post-study checks. A receipt import cannot establish when it was collected.
+A restart regrades the IDs and verifies the dependency graph. A spent
+claim permits recovery from recorded evidence and blocks a second run.
+Only an explicit `--run-library` in a fresh eligible CPU lab store starts
+the workers. These stages cannot trigger a rental or serving change.
+
+The V71 evidence archive contains `check71.py`. With the pinned model and
+native environment, it reconstructs all 43 entries, tries to corrupt a
+temporary copy of the receipt, verifies that this blocks new learning
+and restores an authenticated backup. See the [experiment and budget
+comparison](LAB.md#2026-12-26--selective-cpu-dispatch-on-new-task-pairs).
+
+### Replaying the control diagnosis
+
+Use the preceding selective CPU store, original GGUF and pinned native
+environment. The following commands replay recorded clocks. The HTTP
+analysis works without a model or network access.
+
+```bash
+python -m lab.portable_gpu.dream_noise_http
+python -m lab.portable_gpu.dream_noise_study --model "$model" --store "$store" --restore-receipts
+python -m lab.portable_gpu.dream_noise_study --model "$model" --store "$store"
+```
+
+The [plan](../lab/portable_gpu/dream_noise.py) and
+[worker](../lab/portable_gpu/dream_noise_worker.py) were pinned before
+collection. The [collector](../lab/portable_gpu/dream_noise_collect.py)
+requires an explicit collection option and spends the claim before
+running the isolated process. Restoring a recorded trial does not
+grant a new attempt. The [CPU review](../lab/portable_gpu/dream_noise_review.py)
+reconstructs the time contrasts and regrades the answers.
+
+The [HTTP projection](../lab/portable_gpu/results/rtx-a6000-noise-20261226.json)
+contains timings and token counts from verified cumulative archives.
+The [manifest](../lab/portable_gpu/results/rtx-a6000-noise-sources-20261226.json)
+selects exactly one final archive per study. On the private study host
+only, `dream_noise_http.verify_private(root)` can repeat the raw
+generation checks. The public projection cannot independently regrade
+the original 35B text. The archive replay, wave decomposition and
+choice of diagnostic targets are retrospective.
+
+The [study](../lab/portable_gpu/dream_noise_study.py) keeps the CPU result
+dependent on its own forecast and the HTTP result dependent on the
+verified parent history. Its final entry links both. Neither can install
+a plan. The V72 evidence archive includes `check72.py` for offline
+reproduction with the source tree on PYTHONPATH. Its optional `--model`
+restores 47 journal entries, corrupts each new receipt in a temporary
+copy and verifies recovery. [Findings and limits](LAB.md#2026-12-26--which-mixed-wave-needs-repair)
+
+### Replaying the first wave study
+
+The [V73 journal](../lab/portable_gpu/dream_wave_study.py) links
+the previous diagnosis to one local claim. Even an interrupted claim
+is spent. The [CPU record](../lab/portable_gpu/results/epyc-wave-20261226.json)
+stores emitted token ids, timing and native row digests. The
+[grouping record](../lab/portable_gpu/results/rtx-a6000-wave-20261226.json)
+links G1 telemetry to V72 by trial and period. On the private host,
+`dream_wave_archive.projection(root)` reproduces these counters from
+the sealed archives. Only the original archives can verify the raw HTTP text.
+
+With the matching source on PYTHONPATH run `python check73.py` from
+the extracted evidence directory. Add `--model <local-0.8B-gguf>`
+with the same pinned CPU model and GGUF tokenizer dependencies for
+full answer replay. This rebuilds 55 entries in temporary storage and
+tests recovery from two independent corruptions. No live inference
+or paid resources are required. The observer remains a lab tool.
+The service, Watcher and rollback path receive no updates from it.
+[Study results](LAB.md#2026-12-26--which-clocks-must-change)
+
+### Replaying the HTTP diagnostic
+
+The [V74 replay](../lab/portable_gpu/dream_ready_study.py) joins the
+[quality preflight](../lab/portable_gpu/results/epyc-ready-preflight-20261226.json)
+to the [HTTP observations](../lab/portable_gpu/results/epyc-ready-http-20261226.json).
+It links opaque request digests, native token ids and job clocks to the
+recorded workload. The calibration and dispatch claims are each consumed
+before execution, including on an interrupted attempt.
+
+Run `python check74.py` from the extracted evidence directory with the
+matching source on PYTHONPATH. Add `--model <local-0.8B-gguf>` with
+the matching tokenizer dependencies for the complete verification.
+It checks the rendered inputs and answers, reconstructs the native
+calls, rebuilds 60 entries in temporary storage and tests two damaged
+artifacts separately. Replay starts no server or model inference.
+The [measurements](LAB.md#2026-12-26--where-nine-followers-wait) are
+CPU diagnostics and cannot authorize a production change.
+
+### Replaying the cross-cohort study
+
+The [replay](../lab/portable_gpu/dream_cross_study.py) verifies the
+[aborted attempt](../lab/portable_gpu/results/epyc-cross-abort-20261226.json),
+the [frozen forecast](../lab/portable_gpu/results/epyc-cross-forecast-20261226.json)
+and [HTTP receipts](../lab/portable_gpu/results/epyc-cross-http-20261226.json).
+The [topology check](../lab/portable_gpu/dream_cross_proof.py) reconstructs
+both cohorts through EOS. The [cost analysis](../lab/portable_gpu/dream_cross_cost.py)
+checks the critical leader and the interval in which the first follower joins.
+
+From the extracted V75 evidence directory with the matching source on
+PYTHONPATH, run `python check75.py`. Add `--model <local-0.8B-gguf>`
+with the matching tokenizer dependencies for the complete check. It rebuilds
+the earlier receipts, checks 384 streamed responses, damages and restores
+the failure, forecast and raw observations separately, then records the
+follow-up diagnosis as entry 67. No HTTP server, inference, GPU or remote
+account is required for replay. Local timestamps only establish local order.
+[Study and boundaries](LAB.md#2026-12-26--sharing-the-fourth-prompt-call).
+
+### Replaying the fixed-slot study
+
+Extract the V76 evidence and source archives separately. Put the
+extracted IronMule source directory on PYTHONPATH. From the evidence
+directory run `python check76.py` to verify the recorded forecasts,
+controls, held-out scores, timing bound and archived A6000 shapes.
+With the matching local Qwen3.5-0.8B Q4_K_M GGUF and tokenizer
+dependencies, run `python check76.py --model <local-0.8B-gguf>`.
+This also regrades the responses, reconstructs the chain in temporary
+storage and recovers three separately damaged artifacts. No model
+inference or network access is needed for replay.
+
+The decision is entry 73. The post-hoc calculation records its
+parent and occupies entry 74. Replaying a known decision cannot count
+it twice. Neither entry may change the Watcher, start a lease or
+authorize a serving change. See the [fixed-slot study](LAB.md#2026-12-26--two-cold-prompts-in-fixed-slots).
+
+### Replaying the Gated Delta Net ablation
+
+Use the V77 evidence archive with its source tree on PYTHONPATH.
+Run `python check77.py` from the extracted evidence directory for the
+frozen protocols, CPU traces and full archived A6000 event check.
+Add `--model <local-0.8B-gguf>` with the matching Qwen3.5-0.8B
+Q4_K_M tokenizer environment to reconstruct the 81 local records,
+regrade answers and test four separate corruption recoveries. Replay
+does not run inference or rent compute.
+
+The profile and ablation use distinct single-use claims and disjoint
+tasks. A failed trial stays consumed. The profile decision links the
+old diagnostic to the shadow trial. No measured shadow result can
+authorize serving or update Watcher thresholds. See the [experiment](LAB.md#2026-12-26--gated-delta-net-and-search-cost).
+
+### Replaying the direct CPU study
+
+From the extracted V78 evidence folder, run `python check78.py`
+with the extracted IronMule source on PYTHONPATH. This checks the
+original triplets, clocks, coverage masks, serialized state digests,
+forecast and archived device events. With local tokenizer dependencies,
+`python check78.py --model <local-0.8B-gguf>` regrades answers and
+reconstructs the memory in a temporary directory. The first 85 entries
+cover the original decision and device analysis. Three independent
+artifact corruptions must block reads and writes before recovery.
+The two subsequent diagnostic records bring the total to 87. Replay
+cannot start the experiment again or authorize serving.
+
+See the [direct study](LAB.md#2026-12-26--direct-state-update-and-paired-prompt-cost).
+
+### Replaying the endpoint diagnostic
+
+Run `python check79.py` from the extracted V79 evidence directory
+with the matching source on PYTHONPATH. This checks both archived
+projections and recomputes 840 contrasts across 210 matched waves.
+The projections contain counts and times. The original authenticated
+experience stores and private transfers remain local. The offline
+script cannot independently regrade the 35B text without those
+original transfers. In a private archive the extractor accepts
+the 21 exact digest-to-path bindings through
+`lab.portable_gpu.dream_slack_data.extract`.
+
+With the V78 tokenizer dependencies and local 0.8B model,
+`python check79.py --model <local-0.8B-gguf>` reconstructs 88
+entries and tests four separate artifact recoveries. Entry 88
+links the previous work comparison to the matched task data,
+individual timing contrasts, predictions and decision. Replaying
+the analysis cannot multiply its influence. Its follow-up proposal
+is diagnostic only. Both automatic ranking changes and launch
+authorization stay disabled. See the [results](LAB.md#2026-12-26--first-content-and-stream-completion).
+
+### Replaying the two-stream diagnostic
+
+From the extracted V80 evidence directory with the matching source on
+PYTHONPATH, run `python check80.py`. Use `python independent.py` for
+a separate standard-library check of the stream clocks. To regrade
+the serial responses and replay the memory chain, add
+`--model <local-Qwen3.5-0.8B-Q4_K_M.gguf>` to the first command with
+the matching tokenizer libraries available. No server, provider
+connection or new inference is needed.
+
+The V79 decision is entry 88. Two durable one-use claims precede the
+serial and HTTP measurements. The reference, evidence and decision
+bring the total to 93. A separate retrospective comparison brings
+it to 94. Each replay checks the same inputs and cannot issue a
+second diagnostic claim. The generated list of 14 observed admission
+cases is a proposal for a separate experiment only. See the
+[measured timelines](LAB.md#2026-12-26--two-http-streams-from-arrival-to-completion).
+
+### Matched worker ablations and offline expert specialization
+
+Run `python -m lab.portable_gpu.dream_match_study` from the source
+root for a model-free [V81 replay](LAB.md#2026-12-26--holding-worker-admission-fixed).
+The collector uses a private adapter, a single claim before dispatch
+and an exclusive journal lock. Each wave is checkpointed before review.
+The recorded trial is consumed even when rejected. The reviewer
+reconstructs the expected native changes from V80, checks all subsequent
+native calls and separately scores the two controls.
+
+Entries 95–97 link that claim, capture and decision to the prior
+admission lesson. Entry 98 also links the prior CPU search panel.
+It records the two rejected schedules, the forecast errors, the
+archived GPU contrast and the build identities. An offline proposal
+may name an experiment. It cannot grant a lease, change model weights,
+relax the Watcher or replace a qualified generation.
+
+The isolated CUDA generator requires pinned ggml headers and sources,
+a trusted CUDA toolkit and SM86. Its output is a device-only probe.
+Keep the original launch contract, even rows and full K blocks. Before
+any promotion, independently verify device results, runtime execution,
+the local G1 baseline, both control orders, every load and recovery.
+
+### Paired expert diagnostics
+
+V82 binds the worker and device build evidence to entry 98. From
+the source root run `python -m lab.portable_gpu.dream_expert_study`
+to recheck the host frames and `python -m lab.portable_gpu.dream_expert_memory`
+to reconstruct the [diagnostic](LAB.md#2026-12-26--paired-expert-predictions-and-address-checks)
+from the archive projections. These commands do not execute device
+programs. Use the evidence checker for a replay from the original profile.
+
+The journal records the main claim, host evidence and decision at
+99–101. A separate claim and its result at 102–103 cover possible
+aliasing of the cloned high expert addresses. Neither claim can be
+consumed twice. Device text equality, the host oracle and a timing
+prediction have separate meanings. Each is insufficient for deployment.
+The Watcher and the lineage of locally qualified generations are unchanged.
+
+### Replaying the paired projection checks
+
+V83 links the [two-projection experiment](LAB.md#2026-12-26--when-a-better-estimate-buys-the-same-four-probes)
+to the previous alias check. Entry 104 contains the plan, expected
+output digests, compiler diagnostics and source identities before
+the first worker. Entry 105 stores the four traces, including rank
+counters, and both retrospective comparisons. Entry 106 keeps the
+failed search comparison, the missed position and the next required
+observations. The plan is consumed even if a worker fails. Restoring
+the evidence runs no workers.
+
+From the source root, use `python -m lab.portable_gpu.dream_bridge_memory
+EVIDENCE PROFILE` on one line. EVIDENCE is the unpacked V83 evidence
+directory. PROFILE is its `v82/v81/v80/v79/v78/v77/profile.zip`.
+The checker recomputes expected values and every forecast and search
+curve. The independent script in the evidence directory checks rank
+selection and the exact random expectation from the recorded events.
+The selection veto leaves the Watcher and serving lineage untouched.
+
+### Four-block routing and recovery
+
+V84 stores the [CPU routing evidence](LAB.md#2026-12-26--which-experts-actually-overlap-in-a-two-token-decode)
+at entries 107–109, the separate address claim and veto at 110–111,
+and the untimed layout check at 112–113. Entries 114–115 cover the
+companion experiment. Each test consumes its own claim before
+dispatch. Replay rebuilds the journal without reissuing workers.
+The original veto stays in the chain when a later intervention fixes
+numeric agreement.
+
+Use `python -m lab.portable_gpu.dream_route_lesson EVIDENCE PROFILE`
+from the source root. PROFILE is the unpacked file at
+`v83/v82/v81/v80/v79/v78/v77/profile.zip` in EVIDENCE. This verifies
+the reduced records and recomputes the signed comparisons, stage
+hash decisions and companion diagnosis. It needs no model download.
+The private activation arrays and model weights are excluded.
+The lab function `dream_route_data.excerpt` takes an existing pinned
+full file and a new private destination to reproduce the four-block
+fixture locally. Never use that fixture as a serving model or count
+its forced outputs toward qualification.
+
+### Auditing companion sensitivity before a candidate can use it
+
+The [V85 CPU study](LAB.md#2026-12-26--which-prefill-operation-changes-the-first-request)
+retains the V84 lesson as its parent. Entry 116 claims the study. Entry
+117 retains the unchanged reference, the rejected instrumented attempt
+and a separate reproduction of the library mismatch. Entry 118 limits
+the corrected loader to one isolated observation process. The original
+attempt remains consumed. Entries 119 and 120 separate the measured
+evidence from the learned rule and the decision about the next test.
+
+Run `python -m lab.portable_gpu.dream_prefill_memory EVIDENCE` on the
+unpacked V85 bundle. Replay checks the V84 prompt and decode controls,
+every repeated pair, the CPU dispatch counts and the location of each
+changed rank. It scores the predictions and searches again without
+loading model weights. From inside EVIDENCE run
+`python -I -S -B independent.py` for the separate position check.
+
+The instrumented CPU reader is a private diagnostic build. Its two
+thread counts must agree before one signed table is saved. Positive
+counts mean that the library used its tiled implementation. A zero
+means that the token group did not use the expert. Negative counts
+denote fallback calls. The recorded top-eight table stores a byte per
+expert, in token and rank order. Each comparison byte uses bit zero
+for rank zero and bit seven for rank seven. A set bit means at least
+one component of that rank differed. Companion invariance alone does
+not qualify an arithmetic change for deployment.
+
+Entry 121 records the separate retrospective check of the selection
+objective against both references. It preserves the rejected settings,
+the two changed next-token choices and the request for fresh inputs.
+It can propose one follow-up. It cannot issue another run or activate
+a serving mode.
+
+### Expert grouping by request
+
+[V86](LAB.md#2026-12-26--can-counting-experts-by-request-recover-serial-arithmetic)
+reads the rejected V85 experiments before choosing a rule. The
+first stage requires the previously fitted boundary, both V85
+observations and their verified link to the companion guard. Entry
+122 reserves a single experiment. Entry 123 contains both libraries'
+measurements and the comparisons. Entry 124 keeps forecast failures
+and the proposed next check. These records never issue a paid job,
+switch a server mode or grant permission to rerun a consumed plan.
+
+From the source root, run
+`python -m lab.portable_gpu.dream_sequence_memory EVIDENCE` on
+the unpacked bundle. The command recomputes the older ranking and
+checks the new evidence without starting any models. Inside the
+evidence folder, `python -I -S -B independent.py` reconstructs
+every per-expert choice, trace and reference comparison separately.
+Then `python -I -S -B crosscheck.py` compares the two implementations
+and checks the search scores.
+
+Logical stream order is fixed in the evidence even when hardware
+slots swap. Each prompt call stores one byte per active expert rank,
+a digest per stage and two 256-bit sets. Bit zero denotes expert zero.
+The first set names experts dispatched to the tiled CPU routine for
+that stream. The second names physically separated expert groups.
+Each split appears in both stream receipts and counts once. A model
+or ABI mismatch, a changed control or an unstable repetition blocks
+the measurement. A difference from a reference remains evidence
+against adopting the candidate, including when both streams would
+select the same next token.
+
+Entry 125 narrows the six failed exact comparisons to an interval
+after the last observed matching boundaries. It records which
+request and which prompt call differed. An intermediate logit
+difference remains a veto even when a later call agrees. A fresh
+study must distinguish the attention path, the final hidden state
+and the vocabulary projection before attributing a cause.
+
+### Learning from a failed prediction about output rows
+
+[V87](LAB.md#2026-12-26--does-the-number-of-output-rows-matter)
+links one CPU claim (126), observations and a separate historical
+coverage check (127), the two prediction decisions (128) and a
+post-hoc diagnostic plan (129). The last record permits no worker,
+payment or deployment. The width intervention reproduced the observed
+differences. Dream rejected the prediction of which prompts would
+be affected. Keep that loss when prioritizing future tests.
+
+Run `python -m lab.portable_gpu.dream_output_memory EVIDENCE` on
+the unpacked bundle from the source root. It reconstructs the
+decision from the previous observations and the new receipts. It
+does not run inference. In the evidence directory,
+`python -I -S -B independent.py` audits the order, controls, masks,
+scores and probe budgets using the standard library. The bundled
+`check87.py` also verifies the pinned A6000 archive. Supplying the
+local tokenizer model to that script enables full journal recovery
+and corruption tests. No private database or weights are bundled.
+
+A null output is an omitted request. It cannot count as a matching
+output. Physical slots can swap, logical stream identities stay
+fixed, and the extra penultimate row never replaces the final row.
+Store the risk per distinct input. Repeated partners, slot swaps and
+repeat runs cannot increase the number of training labels.
+
+### Testing a two-factor prediction on fresh prompts
+
+[V88](LAB.md#2026-12-26--can-two-independent-changes-restore-the-serial-path)
+records the plan once (130), the raw observations and scores (131)
+and the blocked decision with its next diagnostic target (132).
+Dream uses the V87 evidence, including its failed predictions.
+A single-output probe supplies a proxy for a different calculation
+with both outputs present. The comparison tests that assumption
+on new prompts. Prediction success and full-prompt equivalence are
+separate decisions. A failed full comparison blocks transfer.
+
+Reconstruct the update following its `INSTALL.md`. From the source
+root, `python -m lab.portable_gpu.dream_router_memory ../evidence`
+recomputes the choice and verdict with the V87 evidence under
+`../evidence/v87`. From the evidence directory, run the independent
+calculation and compare the two audit results.
+
+```sh
+python -I -S -B independent.py
+python -I -S -B verify_factorial.py
+PYTHONPATH=../IronMule python -B check88.py
+```
+
+With the matching local CPU installation, append
+`--model <local-0.8B-GGUF>` to the last command to exercise
+journal recovery and duplicate-claim protection. This reconstruction
+uses the recorded observations. It never leases hardware.
+
+### How to verify V336 through V339
+
+Check the V339 SHA256SUMS file. Unpack V124-Stand and the cumulative
+V339 update together. From `evidence` use the project environment and
+run `PYTHONPATH=../IronMule python -B verify.py`. Append the paths to
+V77-Nachweise and V88-Update to verify the two earlier archives too.
+The [replay](../lab/portable_gpu/dream_census337_archive.py) reads
+sealed data. It requires both build receipts, all 20 worker receipts,
+the exact predecessor object, the preregistered sequence, the upstream
+output hashes and a successful preflight before any timing. It
+reconstructs the [rank and bounds](../lab/portable_gpu/dream_census338.py).
+The timing arms only toggle trace collection. This study cannot
+authorize a kernel, a generation change or a paid launch.
+
+### How to verify V330 through V335
+
+Check the V335 checksum list and apply the update to a clean V124
+extraction. From `evidence` run `PYTHONPATH=../IronMule python -B verify.py`.
+Optional positional arguments are the V77 evidence archive and the V88
+update. The replay verifies both builds, the 24 process receipts, the
+technical interruption, the preserved first cycle, all 720 runs, the
+strict control comparisons and the sensitivity calculations. It reads
+inert data. Repeating native work needs the pinned model and build inputs.
+
+The original control descriptor, the correction and the hashes of all
+first-cycle files remain together. The checker derives the absolute
+part number from the cycle and the ordered local part numbers. A repeated
+launch, a missing part or a reused artifact fails verification.
+
+For private history recovery, [the offline reader](../lab/portable_gpu/dream_ancestors333.py)
+requires two independently retained receipts and journal identities,
+the original key and an empty destination containing only that key.
+It follows authenticated links from the current seal. A broken link
+fails closed. Corruption confined to newer payload frames need not
+prevent historical replay. It checks every selected frame, the entire
+SQLite image and journal integrity before publishing a private copy.
+The live pointer and deployment remain untouched. Replaying a study
+confers no qualification on the current or any other device.
+
+### How to verify V323 through V329
+
+Check the V329 SHA256SUMS file. Apply the cumulative update over a
+fresh V124-Stand extraction. From `evidence` use the project environment
+and run `PYTHONPATH=../IronMule python -B verify.py`. The two optional
+arguments are the V77 evidence archive and the V88 update. This reads
+only the public evidence and does not execute generated code. It checks
+the study inputs, controls, process receipts, address counts, output
+digests, numerical comparisons and the rejected prediction. Repeating
+the actual matrix work requires the private model excerpt and captured
+inputs. Restoring a journal requires its separate private key and
+external checkpoint. Neither is distributed.
+
+The [CPU study](LAB.md#2026-12-28--packet-reuse-and-restart) appends
+two advisory records and keeps the previous 349-record prefix. It creates
+no generation. G1 must qualify again locally before a G2 comparison.
+
+### How to verify V315 through V322
+
+Check V322 SHA256SUMS. Extract V124-Stand followed by the cumulative
+V322 update into a clean directory. Inside evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The offline check reads the binary entry metadata without loading any
+CUDA module. It validates the redacted V318 failure, pairs each rate
+sample with the preceding ones, verifies the two interpreter controls
+and rejects 42 altered observations. No private journal key, raw
+driver traceback, credential, hosted resource identifier or model
+weight is required. The optional V77 and V88 archives can confirm the
+earlier profile and the 48 captured CPU examples. The accounting
+snapshot is provisional. No reference was timed, so neither the
+five-arm search nor the held-out comparison has a GPU score.
+See [V322](LAB.md#2026-12-27--cuda-startup-and-journal-recovery).
+
+### How to verify V307 through V314
+
+Check V314 SHA256SUMS. Extract V124-Stand and the cumulative V314 update
+into one clean directory. Inside evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This recovers 38 process records, 37,632 timed calls and 92 held
+predictions, and injects 103 faults. The optional V77 and V88 archives,
+private four-block GGUF and V276 activation file support a separate
+reconstruction of both quantized inputs and independent arithmetic
+samples. The [native CPU projection](LAB.md#2026-12-27--native-q8-expert-projections)
+remains a laboratory observation. The dependency links preserve both
+V306 learning failures and every earlier local generation.
+
+### How to verify V298 through V306
+
+Verify the V306 SHA256SUMS list. Extract V124-Stand and the cumulative
+V306 update into one clean directory. Inside evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks 16 worker records, both orders of the eight interventions,
+all timed output digests and 81 deliberate faults. It refits both CPU
+models and verifies predictions, decisions and the linked graph of 768
+comparisons. Optional arguments are the V77 and V88 archives followed
+by the private model excerpt. With the excerpt the reference calculations
+and layout are regenerated. The measurements, CPU forecasts and controls
+are [local lab evidence](LAB.md#2026-12-27--output-rows-in-parallel).
+Serving choices and all predecessor generations are unchanged.
+
+### How to verify V292 through V297
+
+Verify the V297 SHA256SUMS list. Extract V124-Stand and the
+cumulative V297 update in the same clean directory. From evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay regenerates the source, checks 31 process receipts and
+the SM86 code sections against the disassembly, and replays all 133
+structural fault injections. It never loads an executable. The
+V77 and V88 archives can be supplied as arguments one and two. The
+optional private four-block GGUF and V276 input file allow a separate
+recomputation of the full host reference. Private checkpoints retain
+V291 and the full V297 journal. The [new header loads](LAB.md#2026-12-27--reading-q4-scales-together)
+did not change any serving choice.
+
+### How to verify V283 through V291
+
+Verify the V291 checksum list. Extract the V124 source and cumulative
+V291 update in that order into a clean directory. From evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay checks the planning documents, artifact identities, host
+witness, geometry of all 16 loads, simulated fault results, the
+prepaid reconciliation and the absence of any device label. It
+rejects each truncated evidence item. The optional first two
+arguments are the V77 and V88 archives. The optional third uses the
+exact four-block private GGUF to recompute the 64,512 pairs. A fourth
+can supply private V276 inputs. A fifth can supply the private
+directory of ELF images for offline ABI inspection. No code from an
+image is loaded.
+
+The V282 and V291 snapshots independently restore the experience
+chain. The database, keys, inputs, compiled binaries, live operator
+and provider identifiers stay private. The [stopped experiment](LAB.md#2026-12-27--a-stopped-device-study)
+left no performance measurement to promote or reverse.
+
+### How to verify V273 through V282
+
+Check the V282 SHA256SUMS list. Extract the V124 source and then
+the cumulative V282 update into the same empty destination. From
+the evidence directory, with the CPU research dependencies, run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The verifier rederives the five source changes, checks both machine
+and intermediate instructions, replays the supervisor receipts and
+tests truncated inputs. It never loads an executable or runs the
+listed commands. The V77 and V88 archives can be passed as the first
+two arguments to check device inventory and CPU outputs. A third
+argument can point to the exact four-block GGUF and a fourth to the
+private V276 tensor file to recompute the numeric references. The
+portable bundle excludes both files, raw device objects, binaries,
+account identifiers, keys and the private database. Two independent
+recovery paths use the signed V272 and V282 snapshots.
+
+[Machine evidence and the host simulation](LAB.md#2026-12-27--packed-weights-in-the-matrix-loop)
+are advisory. A device change still requires local requalification.
+The service champion, controls and thresholds were untouched.
+
+### How to verify V263 through V272
+
+Verify the V272 SHA256SUMS list, then unpack the V124 source and
+the cumulative V272 update into a fresh directory. From evidence,
+use the repository's Python dependencies and run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks 41 sealed inputs, including the two designs, all raw
+times, CPU identities, owner counts, output digests and compiler
+reports. It recomputes every comparison and checks the 46 recorded
+failure cases. The run265 and run269 text files record the original
+private drivers. The verifier never executes them. Optionally add
+the original V77 and V88 archives to check GPU inventory and CPU
+rank provenance. A third argument can point to the exact private
+four-block GGUF excerpt. Its SHA-256 must be
+
+    9034de286327d78fdb1c2e9c94d623443549b7ca12e967f361900c903ddfa11c
+
+This also regenerates all output hashes from the original weights.
+Model bytes, input tensors, executables, keys and the signed private
+database remain local. The V262 and V272 snapshots independently
+recover 337 records. [Local CPU effects](LAB.md#2026-12-27--which-work-disappears-on-the-cpu)
+supply no serving permission.
+
+### How to verify V258 through V262
+
+Check the V262 SHA256SUMS file before combining the V124 source and
+the cumulative V262 update in a fresh directory. In the evidence
+directory, run the verifier with the project's Python dependencies.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay regenerates the policy and the C++ and CUDA header expressions,
+checks the recorded PTX, reconstructs the independent oracle and checks
+31 sealed inputs, 12 process reports and the record of 21 negative
+controls. Pass the original V77 and V88 archives in that order to
+recheck the separate GPU inventory and CPU selections. The verifier
+uses the stored cost snapshot and makes no live account calls.
+
+Comparing the full machine code requires the two original SM86 images.
+Private recovery checks the V262 snapshot and the previous V257 snapshot
+separately. The 335 records include two more advisory records for
+[expert pairing](LAB.md#2026-12-27--sharing-an-expert-across-two-tiles).
+No new service generation follows from the CPU check.
+
+### How to verify V254 through V257
+
+Check the V257 SHA256SUMS file. Unpack V124 and the cumulative V257
+update in a clean folder and run the following from the new evidence
+directory with the project dependencies installed.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay checks the hashes of 42 inputs, all 21 namespace reports,
+the original link order, the two substitutions, the symbol list and
+the host loader response. It checks the stored record of 29 fault
+injections. Optionally pass the V77 and V88 archives in that order
+to recheck the separate archived measurements. The private byte
+comparison needs the original 150 object files and the final DSO.
+The portable replay loads no native code from the package.
+
+The two new journal records link to V253. Verify the journal from
+the V253 snapshot and independently from the V257 snapshot. No
+hardware approval or new performance proposal follows from this
+[offline test](LAB.md#2026-12-27--loading-the-complete-observer).
+
+### How to verify V250 through V253
+
+Verify the V253 manifest and unpack V124 plus the cumulative V253
+update in a clean folder. From the evidence directory with project
+dependencies installed, run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This rebuilds the [observer source](LAB.md#2026-12-27--one-route-through-both-projections)
+and checks the offline CUDA artifacts, worker receipts and recorded
+simulation. Append the V77 and V88 archives to verify the inventory
+and routing sources. To reconstruct all private controls and replay
+the simulated session, also append the local V84 four-block GGUF
+excerpt and mixed-route84 directory. The private key, raw buffers and
+model excerpt stay outside the package. Replay does not execute any
+generated code.
+
+### How to verify V246 through V249
+
+Check the V249 SHA256SUMS, then extract the V124 source and overlay
+the cumulative V249 update. Run from the evidence directory with the
+project dependencies installed.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks the [stage receipts](LAB.md#2026-12-27--following-an-expert-route),
+cross-arm invariants and all 30 evidence mutations. Append the V77
+and V88 archives in that order to check original device inventory and
+CPU route assignment. For private arithmetic replay append two more
+arguments, the V84 four-block GGUF excerpt and the mixed-route84
+directory. This reconstructs the inputs, recomputes Python reference
+hashes and counters, and compares them with the archived evidence.
+Weights, activation buffers and signing keys remain local. No native
+worker, model server or GPU is started on replay.
+
+### How to verify V242 through V245
+
+Check the V245 SHA256SUMS. Overlay the update on V124 in an empty
+directory and run in the evidence directory with project dependencies
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Add the V77 and V88 archives in that order to check the original GPU
+geometry and CPU expert assignments. Replay rebuilds the two generated
+sources, checks the compiler evidence, the full writer records and
+the three independent [boundary examples](LAB.md#2026-12-27--observing-both-swiglu-inputs).
+No generated executable runs on replay. The signing key stays local.
+
+### How to verify V238 through V241
+
+Verify the V241 SHA256SUMS and overlay the cumulative update on V124.
+From the resulting evidence directory with project dependencies run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Supplying the V77 and V88 archives in that order also checks the
+separate GPU launch and CPU expert records. Replay regenerates the
+programs and packed inputs, checks the build receipts, validates the
+permutation and both arithmetic paths, and recalculates the advisory
+summary. It does not run generated binaries. The private key remains
+local. See [paired projections](LAB.md#2026-12-27--paired-packed-projections).
+
+### How to verify V234 through V237
+
+Check the V237 SHA256SUMS, overlay the cumulative update on V124 and
+run from the new evidence directory with the project dependencies
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Add the V77 and V88 archive paths in that order to verify device launch
+geometry and CPU ranks. Replay checks the generated source, virtual
+register reuse in PTX, SM86 assembler receipt, all compact mappings,
+direct integer results and the memory summary. It runs no native probe.
+Private signatures require the local key. See the [limits of the test](LAB.md#2026-12-27--sharing-a-weight-fragment).
+
+### How to verify V230 through V233
+
+Check the V233 SHA256SUMS and overlay the cumulative update on V124.
+In the V233 evidence folder run the verifier with project dependencies
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Add the V77 and V88 archive paths in that order to recheck original
+launches and the previous CPU routing provenance. The reader regenerates
+the isolated source, checks both PTX modes and the SM86 assembly receipt,
+recomputes expected host bytes and verifies the recorded output. It does
+not execute generated programs. The private key remains local. The
+[diagnostic result](LAB.md#2026-12-27--ds4-zero-groups) authorizes
+no performance retry, transfer or activation.
+
+### How to verify V226 through V229
+
+Check the V229 SHA256SUMS and overlay the cumulative update on V124.
+In its evidence directory, with NumPy and the project dependencies installed, run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks the frozen source, assembly identity, worker receipts and
+input schedule, original packing, logical arithmetic, destination order
+and summary. Add the separate V77 and V88 archive paths in that order
+to bind the original inventory and expert ranks. Private journal
+signatures require the original local key. The portable verifier never
+loads the generated native program. See the [experiment](LAB.md#2026-12-27--quantization-and-output-placement).
+The journal carries a diagnostic pause and grants no serving rights.
+
+### How to verify V222 through V225
+
+Overlay V225 on a checksum-verified V124 archive. From evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay regenerates the source, the packed schedule from the
+binary hash and the scalar expectations from the logical inputs.
+It checks both references, every trial word and the post-hoc term
+analysis. It does not need to run generated native code. Add the
+two original archives in V77, V88 order to verify earlier provenance.
+Neither supplied the numerical test values. The previous V221
+archive retains the original cancellation evidence. Recovery of
+the signed journal requires the local key and previous snapshots.
+The Watcher and the pause on performance trials remain unchanged.
+
+### How to verify V221
+
+Overlay V221 on a verified V124 archive. From evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay checks the complete output against two independently
+rounded scalar paths. The original V77 and V88 archives can be
+passed in that order to check earlier provenance separately.
+No original activations or weights were used by this probe.
+The two diagnostic records retain the counterexample and block
+any inference of bit identity from integer-only checks. They
+provide no authority to deploy, spend or reopen the search.
+
+### How to verify V217 through V220
+
+Apply V220 to the verified V124 archive. From the evidence directory run
+
+    PYTHONPATH=../IronMule python -B verify.py /path/IronMule-V77-Nachweise.zip /path/IronMule-V88-Update.zip
+
+This checks 23 bound inputs, the unchanged V216 comparisons and
+the V172 held operation. It reconstructs the clock bounds, controls,
+frozen coefficients and 176 predictions from archived CPU data.
+Omit both optional archives for an internal replay only.
+Private journal recovery additionally requires the older snapshots
+and local key. The diagnostic rejection adds no performance labels.
+The generation chain and independent Watcher are unchanged.
+
+### How to verify V213 through V216
+
+Overlay the V216 update on a checksum-verified V124 archive.
+Run this from the extracted evidence directory with local archives.
+
+    PYTHONPATH=../IronMule python -B verify.py /path/IronMule-V77-Nachweise.zip /path/IronMule-V88-Update.zip
+
+The reader validates compiler and process receipts, excludes 00,
+reconstructs the scalar integer oracle and all scored comparisons,
+refits the timing predictor from 01 and checks 10 and 11. V88
+binds the CPU choices. The independent V77 inventory check grants
+no device timing to them. No compilation or model call is needed.
+
+The two new journal records retain the failed and successful
+transports, original design, amended split and unfiltered series.
+The older snapshots are required for private recovery. Public
+hashes do not supply a private signing key. Neither intervention
+passed the held case rule. Dream remains paused for performance
+selection with no new training labels, qualification or promotion.
+
+### How to verify V209 through V212
+
+Overlay the V212 update on the verified V124 archive. From the
+evidence directory, run the following command using local archives.
+
+    PYTHONPATH=../IronMule python -B verify.py /path/IronMule-V77-Nachweise.zip /path/IronMule-V88-Update.zip
+
+This verifies the pinned records, reproduces the V88 assignment
+receipts and passes the six simulated V210 exports through V211 and
+V207. It needs no device. For the optional offline rebuild use a
+dedicated single-threaded Linux process with the three V154 wheels,
+the pinned GCC 14 toolchain, bubblewrap and an empty private tmpfs
+directory for staging. The function
+`lab.portable_gpu.dream_origin210.reproduce(evidence, archive, wheels)`
+takes paths to the evidence directory, V77 ZIP and wheel directory.
+Compare the two pairs of image and stdout digests to
+`rebuild210.json`. The two executable programs run only inside the
+sandbox. A failed stage invalidates that attempt.
+
+The local V212 journal binds the two new entries to V208. V212
+records a limit of the measurement method. No new training labels,
+generation, promotion, experiment allowance or inference record
+was created. A public checksum replay cannot verify the private
+journal signature without its local key.
+
+### How to verify V205 through V208
+
+Apply the cumulative V208 update over V124. The offline replay command
+is `PYTHONPATH=IronMule python -B evidence/verify.py IronMule-V77-Nachweise.zip IronMule-V88-Update.zip`.
+The two archives allow independent replay of the GPU intervals, CPU
+selections and simulated sessions. With neither argument, the verifier
+checks the 20 bound inputs, clocks, stored compile receipts, PTX
+fragments, scalar bytes and previous lesson. The portable check
+neither loads a backend nor authenticates the private journal key.
+The journal preserves V204 as a predecessor. The new diagnosis is
+advisory with zero proposals. The G1/G2 gates are unchanged.
+
+### How to verify V201 through V204
+
+Apply the cumulative V204 update over the V124 source tree. Run
+`PYTHONPATH=IronMule python -B evidence/verify.py IronMule-V77-Nachweise.zip IronMule-V88-Update.zip`
+from the extraction directory with project dependencies. The two
+archives are external inputs. Without them the verifier checks the
+19 pinned inputs and derived results only. Both archives additionally
+verify device geometry and re-extract ordered CPU selections and
+endpoints. The private journal links V200 and the original V88 and
+V110 records. The public replay cannot authenticate a private key.
+V204 emits a diagnostic pause with no new labels, proposals or
+generation. A fresh device still requires its own qualification.
+
+### How to verify V197 through V200
+
+Check IronMule-V200-SHA256SUMS. Unpack IronMule-V124-Stand.zip into a
+clean directory and overlay IronMule-V200-Update.zip. From evidence,
+use the project environment and run
+
+    PYTHONPATH=../IronMule python -B verify.py /path/to/IronMule-V77-Nachweise.zip
+
+The replay regenerates the designs and verifies the recorded native
+bytes and simulated control schedule. It does not execute a downloaded
+binary. Private signatures require the local journal key. The diagnostic
+pause and the independent watcher are unchanged. See [crossed routing
+controls](LAB.md#2026-12-27--crossed-routing-controls).
+
+### How to verify V193 through V196
+
+Check IronMule-V196-SHA256SUMS. Extract IronMule-V124-Stand.zip into
+a clean directory and overlay IronMule-V196-Update.zip. From evidence,
+use the project's Python environment and run
+
+    PYTHONPATH=../IronMule python -B verify.py /path/to/IronMule-V77-Nachweise.zip
+
+This verifies the historical V77 projection, recomputes the isolated
+graph contrasts and exercises the simulated joins and corruptions.
+The original private journal key remains local. The new lesson keeps
+the diagnostic pause and refuses inference from fixture order alone.
+See [routing and timing](LAB.md#2026-12-27--routing-and-timing).
+
+### How to verify V189 through V192
+
+Check IronMule-V192-SHA256SUMS, extract IronMule-V124-Stand.zip in a
+clean directory and overlay IronMule-V192-Update.zip. From there run
+`PYTHONPATH=IronMule python -B evidence/verify.py /path/to/IronMule-V77-Nachweise.zip`.
+It replays the [matched comparisons and decision proof](LAB.md#2026-12-27--early-expert-cost)
+including the independent tile bounds and all 146 diagnostic vectors.
+The private signed memory still requires the local key.
+
+### How to verify V185 through V188
+
+Check IronMule-V188-SHA256SUMS, extract IronMule-V124-Stand.zip into an
+empty directory and overlay IronMule-V188-Update.zip. From there run
+`PYTHONPATH=IronMule python -B evidence/verify.py /path/to/IronMule-V77-Nachweise.zip`.
+It reconstructs the projected owners and fault predictions, checks every
+retained frame and replays the prior archive geometry. The original
+signed store and native runs need their private local inputs. See
+[the limits of the simulation](LAB.md#2026-12-27--expert-writeback).
+
+### How to verify V181 through V184
+
+Verify IronMule-V184-SHA256SUMS. Extract IronMule-V124-Stand.zip into
+a clean directory and overlay IronMule-V184-Update.zip there. From that
+directory run `PYTHONPATH=IronMule python -B evidence/verify.py /path/to/IronMule-V77-Nachweise.zip`.
+It rebuilds the expected packet bytes from retained CPU ranks, checks
+the writer digest, replays all archived geometries and repeats the
+single-marker simulation. Native execution and the original signed store
+require their local inputs. See [the experiment](LAB.md#2026-12-27--paired-expert-maps).
+
+### How to verify V177 through V180
+
+Check IronMule-V180-SHA256SUMS, extract IronMule-V124-Stand.zip into
+a clean directory and overlay IronMule-V180-Update.zip there. From that
+directory run `PYTHONPATH=IronMule python -B evidence/verify.py /path/to/IronMule-V77-Nachweise.zip`.
+It replays every recorded row and fault against the independent equations
+and reconstructs the archived GPU timing partition. It does not execute
+native code. The local journal also checks private signatures.
+See [the row experiment](LAB.md#2026-12-27--following-expert-rows).
+
+### How to verify V173 through V176
+
+Verify IronMule-V176-SHA256SUMS, extract IronMule-V124-Stand.zip into
+a clean directory and overlay IronMule-V176-Update.zip there. From that
+directory run `PYTHONPATH=IronMule python -B evidence/verify.py /path/to/IronMule-V77-Nachweise.zip`.
+It replays the archived timing partition and exact feasible ranges and
+checks the preserved simulation receipts. Private signature verification
+requires the local key. See the [diagnostic](LAB.md#2026-12-27--shared-expert-tiles).
+The two controls in this observer simulation carry no G2 qualification.
+
+### How to verify V169 through V172
+
+Verify IronMule-V172-SHA256SUMS, extract IronMule from V124-Stand and
+overlay the cumulative V172 update. Run from evidence with NumPy and
+the project dependencies installed.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This recomputes the logical outputs, receipt checks, interval forecasts
+and historical grouping bound. The optional V77 archive argument
+verifies the separate historical archive by digest. Checking the native
+loop anchors again requires the pinned original GGML repack.cpp with
+dream_stream171_scope.inspect. Rebuilding requires the pinned headers,
+GGML shared libraries and CPU instruction set. The private journal is
+required for verifying the signatures of entries 288 and 289. The
+[study](LAB.md#2026-12-27--expert-reuse-distance) describes what was
+measured and what the transfer check excluded.
+
+### How to verify V165 through V168
+
+Check IronMule-V168-SHA256SUMS, extract IronMule from V124-Stand and
+overlay the cumulative V168 update. From evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This replays the previous charge bounds, the placement receipts and
+the withheld comparisons. It also checks the rejected preflight and
+17 malformed receipts. The optional V77 archive argument checks the
+historical archive digest. Native reproduction uses the pinned V161
+objects and headers, GCC 14 and private isolated Linux build inputs.
+The two C++ drivers are derived by dream_place166.source with the
+lifecycle flag disabled for stock references and enabled for the
+checked and measured images. The excluded program has no executable
+menu. Private journal entries 286 and 287 retain the parent and all
+vetoes. See the [experiment](LAB.md#2026-12-27--worker-placement).
+
+### How to verify V161 through V164
+
+Check IronMule-V164-SHA256SUMS, extract IronMule from V124-Stand and
+overlay the cumulative V164 update. In evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This recomputes the receipt checks and two-control analysis without
+loading a native program. An optional V77 archive argument checks
+its identity only. Native execution used the private pinned GGML
+tree, GCC 14, Linux user namespaces and the matching CPU. Entries
+284 and 285 require the private local journal for signature checks.
+
+For source verification use dream_expert111_build.generate with the
+original repack.cpp bytes and parsed packet111.json. Its digest must
+match dream_ggml161.SOURCE. The instrument and ablation functions
+derive the two test units. Their digests, the input headers, the
+driver and every object are pinned in dream_ggml161_build. The
+failed panel has no executable menu in the admission list. The [study](LAB.md#2026-12-27--inside-the-ggml-worker-pair)
+separates structural checks from native observations.
+
+### How to verify V157 through V160
+
+Verify IronMule-V160-SHA256SUMS, extract IronMule from V124-Stand and
+overlay the cumulative V160 update. In evidence run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Optionally add the path to IronMule-V77-Nachweise.zip to recompute the
+76 prefill envelopes and the two launch signatures. Default verification
+recomputes the route bounds, witnesses, archived worker partitions and
+calibration checks. Native receipts are checked against the expected
+output. Signature verification of entries 282 and 283 uses the private
+local journal.
+
+For isolated native reproduction, dream_mapper159.exercise takes the
+exact mmid.cu bytes identified in lane160.json followed by witness158.bin
+and routes158.json as bytes. Its calibrate function runs a separate
+model-free Linux worker control. Clocks vary. Use a dedicated fresh
+coordinator with the required Linux sandbox and GCC 14. Do not mix
+these checks with performance trials. See the [limits](LAB.md#2026-12-27--worker-time-and-tile-work).
+
+### How to verify V153 through V156
+
+Verify IronMule-V156-SHA256SUMS, extract IronMule from V124-Stand and
+overlay the cumulative V156 update. In the evidence directory run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Add the path of IronMule-V77-Nachweise.zip to recompute the older
+summary comparisons and all 76 sensitivity accounts. This portable
+step only reads the simulation and native receipts. It needs no GPU.
+Entry 280 binds the V152 predecessor to these observations. Entry
+281 records which inferences remain unsafe. Their signatures require
+the private local journal.
+
+For native replay, use the three exact Linux wheels listed in
+rebuild154.json in a private folder. No installation is needed.
+In the dedicated Linux sandbox coordinator, dream_sdk154.exercise
+takes that folder as a Path, stages selected digest-checked files in
+private memory, and returns stdout bytes and the binary digest.
+Compare those bytes to ledger154.txt. No wheel is included here.
+The probe must run separately from any profiler. The synthetic
+exercise is dream_sim155.run with the V77 inner profile archive,
+reference.json and decode138.json as bytes in an isolated CPU worker.
+The result is simulation155.json after canonical encoding with a
+trailing newline. No worker has permission to start serving.
+The [scope](LAB.md#2026-12-27--profiler-loss-and-launch-identity)
+explains which failure modes these checks can detect.
+
+### How to verify V149 through V152
+
+Check IronMule-V152-SHA256SUMS. Extract the IronMule folder from
+IronMule-V124-Stand.zip and overlay IronMule-V152-Update.zip. The
+update is cumulative from V124. From the evidence folder run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Add the path to IronMule-V77-Nachweise.zip to recompute the 23,332
+launch triples. Portable verification compares every reduction path,
+element count, previous marker and error report. With the pinned
+upstream files, dream_fixup149.descriptors checks the GGUF prefix
+and dream_consumer150.exercise accepts only the stock mmq.cuh bytes.
+The latter requires the isolated Linux compiler setup and a dedicated
+controller process. The wrapper uses no model weights or GPU. Compare
+its stdout bytes against routes150.txt.
+
+Entries 278 and 279 link the V148 veto, GPU archive, synthetic routes,
+assumptions and error report. The private journal retains all predecessors.
+The portable bundle cannot verify private signatures. See the
+[scope of the check](LAB.md#2026-12-27--dense-stream-k-reductions).
+
+### How to verify V145 through V148
+
+Verify IronMule-V148-SHA256SUMS. Extract the IronMule folder from V124
+and overlay the cumulative V148 update. In the evidence directory run
+the following with project dependencies.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+Adding the path to IronMule-V77-Nachweise.zip recomputes the original
+decode account and the new interval partitions. The portable check
+requires no device, compiler or journal credentials. It validates stored
+metadata, both counterexperiments and all supplied digests. Native
+reproduction with the pinned sources, CPU build and original objects
+requires the private Linux sandbox. Use native145.exercise for the
+first witness and native146.study for the two relinks and pressure
+probe. The [study](LAB.md#2026-12-27--hybrid-cache-restoration) documents
+which conclusions apply only to weightless CPU metadata.
+
+Records 276 and 277 link the V144 schedule to the causal intervention,
+failed forecast on gather geometry and the archived GPU observation.
+No trial, learned performance label, deployment, G2, or hardware
+transfer is authorized by these records.
+
+### How to verify V141 through V144
+
+Check IronMule-V144-SHA256SUMS. Extract the IronMule folder from the
+V124 base, then overlay the complete V144 update. From the evidence
+folder run the following command using the project dependencies.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks the signed payload digests, the 17 schedules, the ordered
+allocator evidence, the links to V140 and rejection of altered inputs.
+The private signing key and local journal stay outside the package.
+Pass the path to IronMule-V77-Nachweise.zip as an optional argument on
+a compatible Linux machine with the project sandbox and virtual environment.
+This also recomputes the archive analysis and runs the isolated synthetic
+checks. There is no unisolated fallback. The original native check uses
+native142.exercise with the pinned upstream tree, stock library directory,
+dream_alloc142.cpp and dream_host142.schedule of scheduler142.json.
+
+For a separately authorized private diagnostic, dream_capture143.Capture
+wraps the V139 capture. Its paired method adds a token-free sidecar to
+the supervisor input. The supervisor must retain and hash all bytes with
+the V143 receipt before any filtering. Keep each run private. V144 records
+274 and 275 link this [host check](LAB.md#2026-12-27--sequence-identity-through-the-last-token)
+to its predecessors. The recorded pause continues. No deployment,
+cross-device transfer or model execution follows from this check.
+
+### How to verify V137 through V140
+
+Verify V140-SHA256SUMS. Unpack the IronMule directory from V124-Stand
+and overlay the cumulative V140-Update in a fresh directory. The source
+patches are alternatives. From evidence with the project dependencies run
+
+    PYTHONPATH=../IronMule python -B verify.py /path/to/IronMule-V77-Nachweise.zip
+
+The portable verifier checks the 65,535 pairs of native results, signed
+payload digests and tamper cases. The optional archive enables independent
+reconstruction of both seeds, interval sums and the synthetic ablation.
+For the original native probe, native137.exercise requires the exact
+upstream source, CPU build and isolated sandbox. provenance137.verify
+expects the original private deployment and upstream archives. These
+archives and the journal key stay private.
+
+For future separately approved diagnostics, dream_decode139.Capture
+wraps V134. Pass the fixed decode138.json bytes and an independent
+supervisor returning the V139 receipt. Keep the existing V131 and V134
+checks. A kernel order mismatch invalidates the comparison. A match
+cannot establish lossless capture. The signed V140 records distinguish
+the isolated allocator intervention, the [archive observations](LAB.md#2026-12-27--decode-groups-and-empty-slots)
+and the simulated missing launches. No new action is authorized.
+
+### How to verify V133 through V136
+
+Check the V136 checksums and extract the IronMule directory from
+V124-Stand. Overlay V136-Update in a fresh directory. It contains all
+changes since V124. The two patches are alternatives for their respective
+source trees. In evidence, run the following with the project dependencies.
+
+    PYTHONPATH=../IronMule python -B verify.py /path/to/IronMule-V77-Nachweise.zip
+
+Without the optional archive this checks signed payload digests, pinned
+loader receipts and tamper rejection. With it the verifier also reconstructs
+the prompt inventory, the missing-launch ablation and the full synthetic
+replay. Reproducing the original loader test needs the exact private
+libraries and sandbox. The local journal and signing key stay private.
+
+For future separately approved diagnostics, use the V134 Capture adapter
+with V131 paired. A trusted supervisor must independently seal the raw
+export, compact record and packet bytes for each scheduled pass. Compare
+only the original measurements with all existing checks. Refuse a missing
+seal or mismatched order, and keep the external loss-counter requirement.
+A rejected capture conveys no evidence about kernel speed. Entries 270
+and 271 retain the [diagnostic findings](LAB.md#2026-12-27--missing-launches-in-the-55-token-pair)
+and the existing pause.
+
+### How to verify V129 through V132
+
+Verify the V132 checksums and extract the IronMule directory from
+V124-Stand. Overlay V132-Update in a fresh directory. It includes all
+source changes since V124. Use the new evidence directory and run
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+This checks the frozen build and load reports, the Python packing
+oracle and all synthetic overhead comparisons. It does not execute
+the library. The separate offline.py script can rebuild it from the
+exact original GGML tree, matching staged CUDA 12.8 kit and pinned
+dependency libraries on an isolated Linux host. The V132 receipts
+contain their digests. The driver stub is for the offline linker only.
+
+The [journal reader](../lab/portable_gpu/dream_backend132_memory.py)
+binds the V128 decision, host writer, build plan, compression checks,
+ABI evidence and observer simulation. Entries 268 and 269 are local
+diagnostic records. Recovery from the parent and current checkpoints
+preserved the pause. All 19 altered attachments were rejected. The
+journal key and compiled image stay private. The [lab report](LAB.md#2026-12-27--checking-the-observer-itself)
+explains the remaining device requirements.
+
+### How to verify V125 through V128
+
+Verify V124-Stand and the V128 checksums. Extract the IronMule directory
+from the V124 base and overlay V128-Update in a separate directory.
+Use the V128 evidence directory. Keep V77-Nachweise as an intact
+archive for the optional original trace check.
+
+    PYTHONPATH=../IronMule python -B verify.py /path/to/IronMule-V77-Nachweise.zip
+
+Without the argument the verifier checks the frozen structure report,
+the build receipts, Python reference bytes and full synthetic replay.
+It can compare payload hashes offline. Verifying the local signature
+chain requires the private store. The new receipts link entries 266
+and 267 to the V124 decision. They preserve the existing pause. The
+[observer study](LAB.md#2026-12-27--matching-expert-choices-to-matrix-calls)
+grants no device qualification. G0, prior champions and rollback targets
+remain unchanged. A future device needs a fresh local qualification.
+
+### How to verify V121 through V124
+
+Verify the V112-Stand, V124-Update and V77-Nachweise checksums. Extract
+the base and then overlay the cumulative update. Keep V77-Nachweise
+as an intact ZIP next to the updated evidence directory. From that
+directory run the following command using the project dependencies.
+
+    PYTHONPATH=../IronMule python -B verify.py
+
+The replay rechecks the redacted float32 timing stream, target exclusion,
+timing errors, shape constraints, V77 marker partitions and broadcast
+fixtures. The original panel ZIPs, GPU fingerprints and journal keys
+stay private. The [memory reader](../lab/portable_gpu/dream_domain124_memory.py)
+binds the V120 decision, V110 evidence, training split, prediction,
+validation and unresolved alternatives. Both snapshots restored 265
+signed records. Private checks rejected eleven damaged objects,
+incomplete deltas, changed identity, repeated claims and stale advice.
+The negative result permits only a new diagnostic with fresh evidence.
+The G1 and G2 requirements remain unchanged.
+
+### How to verify V117 through V120
+
+Verify the local V112-Stand, V120 update and V77-Nachweise checksums.
+Overlay the update on the IronMule directory from V112-Stand. Keep the
+new evidence folder separate and put IronMule-V77-Nachweise.zip next
+to that folder. Inside evidence run PYTHONPATH=../IronMule python -B
+verify.py with assertions enabled and project dependencies installed.
+An explicit path to the V77 archive may be given as the first argument.
+The verifier pins the ZIP before reading the nested profile. It checks all
+150 CPU windows, 2,888 GPU gaps, 76 forecast exclusions and both new
+payloads. It executes neither model kernels nor private recovery.
+
+The private store links the paused V116 decision to both immutable input
+digests and the per-call diagnoses. Independent reconstruction from the
+V116 base and the V120 snapshot verified 263 entries. Damaged artifacts,
+stale advice and mismatched archive identities were rejected. These
+identity changes were simulated. No live hardware transfer was tested.
+
+### How to verify V115 and V116
+
+Verify the checksums of the local V112-Stand archive and V116 update.
+Overlay the update on the IronMule folder from that archive. Use the
+new evidence folder by itself. With project dependencies installed,
+run PYTHONPATH=../IronMule python -B verify.py from evidence. The
+verifier checks the two orders, recomputes 36 triples, 108 time sums,
+all control substitutions, six held-out pairs and two replay budgets.
+It alters 690 execution receipts in memory and requires both readers
+to reject them. No candidate is executed during replay.
+
+Private snapshots at registration, trial completion and offline diagnosis
+are bound to the exact V114 base. Recovery checked 261 entries including
+five new payloads and rejected altered artifacts and stale advice. The
+two device probes use simulated metadata. Private keys and local journals
+remain outside the package. The latest advice allows zero new candidates.
+The unresolved diagnostic concerns the intervals between expert calls.
+
+### How to verify V113 and V114
+
+Apply the local V114 update to the IronMule directory from V112-Stand.
+Keep its evidence directory separate from previous studies. From the
+new evidence directory run PYTHONPATH=../IronMule python -B verify.py
+with the project dependencies installed and assertions enabled. Check
+the archive checksums first. The replay verifies 26 pinned inputs,
+regenerates the panel, recomputes 45 graph traces and 20 timing triples
+and rejects altered clocks and execution labels. Six payload digests
+connect the observations to the previous lesson. The private journal
+and credentials stay outside the package. Replay verifies consistency.
+It cannot authenticate the private journal or repeat the physical runs.
+
+At record 253 the private journal exceeded the old 40 MiB checkpoint
+limit. The new incremental format uses 4 MiB blocks with 4 KiB pages,
+a bounded decoder, an exact parent digest, a target digest and a total
+limit of 64 MiB. Verify the journal separately after recovery. Keep the
+V112 base for these deltas. Both the registration and final snapshots
+recovered all 256 entries after replay of any missing receipts. Fault
+checks include truncation, changed objects, stale advice, duplicates
+and mismatched device metadata. The latter is a simulation. The advisory
+choice moves to one fresh interaction study. No serving rights transfer.
+
+### How to verify V110 through V112
+
+The [expert study](LAB.md#2026-12-27--sharing-expert-weights) remains in
+the CPU lab. Overlay IronMule-V112-Update.zip onto the IronMule directory
+from IronMule-V101-Stand.zip at the same extraction root. From that root run
+
+    PYTHONPATH=IronMule python -B evidence/verify.py
+
+The offline verifier checks source bindings, both independent clock readers,
+the intervention, the forecast, the failures and eleven payload digests.
+The evidence includes per-node margins and both CUDA header deltas. The
+separate rebuild_cuda.py requires the pinned external toolkit and native
+tree, a private scratch directory, a CPU-only sandbox and a fresh output
+location. The public verifier does not compile or execute generated code.
+
+Records 240–250 reference the earlier local journal. A private restoration
+check covered the registered and final states, truncation, changed objects,
+duplicate claims, stale advice and a foreign hardware identity. The export
+has no signing key or journal. It cannot confer local qualification.
+Original and predecessor generations, deployment and rollback are unchanged.
+
+### How to verify V107 through V109
+
+These are CPU experiments from the [output study](LAB.md#2026-12-27--output-projection-by-width).
+They cannot promote a generation. Rebuild the local source by extracting
+the IronMule directory from V101 and overlaying the cumulative V109
+update. Keep the new evidence directory separate from earlier evidence.
+With the project dependencies installed, run in that directory
+
+    PYTHONPATH=../IronMule python -B verify.py
+    PYTHONPATH=../IronMule python -B verify109.py
+
+The first command also accepts --v77 with the V77 evidence ZIP for
+a recount of the archived GPU trace. Both readers recompute outcomes
+from the frozen data, including all losses. They do not execute candidate
+code, access a GPU or authenticate the private journal. Signatures and
+rollback were checked on separate private copies. Store entries 231–239
+link the three claims, raw evidence and decisions. No claim may be reused.
+An identity change, a missing parent or a stale receipt blocks reuse.
+Only the latest diagnosis can request a new observation. It has no
+deployment, tuning-policy or rental privileges.
+
+### How to verify V105 and V106
+
+Unpack the V101 source archive and overlay the IronMule folder of
+the V106 update. Keep each evidence directory separate. From the V106
+evidence folder run `PYTHONPATH=../IronMule python -B verify.py` with
+project dependencies installed. Replay requires no model, GPU or provider
+credentials. The checker recomputes both CPU decisions and the follow-up
+profile. The public evidence excludes the private journal key, weights,
+credentials and compiler outputs. The independent replay verifies data
+consistency and the recorded hashes. Local journal authentication requires
+the original private store.
+
+Entries 219–224 bind the V105 profiles, synthesis, rejection and ablation.
+Entries 225–227 preserve the packed integration and veto. A copy verified
+at 227 extends to 230 for the whole-wave profile. Both the registration
+and final snapshot were restored in isolation. [The next probe](../lab/portable_gpu/dream_wave106_memory.py)
+requires the same trace and identity, permits one isolated proposal
+on fresh inputs and carries no deployment authority. It is local research
+state. No serving generation advanced.
+
+### How to verify V104
+
+Overlay the IronMule folder in the V104 update on the V101 source.
+Keep earlier evidence folders separate. From the V104 evidence folder
+run python -B verify.py with PYTHONPATH set to the resulting source
+root and project dependencies installed. No GPU, model, credential or
+network access is required. The offline check recomputes 14 group clocks,
+four forecast errors and the veto. It mutates every call in turn.
+
+The [recovery path](../lab/portable_gpu/dream_order104_memory.py) binds
+the surviving plan and measurements to the verified V103 tip. Entry 216
+is explicitly a reconstruction after a runtime restart. It carries no
+original signature time. Entries 217 and 218 preserve the evidence and
+rejected decision. The follow-up requires the current local tip and
+matching study and device identity. It grants no serving rights.
+
+### How to verify V103
+
+Overlay the IronMule folder in the cumulative V103 update on the V101
+source. Keep the evidence folders separate. From the V103 evidence
+folder run python -B verify.py with PYTHONPATH set to the resulting
+source root. Project dependencies are required. The verification reads
+the reduced archive offline. It recomputes policy choices, wave-level
+control failures and comparisons in a second implementation. The
+original receipt check uses the separate local transfers.
+
+The [journal](../lab/portable_gpu/dream_switch103_memory.py) binds the
+V102 rejection and V92 data to the training split, rankings and action
+order, then to the veto and its proposed negative control. Repeated
+claims and stale or changed evidence cannot transfer a permit.
+
+### How to verify V102
+
+Start with the exact V101 source and overlay the V102 update.
+Keep the earlier evidence separate. Set PYTHONPATH to the resulting
+IronMule directory and run python -B verify.py from the V102 evidence
+folder. The offline check recomputes the forecasts, route geometry,
+one-step UCB1 decisions, random expectation, paired losses and omission
+tests. It checks the sealed build receipts. It needs project dependencies
+and does not require the model, journal key, GPU, account or compiler.
+
+The [memory entry](../lab/portable_gpu/dream_regret102_memory.py)
+binds both original training records, the V101 veto, the frozen
+prediction claim, the evidence and the next question. The journal
+rejects stale tips, foreign backend identities, repeated collection
+and damaged records. Replay cannot authorize adoption or spending.
+
+### How to verify V101
+
+Use the V101 source tree and run the offline verification script
+from its evidence folder with the source directory on PYTHONPATH. The offline audit reads the archived CUPTI
+trace, the original and observed CPU records for both panels, the
+precommitted forecasts, build receipts, dispatch records and the
+decision audit. The check needs project dependencies. It does not
+invoke the CUDA compiler, a driver, a model or a provider.
+
+The local study has three entries for the claim, evidence and
+retirement. It depends on the V100 veto and verifies the V90 training
+observations against their original journal entries. A different
+backend fingerprint, different trial or changed tip invalidates the
+advice. No replay can authorize a run.
+
+### How to verify V100
+
+From the extracted V100 evidence folder run
+`PYTHONPATH=../IronMule python -B verify.py` with the project dependencies
+installed. No GGUF, network or private key is needed. The replay
+compares the stock paths, numerical checks, 64 timing records,
+precommitted predictions and both scoring implementations. It tests
+28 evidence changes. The native source delta in backend.patch targets
+the pinned upstream repack.cpp. Never install this laboratory build
+as a serving backend.
+
+The private study adds eight records to V99, including independent
+claims for stock, numerical checks and timing. A diagnostic requires
+the correct CPU identity, trial and final journal position. Replay
+grants no launch or adoption permission. The parent records remain
+in their own archive.
+
+### How to verify V99
+
+Set `PYTHONPATH` to the extracted `IronMule` directory and run
+`python -B verify.py` from the V99 `evidence` folder with project
+dependencies installed. This replays 20 serial baselines, 80 CPU
+waves and both calculations without access to the model or provider.
+The files include the clocks, physical row digests, frozen forecasts,
+matched baseline scores and separate retrospective bounds. The
+private journal and its key remain local. The V98 archive separately
+retains the earlier records.
+
+The private study is a single-use child of the V98 lesson. The
+journal stores enrollment, claim, frozen prediction, evidence and
+retirement. A new device, different evidence or a changed journal
+position invalidates the guidance. Replay cannot authorize another
+trial, change thresholds or install a serving path.
+
+### How to verify V98
+
+The complete local archive keeps V97 evidence under `evidence/v97` and
+the V98 series directly in `evidence`. With project dependencies installed,
+set `PYTHONPATH` to the extracted `IronMule` directory and run
+`python -B verify.py` from `evidence`. It replays the worker records,
+recomputes the frozen fit, checks every native treatment and compares
+the result with a separate standard-library implementation. It also
+challenges the verifier with modified measurements. No service, GPU,
+model file, account or local signing key is needed to audit the receipts.
+The archive does not grant authority to submit a second run.
+
+The private study journal binds the signed V97 retirement to one serial
+enrollment, a numerical check, one worker experiment and its train-only
+commitment. Its last lesson is advisory and tied to the same hardware,
+model, evidence and journal position. The local tests cover restarting
+from the predecessor, changed hardware, repeated claims and damage to
+five stored artifacts. The V98 worker path has no production switch.
+
+### Replaying the V97 worker study
+
+[The worker experiment](LAB.md#2026-12-26--what-can-a-faster-reader-change)
+has separate receipts for serial qualification, the interruption and one
+continuation, fitted predictions, observations and the final veto. The
+private journal records 185 entries. Only the matching device and original
+trial may reuse this lesson. The suggestion identifies a measurement
+boundary and cannot start another run or activate the tested reader.
+
+After assembling the V97 update, run
+`PYTHONPATH=../IronMule python -B verify.py` from its evidence directory.
+The two independent checks recompute held selector scores and per-request
+worker outcomes. They require no model, accelerator or credentials.
+Reconstructing the private journal separately requires the original
+locally owned history. Do not retry the consumed measurement claim.
+
+### Replaying the V96 learning check
+
+[The study](LAB.md#2026-12-26--which-candidate-deserves-another-measurement)
+uses the pinned parent and HTTP histories. From the project root run
+
+```bash
+python -B -c 'from lab.portable_gpu.dream_credit_race import run; print(run()[1])'
+```
+
+With the reconstructed evidence directory as the working directory,
+run `PYTHONPATH=../IronMule python -B verify.py` to also check the
+independent arithmetic and the mixed timing projections. Rebuilding
+the private journal requires its original locally owned parent. The
+download excludes keys, account access and private HTTP captures.
+A second claim for either experiment is refused. Replaying a result
+does not authorize a retry. The earlier recorder is retained as data
+and the replay receipt binds the current verifier.
+
+Fresh Live-Y screens include `paired-drift-v1` in the runtime and
+recompute the warning decisions on replay. A confirmed last-wave
+counter is required to localize delays to the earlier group. The
+timing attachment is outside the Watcher verdict and is checked
+again against the trial on journal recovery.
+
+### Checking when an intervention starts
+
+[V95](LAB.md#2026-12-26--did-the-intervention-precede-the-gain)
+links the serial claim and enrollment (165–166), bounded trial (167),
+precommitted fit (168), evidence and retired ranking (169–170) and
+retrospective timing check (171). The last check preserves prior scores.
+No diagnostic grants permission to repeat a measurement, rank production
+code, spend money or serve a candidate.
+
+### Keeping the missed forecast in memory
+
+[V94](LAB.md#2026-12-26--can-one-clock-predict-the-end-of-a-mixed-wave)
+links serial enrollment (156–157), HTTP claim (158), the committed weight
+(159), independent checks and retired rule (160–161), worker replay claim
+and evidence (162–163) and the refusal to subtract observer cost (164).
+The journal rejects a duplicate launch. A clean reconstruction must match
+all nine commitments. The lab records never grant serving permissions.
+
+### Keeping endpoint models separate from observed speedups
+
+[V93](LAB.md#2026-12-26--which-mixed-intervals-must-move-together)
+records the fixed diagnostic (151), independent review (152), rejected
+selection policy (153), worker falsification (154) and conditional transfer
+on different tasks (155). The CPU checkpoint uses a measured intermediate
+result. It cannot rank unseen code before execution. Preserve the previous
+six dispatch checks and every existing Watcher veto.
+
+### Separating acquisition errors from ranking errors
+
+[V92](LAB.md#2026-12-26--which-decisions-did-dream-get-wrong)
+links a single-use forecast (145), direct probe replay (146), rejected
+ranking (147) and next diagnostic branch (148) to V91. Two post-hoc
+records cover bounds with untouched clocks frozen (149) and a duplicate
+search filter (150). They cannot train on the held cards, change the
+Watcher, start a lease or authorize G2. Keep G1 and all six dispatch checks.
+
+### Distinguishing forecast quality from decision quality
+
+[V91](LAB.md#2026-12-26--which-path-did-each-block-take)
+preserves the single-use fault plan (141), independent evaluation
+(142), conflict between calibration and detection (143) and
+post-hoc sensitivity (144). The historical source hashes are
+checked before reconciling the two import separators added by
+the formatter. The four diagnostic images remain ineligible for
+timings. The recovered policy still requires all six checks.
+Corrupting the simulator, build, results or independent receipt
+stopped verification, decision and append until restoration.
+
+The V91 update includes the V90 additions. Use both original
+V87 archives and the V89 update as described in INSTALL.md.
+From the reconstructed evidence folder run the following checks.
+
+```sh
+python -I -S -B independent.py .
+PYTHONPATH=../IronMule python -B verify.py
+```
+
+The two raw CPU traces support a replay of the held-out faults
+without loading model weights or accessing a device.
+
+### Remembering when a search prior fails
+
+[V90](LAB.md#2026-12-26--which-projection-tiles-can-use-eight-columns)
+links the single-use plan (137) to both V89's decision and V88's
+measurements. The evidence (138) includes the sealed forecast,
+compiled kernel digests, CPU measurements and independent evaluation.
+The lesson (139) retires the prior. The sensitivity check (140)
+keeps the result separate from the post-hoc ordering analysis.
+A fresh private journal reproduced all four payloads. Damaging
+the routes, integrated build record or independent evaluation
+blocked verification, decisions and writes until recovery. The
+original and previously qualified settings remain unchanged.
+
+From the V90 evidence directory, run the following offline checks.
+
+```sh
+python -I -S -B independent.py
+PYTHONPATH=../IronMule python -B verify.py
+```
+
+The V90 update takes the two V87 archives and the V89 update as
+inputs. Its installer verifies every reconstructed file. No model,
+private journal key or GPU binary is included in the V90 changes.
+
+### Localizing a segmentation failure without accepting a changed reference
+
+[V89](LAB.md#2026-12-26--where-does-splitting-a-prompt-change-the-result)
+adds a plan claimed once (133), per-token evidence (134), the
+predeclared group evaluation (135) and an individual risk check
+with the archived A6000 shapes (136). A grouped prediction can
+pass while a particular input fails. Both outcomes remain in the
+journal. The last entry prohibits using the prediction for a
+serving decision. Neither record authorizes another worker.
+
+The V89 update applies directly to the two V87 archives and includes
+the complete V88 evidence. After assembly as described in INSTALL.md,
+run these commands from the evidence directory.
+
+```sh
+python -I -S -B independent.py
+python -I -S -B verify_segment.py
+python -I -S -B score.py
+PYTHONPATH=../IronMule python -B check89.py
+```
+
+Append `--model <local-0.8B-GGUF>` to the last command to exercise
+journal recovery in the matching private CPU environment.
+The first command validates the compressed row digests, including
+the order in which the observer first saw them. The third rebuilds
+the training labels from swapped V88 observations and validates
+predictions against reverse repeats. From the source directory,
+`python -m lab.portable_gpu.dream_segment_memory ../evidence`
+recomputes the primary report without launching a model.
+
+### How to verify V340 through V349
+
+Check the V349 SHA256SUMS file before unpacking. Apply the cumulative
+V349 update over a clean V124-Stand. In the evidence directory use
+the project environment with the restored IronMule tree on PYTHONPATH.
+Run `python -B verify.py` with optional paths to the V77 evidence archive
+and V88 update archive, in that order. The [reader](../lab/portable_gpu/dream_dense349_memory.py)
+checks the quarantined schedule, corrected clocks, advisory learner,
+cold engine trial and unseen test, including rejections and the saved
+prediction error. Verification runs no model or compiler. The sealed
+local checkpoint and its predecessor are recovered separately without
+exporting their key or private raw material.
+
+V349 retains the grouped implementation and all earlier generations.
+The experiment used four CPU blocks with a complete output projection.
+No serving default, G1 baseline, CUDA authority or deployment threshold
+changed. The [research log](LAB.md#2026-12-28--from-dense-integer-arithmetic-to-first-tokens)
+distinguishes physical operator costs from offline search decisions.
+
+### How to verify V350 through V359
+
+Check the V359 SHA256SUMS file before unpacking. Apply the V359
+update to a clean V124-Stand. In the evidence directory run
+`python -B verify.py` with the reconstructed project on PYTHONPATH.
+The two optional arguments are the V77 evidence archive and the
+V88 update, in that order. The [reader](../lab/portable_gpu/dream_joint359_memory.py)
+checks the retained initialization failure, replay of the repaired
+operator, the complete engine study, deadlines, individual search
+purchases and stored model state. This verification needs no GPU
+or provider account.
+
+The authenticated research journal holds 359 entries. It recovered
+the latest state and the 357-entry parent independently and refused
+changes to the evidence. Neither journal entry authorizes model
+deployment. The private key remains outside all packages.
+
+### How to verify V360 through V366
+
+Verify IronMule-V366-SHA256SUMS before extracting the V366 update
+over a fresh V124-Stand. In the evidence directory run `python -B verify.py` with the reconstructed project on PYTHONPATH. Optionally
+supply the V77 evidence archive and the V88 update as the first and
+second arguments. This [local reader](../lab/portable_gpu/dream_slab366_memory.py)
+checks the archived clocks, recomputes both nominations and checks
+every validation response and training prefix. It makes no provider
+or model calls.
+
+Study V366 closes with 361 local entries. The repeated submission
+added none. Both that state and its 359-entry predecessor were
+recovered separately from the protected checkpoint. The private key
+stays local. The study label is independent of the entry count and
+the deployed generation.
+
+### How to verify the V376 CPU study
+
+Verify the V376 SHA256SUMS file before applying the V376 update to a
+fresh V124-Stand. In the evidence directory use `python -B verify.py`
+with the reconstructed source on PYTHONPATH. You can also pass the
+V77 evidence archive and the V88 update as the first two arguments.
+The [reader](../lab/portable_gpu/dream_vocab376_memory.py) checks all
+receipts and both phases independently of any compiler or provider.
+
+For an offline comparison of the two lookahead modes with four simpler
+searches use the installed CLI or the local module. The exact standalone
+input is IronMule-V376-CPU.json, also shipped as evidence/cpu373.json.
+Pin the expected digest separately. It checks bytes. It cannot certify
+a different data set as an authentic measurement.
+
+```sh
+study=IronMule-V376-CPU.json
+pin=4d2e2c036aedd5240c2fdb5f1e1923f34695e7270db8e1538dd309a4dde2bd5d
+python -B -m ironmule_cli dream --replay-cpu "$study" --sha256 "$pin" --dry-run
+python -B -m ironmule_cli dream --control-risk "$study" --sha256 "$pin"
+```
+
+Both commands are read-only. For a durable local replay supply a private
+`--state-dir`, omit `--dry-run` and add `--through 6`. Resume at
+the same root with `--previous` set to the returned journal tip and
+omit `--through` to finish. The count is absolute. Repeating the
+same call adds no duplicate record. A stale tip or changed evidence
+blocks the update. The observer never votes. The CLI never loads a
+model, compiles code, updates a serving policy or promotes a generation
+in these two modes.
+
+The independent research checkpoint now contains 363 local entries.
+Recovery reconstructed it and its predecessor with 361 entries. A
+portable CPU study alone cannot supply release permission.
+
+### How to replay the V386 learning curve
+
+The read-only command accepts a paired CPU study with eight programs,
+four context features and complete, disjoint training and validation
+groups. It fits the same ridge model on zero, two complementary
+portions and all of the training observations. It verifies every
+commitment and reports per-program forecast loss separately from
+search regret. This command never stores a model, starts a measurement
+or activates a serving change. From the project root use the supplied
+data file and the matching SHA-256, with a path to the study if needed.
+
+```sh
+study=IronMule-V386-CPU.json
+pin=9c7ed9dee78d1de40f8998112ce9db3df80d2cdda3404b0db07423cf570dc545
+python -B -m ironmule_cli dream --learning-curve "$study" --sha256 "$pin"
+python -B -m ironmule_cli dream --replay-cpu "$study" --sha256 "$pin" --dry-run
+```
+
+The general replay accepts the per-layer pairs but does not inspect
+the original compiler or worker. The separate evidence verifier
+reconciles all calls, controls, forecasts and the decision before
+the learning record is appended. Changed hardware, policy, evidence,
+a stale training commitment or an incomplete history cannot grant
+a qualification. The G0 and G1 artifacts are unchanged.
+
+### Replaying the row assignment study
+
+V396 records trial outcomes and advice in the research journal.
+G0, G1 and the service selection are unchanged. Use the complete
+V396 CPU data and the independently supplied digest for a read-only
+replay of the 256 responses from the project root.
+
+```sh
+study=IronMule-V396-CPU.json
+pin=feef4e4dd2e2c0a89bad3d8600df5ff86bb9cf83c14da3d0590b49f18caf30aa
+python -B -m ironmule_cli dream --ablations "$study" --sha256 "$pin"
+python -B -m ironmule_cli dream --learning-curve "$study" --sha256 "$pin"
+python -B -m ironmule_cli dream --replay-cpu "$study" --sha256 "$pin" --dry-run
+```
+
+The ablation command checks all eight program identities before
+assigning names to three factors. It holds other factors constant,
+preserves both orders and uses both controls for an interval of
+possible effects. The interval measures sensitivity to the controls.
+No statistical coverage is assumed. The training-only selector chose
+zero change for all seven effects. All effects remain unresolved.
+
+The learning curve compares equal search caps of three attempts and
+three times the task's reference time. With 128 training labels, the
+policy found local hits on 16/16 tasks, compared with 14/16 cold
+and 16/16 on just the second training half. Mean strict regret
+was 0.01841 with all labels, 0.01546 with the second half and
+0.00889 with the existing lookahead planner. Full training
+reduced prediction error compared with cold start. Its extra
+cost did not buy a consistent search advantage. Keep the pause.
+
+The portable JSON supports independent analysis. The separate
+study verifier also checks workers, complete row masks and source.
+V396 authenticates the previous V386 release in isolation to replay
+its exact checks after three import-spacing repairs in the tests.
+The isolated verifier receives no private journal or signing key.
+Neither verifier can activate the study.
+
+## Previewing staggered arrivals
+
+The V402 bundle contains a read-only CPU profile. From the matching
+source directory, with the profile alongside the source, run
+
+```sh
+profile=IronMule-V402-Profil.json
+pin=c8f8018cbd22d94d0607dbfcf1729c2480fb839947644209dfd039f4b70f591f
+python -B -m ironmule_cli dream --arrival-forecast "$profile" --sha256 "$pin" \
+  --wave 31,55,26,30,55,31,27+30,31,55,26,35,30,55,31,55 --lag-ms 30
+```
+
+Supply lengths only. For one group use e.g. `--wave 55,26` without a lag.
+The output includes slot order, predicted call durations, readiness,
+time until first and second token per client and arithmetic sensitivity
+at fixed order. The profile describes a prepared cold two-token workload
+on one CPU implementation. It cannot authorize training, service changes,
+hardware transfer or a rental.
+
+Training used 45 earlier calls, with entire sorted workloads held out
+inside selection. Before the new timed waves the rule picked affine costs
+separately for prefill and decode. Across all 20 cases the mean absolute
+relative errors were 4.722% for first and 3.795% for second delivery.
+The nine additional cases gave 6.671% and 5.443%. Clients were averaged
+within waves, then positions within cases, then cases equally.
+The rule tied the fixed affine method. A simple cost per row gave lower
+first-delivery error on delayed cases (3.548% vs 4.761%). There is no
+verified learning advantage on timing. Predicting which source of work
+dominates reached 99.792% on the 20 cases. That classification compares the
+predicted split with the observed calls and confers no authority.
+
+With the matching source on PYTHONPATH run `python -B verify.py` from
+the extracted evidence directory. Optionally add the V77 evidence ZIP
+and V88 update ZIP in that order. The verifier checks 118 inputs, derives
+the lesson again and rejects every individually truncated input without
+access to the private research journal. Both this journal version and
+its predecessor are tested by recovery. [Measurements](LAB.md#separating-waiting-from-work)
+remain separate from serving generations.
+
+## Locating a changed token
+
+V409 adds an offline diagnostic. From the matching source tree,
+using the reduced contrast exported with the V409 evidence, run
+
+```sh
+python -B -m ironmule_cli dream --partition-check IronMule-V409-Kontrast.json \
+  --sha256 aef2abf91bdb767d1501d4fe0aa58d0a8d8606ce2a10c8541402bef111c09f75
+```
+
+The planner constructs a crossover at the changed client, preserving
+slots and arrival boundaries. The checker reconstructs all 28 target
+conditions, inspects the supplied choices and separates a grouping
+effect from a decode effect or an unresolved result. Only the first
+case yields paired probes here. The digest binds the file. The
+reduced contrast by itself cannot authenticate the raw measurements,
+label training data, trigger a rental or update a running engine.
+
+With the matching source on PYTHONPATH, run `python -B verify.py`
+inside the extracted V409 evidence. This verifies 157 linked inputs,
+reconstructs the [two CPU studies](LAB.md#one-request-two-answers)
+and rejects individual truncation of each input. Optional arguments
+are the V77 evidence ZIP and the V88 update ZIP in that order. The
+advisory journal retains the preceding and the current checkpoint.
+The serving generation stays unchanged.
+
+## Offline matrix learning
+
+Dream's V423 lesson links the [two compiler experiments](LAB.md#moving-q4-coefficients)
+to the previous numerical finding. Its profile and both policies are
+frozen before their respective builds. The first estimates conditional
+effects and interactions at every point of the full three-factor design.
+The second compares a synthesized writer map and a register constraint
+separately and together, penalizing missed predictions in the recorded
+units. The synthesis grammar covers lane and row bit permutations.
+The surrounding CUDA algorithm and placement choices are maintained
+by hand. There is no unconstrained code execution or paid model call.
+
+The finite challenge after compilation tests the observed address
+instructions on CPU. It contributes no device measurements. A schema
+failure, altered monitor, lost control or missing operation ends the
+replay. Rejected layouts and scope limits remain linked to the positive
+checks. The journal stores the evidence and advice in one transaction
+and can restore the previous checkpoint independently. Serving still
+starts from the locally qualified predecessor.
+
+To audit the V423 archive, use the matching source on PYTHONPATH and
+run `python -B verify.py` inside the extracted evidence directory.
+The verifier checks 160 inputs and rejects truncation of each one.
+Optional arguments are the V77 evidence ZIP and the V88 update ZIP.
+Replaying the exported checks uses no compiler, driver, GPU or model.
+The underlying weights, activations, private objects and journal key
+remain local. A new measurement needs its own independent qualification.
+
+## An isolated CPU win did not advance the local champion
+
+The [V424–431 study](LAB.md#reusing-equal-input-rows) retained the
+original and every serving predecessor. V355 is a research comparison.
+It has no generation number. V431 added a local evidence record and an
+advisory lesson after the V423 tip. Exact duplicate submission left
+the database unchanged. Separate restores of the new tip and its
+parent reproduced 231 and 160 inputs respectively. An advisory
+lesson cannot issue a serving decision. G2 still requires a fresh
+local G1 and full two-order verification on the same hardware.
+
+## A compiler experiment cannot advance the champion
+
+V439 follows the local V431 lesson. The portable verifier binds the
+original compiler arguments, generated header digests, output oracle,
+disassembler receipts and machine evidence. It replays the accepted and
+rejected forecasts, the eight historical address records and the
+conditional next design. With the matching checkout on PYTHONPATH run
+the update's evidence/verify.py using Python with bytecode disabled.
+The two optional inputs are the V77 and V88 archives. Verification
+does not load a compiler, generated program, credential or CUDA driver.
+
+The transaction adds an evidence record and a linked advisory lesson.
+A retry must leave the digest unchanged. Recovery checks both the
+377-entry snapshot and its 375-entry predecessor. No serving keys,
+Watcher changes, generation gains or runtime training labels are
+derived from the [structural scores](LAB.md#exchanging-rounded-coefficients).
+A new GPU would need a separate device proof and fresh local G1. The
+original and the entire previous chain remain available.
+
+## Recording a failed compiler prediction
+
+The V449 update adds two linked, non-serving entries. It retains the two
+failed scale-read counts and their operand traces even though all finite
+preactivation values matched. The writer derives the lesson from 207
+pinned inputs, binds both previous records and commits the pair together.
+Replay reconstructs the original public workspace prefix in five failure
+tracebacks before checking the earlier digests. The private model-derived
+operands stay local. The portable check covers stream hashes, constraints
+and receipts. It cannot regenerate those operands.
+
+Recovery checks the 379-entry snapshot and the 377-entry predecessor
+from their individual anchors. A retry of the same lesson must leave the
+database byte-identical. The experiment awards zero runtime labels and
+no generation or device access. See the [staging table](LAB.md#overlapping-the-next-expert-tile)
+for the observed counts.
+
+## Replaying a native profile
+
+Use the V453 profile from the paired worker study. The following
+command validates the file, checks both control orders and recomputes
+the discovery decision and held-out cost projections.
+
+```sh
+python -B -m ironmule_cli dream --native-profile IronMule-V453-Profil.json \
+  --sha256 d130db26d335164c67e665c633edc3ec187099c0cb3f20b3019403f709836fc1
+```
+
+The profile represents verified clocks after the upstream checks.
+A supplied digest alone cannot prove numerical correctness or host
+identity. The independent evidence verifier checks the full traces,
+worker identities, chronology, fixed holdout, program hashes and observed
+logit comparisons. A separate calculation based on graph
+completion time cross-checks all 144 projected or measured delivery
+statistics. It also recomputes the original choice after dropping a
+whole discovery case or one full cycle at a time. This sensitivity
+check cannot change the selection. The [study](LAB.md#following-both-cpu-workers)
+retains 21 native trace rejections, 180 process receipt rejections,
+1,536 malformed profile attempts and 150 arithmetic integrity checks. Two fresh CLI processes returned
+identical bytes without creating serving state.
+
+V453 links the profile and result to the V449 research checkpoint.
+The evidence and interpretation share a transaction and retain the
+previous checkpoint. The journal requires the same source and local
+provenance at recall. Even a result of `investigate_in_isolation`
+has zero production training labels, no authority to allocate resources
+and no ability to change the served model.
+
+## Compact CPU study and replay
+
+V458 follows the V453 timeline. The native optimizer can generate and
+measure programs inside its isolated laboratory. Inference continues to
+use the original implementation. The journal stores 128 discovery
+observations, 128 disjoint validation outcomes and 768 directed links
+between single-change experiments. Each link points to a real measured
+response. A response may be rejected while part of its program proves useful.
+
+Use the supplied portable per-layer study from the V458 evidence set.
+These commands compute their results locally and do not write serving state.
+
+```bash
+study=IronMule-V458-Versuche.json
+digest=ebf47ea895c123b770d8b04e1886e4c333af13458c25e260f7f14c13daa42ce7
+for mode in ablations control-risk learning-curve replay-cpu
+do
+    python -B -m ironmule_cli dream --dry-run "--$mode" "$study" --sha256 "$digest"
+done
+```
+
+All four readers verify the digest. The ablation reader verifies the
+ordered program identifiers first. Earlier studies retain their original
+analysis. An unsupported or reordered set fails closed. The selected
+factor forecaster is chosen using entire training widths and must
+survive deletion of any one such group, both orders and each shape.
+Risk predictions are advisory. A control disagreement never authorizes
+a promotion. Read [the exact observations](LAB.md#compact-q8-weight-access)
+before interpreting the replay. Only a separate, complete comparison on
+the target hardware can grant a new generation.
+
+## Tracking a compiler intervention through a rejection
+
+V467 links the CPU study V458 to the last matched kernel study V449.
+The program IDs in this study are compiler experiments. They do not
+advance the serving generation. The original, local champion, Watcher
+and rollback policy do not change. Hardware migration still requires
+fresh qualification against both controls on that machine.
+
+The CPU decision model trains only inside the replay. It predicts the
+two instruction counts and the probability that a program clears the
+structural tests. The compiler interventions are observations on one
+fixed workload. Two layouts are not independent devices or workloads.
+The same input and pre-activation answer digest follows each of the
+64 partitions through the CPU, PTX and SASS checks. The final nonlinear
+operation and stores have structural checks only. The diagnostic
+process cannot act as the strict process. All four failed schedules
+remain ineligible, even if a numerical check later passes.
+
+The evidence package includes a read-only replay. Put the matching
+source snapshot on PYTHONPATH. From the evidence directory, run
+`python -B verify.py`. It verifies the complete parent identity,
+programs, observations, forecast losses and restart commitments. It
+does not run binaries from the archive. Private model vectors, memory
+keys and executable objects are excluded. The code and the data for
+each decision travel together through a single journal transaction.
+
+## Resuming a partially recorded experiment
+
+The V477 evidence follows V467. Read the original receipts before starting
+any more work. V474 preserved 62 completed processes, one launch with no
+receipt and 20 unfinished checks including that launch. The recovery
+verified all 251 retained files and the new inputs against the earlier
+commitment. Recreating CPU inputs required four GGUF blocks from 183
+verified ranges. The resulting panels and reference bytes matched the
+original digests. The two intentionally wrong numerical controls from the
+old boot retain only their receipts. No completed trial ran again.
+
+[The resume check](../ironmule/trial_resumption.py) separates monotonic
+clocks across boots. It retains the orphan as unpriced time, verifies the
+ordered prefix and allows continuation only on the exact next job. The
+older observer initially missed an inactive output mutation. Its four
+new active-site controls are separate. Two emitted 61,440 correct bytes
+each before the fault. The check verifies those prefixes. The SASS
+reader also binds all three compiler stages and the fourth executable
+command separately. The original refusal remains reproducible.
+
+The [advisory record](../lab/portable_gpu/dream_fragments477_memory.py)
+binds 303 evidence files. It retains the program, prior code, expected
+and observed counts, prediction errors, reference deltas, intervention
+pairs, missing costs and vetoes. A receipt can bind several names to
+identical code. Those names do not add independent observations.
+A fresh process can recheck the exported evidence using
+`python -B verify.py` from its evidence directory with this source tree
+on PYTHONPATH. Private weights and the journal key stay local. The
+diagnostic policy has no service labels, authority to spend or right
+to activate a generation.
+
+### V494 advisory branch
+
+The [grouping record](../lab/portable_gpu/dream_pairs494_memory.py) follows
+V477. Its 991 inputs include the frozen plan, prior forecasts, compiled
+code identities, controls, counter traces and observed failures. The
+offline parent is `pj8x0`, a research build. Its descendants have no G1
+or G2 standing. Replaying a study writes no serving record. Changing
+hardware requires fresh qualification on the new host.
+
+From the extracted evidence directory with the matching source on
+PYTHONPATH, `python -B verify.py` checks the frozen replay and both
+journal generations. `python -s -B verify494.py` additionally changes the
+bound output digests and raw counters, including cases with updated
+container checksums. Neither command needs a model or CUDA. Public
+receipts contain answer hashes. Repeating the private numerical experiment
+requires the original tensors and toolchain.
+
+### V512 advisory branch
+
+The [warp study](../lab/portable_gpu/dream_lanes512_memory.py) binds
+the previous V494 lesson, 88 inherited artifacts and 1,564 newly pinned
+inputs. The offline log separates first failures, rejected paths and
+the accepted CPU evidence. No program in this study has a serving
+grant or a 35B performance label. Both the unpaired and mixed readers
+need isolated device qualification. Generation still requires a new
+local G1, then the entire G2 comparison in both orders. A new GPU
+requires a fresh qualification on that device.
+
+### V531 advisory branch
+
+[The transfer study](../lab/portable_gpu/dream_nibble531_memory.py)
+retains 124 files from V512 and pins 1,847 more. It connects the frozen
+prediction, intervention, full image, CPU answers and rejections. No
+record grants a device run, a generation change or a service training
+label. V512 and the original G0 remain recoverable. To claim G2,
+requalify G1 locally on the target GPU first. Compare every candidate
+against that G1 with both controls in both orders, all workloads and
+unchanged accuracy, latency and throughput criteria.
+
+### V552 advisory branch
+
+Starting at the eight V522 paired leads rejected only on the gap test,
+Dream preserved all 64 factorial cells and 16 rejected alternatives before
+trying 48 index interventions. The new path uses the ten inverse factors
+of x_pg9. The 4 in `4x_pg9` identifies an address program in this panel.
+It denotes neither a generation nor a rank. The winner of the structural
+screen has no device result. Both prior readers and every local champion
+stay unchanged. The lesson retains the incorrect causal prediction.
+
+The CPU verifier now derives the route register and both inactive-branch
+locations for the checked binary. In the first revision the old register
+was undefined. A second check assumed the previous program length. The
+first failure stopped before arithmetic, the second before the paired
+calculation. A fresh CPU build retained the complete challenge list and
+added six negative cases. Earlier records still contribute resource costs.
+
+### V570 offline lesson
+
+The previous V552 checkpoint and the new one remain separately
+recoverable. The decision record contains three accepted and three
+refuted structural predictions. These refer to generated machine code
+only. There are no additional serving labels. The service champion,
+both controls, device identity checks and rollback policy are unchanged.
+The next experiment must check fresh routing distributions and include
+the producer's cost. The plan pauses before device admission.
+
+### V590 offline lesson
+
+The direct lab predecessor is V570. Its measured service predecessor is
+still G1. The writer was checked against a forecast on fresh four-block
+CPU data. Ten individual stress layers cost more issued instructions
+with V570 than with V531. Dream omitted none of them. V583 cuts seven
+sites in the paired loop and adds one setup site. The common single
+path is unchanged in the accounting. The resulting isolated projection
+is lower on 177 maps and equal on 69 compared with V570. All 246 cost
+less than V531 and V552 in this model.
+
+Those 246 rows include 237 different histograms. They do not measure
+throughput, correctness of the full model, or a hardware limit. No
+promotion, budget action, new service training label or G2 follows.
+The local advisory record can be restored independently of the G1
+champion and of the previous advisory checkpoint.
+
+### V598 advisory replay
+
+The predecessor of this lab record is V590. The comparison for
+the next service generation remains a newly qualified G1 on the
+target host. No serving data or release threshold changed. Both
+orders and the two controls remain mandatory. A stopped job can
+resume only after a fully verified prefix of complete layers.
+
+The replay checks numerical correctness through both projections
+before activation. It leaves GPU execution, subsequent layers, output
+tokens and serving metrics open. The policy comparison found a
+regression with extra history. It stores a rejection and its numerical
+evidence. The new journal segment preserves the previous two
+evidence/lesson pairs under a fresh local key and a verified link to
+the prior journal. A temporary restart rehearsal restored all 1,896
+files of the previous lab lesson. None of these records can promote,
+train or replace a serving generation.

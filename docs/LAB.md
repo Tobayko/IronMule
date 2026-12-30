@@ -6307,3 +6307,10349 @@ pass. Even the pass denied serving. A deliberately wrong last float
 shared by every arm failed the arithmetic oracle despite consistent
 frame digests. These are control-flow tests only. No new GPU timing,
 35B service result or G2 was obtained.
+
+## 2026-12-26 · Two isolated kernels on one RTX A6000
+
+Both candidates passed on one RTX A6000, SM86, driver 595.112.13.
+The [216 comparisons](../lab/portable_gpu/results/rtx-a6000-live-y-20261226.json)
+include both controls for every case. The stock kernel ran twice as A and AA.
+B is the candidate. Each comparison uses 41 CUDA events per arm in one
+of the two orders A/B/AA and B/A/AA. The reduction in kernel time equals
+`1 - median(B) / min(median(A), median(AA))`. The table shows the median
+and minimum of these per-comparison reductions. A tie blocks advancement.
+
+| Kernel or subset | Wins against both | Median reduction | Smallest reduction |
+| --- | ---: | ---: | ---: |
+| J8 live-Y, 11 widths | 198/198 | 16.40% | 4.39% |
+| J8, first 52 rows | 18/18 | 16.72% | 14.80% |
+| J8, remaining 29 rows | 18/18 | 13.96% | 4.39% |
+| J16 fixed pair, 298 rows | 18/18 | 0.56% | 0.48% |
+
+The middle two rows are subsets of the first. The earlier J8 implementation
+lost [four comparisons](#2026-12-23--the-paired-prefix-j8-veto-on-rtx-a6000).
+The two campaigns have different code and may have different boards.
+Each percentage uses its own controls. In 185 of the new 198 J8 comparisons
+the candidate's p90/p10 spread exceeded both controls. Its p95 time never
+exceeded the better control's p95. The small J16 margin and the higher J8
+spread warrant a fresh check before testing service latency.
+
+The [supervisor](../lab/portable_gpu/profile_live_bridge.py) packages both
+workers once. It records each transfer hash independently before reading
+the returned bytes. J16 starts only after the J8 journal and all 198 cells
+replay successfully. A fresh challenge binds J16 to that review and GPU.
+Six checkpoints, both archives and the two journals survived a process
+restart. An independent pass over the raw clocks reproduced all medians
+from 648 distinct series and 26,568 events. Both panels passed their
+host oracle, device-output and graph checks on fixed inputs.
+
+For an isolated run, construct `Supervisor` with a fresh study ID, separate
+anchor, observation and journal directories, the pinned workers and the
+original host fixtures. Save the tip returned by `collect(link)` separately.
+Close the device session, then call `finish(tip)` and retain its returned
+tip. After a restart use `replay(final_tip)`. A missing receipt, a changed
+checkpoint or an incomplete transfer stops the study.
+
+The separate [recheck](../lab/portable_gpu/profile_live_recheck.py)
+exports a small ticket without private journal keys. Pass the digest, study
+and final tip independently. The recheck regenerated the host values from
+both pinned executables with GPU access disabled and verified the archives
+again using the recorded device metadata. This offline replay cannot
+establish where a future worker runs. An actual service worker must read
+its own hardware and use fresh measurements from that same study.
+
+A local SM86 build recompiled the Q4_K unit and relinked the complete
+CUDA library from the earlier five-library control build. The linked device
+section outside that unit was identical. Separate processes mapped each
+frozen build with a driver stub. Only the candidate exposed the five
+profiling functions. Restoring the previous object and relinking reproduced
+all five original library hashes. This proves local rollback for that build.
+The separate 55/26 probe checks 39 J8 submissions at 52 rows followed by
+39 at 29 rows. It discards its own timing data. Its engine tests use CPU
+fixtures and simulated counters.
+
+No language model was loaded. The experiment establishes no change to
+answer accuracy, time to first token, service throughput or the comparison
+with vLLM. G1 stays in place. The service worker, independent watcher and
+generation history still need a separate live-kernel identity. A new
+same-device study must qualify G1 and pass the full HTTP gates against
+both controls before a G2 can be installed.
+
+## 2026-12-26 · Dream prediction and selection on archived 35B runs
+
+**G1 remains the last qualified generation.** This is an offline analysis of
+Qwen3.5-35B-A3B Q4_K_M measurements from RTX A6000 devices. No new GPU lease,
+service measurement or matched vLLM comparison was made. The latest measured
+mixed G1 rates remain 102.27 and 105.50 output tokens/s. The independent
+Watcher, quality thresholds, both G1 controls and the rollback path are unchanged.
+
+### Prediction and selection are different outcomes
+
+Four earlier cards supplied three blocks each, two passes per block and six
+settings per pass. The methods using history shared these 144 existing
+observations. Three later, disjoint cards supplied nine evaluation blocks.
+All devices were of the same type. This is a retrospective split of previously
+studied data. It cannot establish transfer to an unseen GPU architecture.
+
+The [CPU model](../lab/portable_gpu/dream_learning.py) combines four forecasts
+for each of eight timing metrics. It can repeat a local effect, use the historical
+reverse effect, add the current deviation to that historical effect or predict
+no change. It learns weights from errors on later training devices, with two
+equal-error prior devices. No evaluation host updates the fit. The full curve
+uses zero through four training hosts in order. Absolute log error fell from
+0.008519 to 0.006637, 0.006461, 0.005990 and 0.005928. Selection regret varied
+from 0.005136 to 0.006653, 0.005081, 0.005311 and 0.005136. The final model
+was specified by training coverage. Picking the best point here would reuse
+the evaluation data.
+
+Every method starts with stripe 8 and packing off. The search opens three more
+settings out of stripe 8, 16 or 32 crossed with packing off or on. Dream tries
+packing first, targets its worst measured metric with an alternative stripe
+and closes the two-by-two comparison. All methods commit a choice before any
+reverse score. The common reverse sweep scores all six settings. For each
+setting take the maximum log ratio of its cost to the best cost on each axis,
+then subtract the minimum such maximum over all settings. Zero is best.
+The table reports mean excess log cost, with equal weight per card. The
+first hit rate uses the fixed four-setting budget.
+
+| Search | Best repeat | Four settings | Equal elapsed limit |
+|---|---:|---:|---:|
+| Dream | 4/9 | 0.005136 | 0.005136 |
+| Same settings without the learned forecast | 4/9 | 0.005136 | 0.005136 |
+| Grid with the learned forecast | 4/9 | 0.005136 | 0.005136 |
+| Grid | 4/9 | 0.005136 | 0.005136 |
+| Coordinate descent | 3/9 | 0.005892 | 0.006660 |
+| Historical mean order | 3/9 | 0.005717 | 0.005717 |
+| Uniform random search | 31.11% expected | 0.005322 | 0.005742 |
+| Random search with the learned forecast | 27.78% expected | 0.006013 | 0.005948 |
+
+Random expectations integrate all ten subsets or all 120 permutations.
+The elapsed-time budget was four times each block's anchor duration, averaging
+25.958 seconds. It sums 13 measured waves per completed setting. An incomplete
+probe consumes the remaining time without returning any result. Setup, builds,
+the shared reverse sweep and unrecorded overhead are excluded. Equal billed
+GPU time has not been demonstrated.
+
+On the same opened settings, the learned forecast lowered absolute log error
+from 0.008721 to 0.005928, a 32.0% reduction. Grid search tied on selection.
+One card favored random search under the count budget. One favored coordinate
+descent under the time budget. Six of nine choices lost at least one metric
+to the anchor. In the nine matched designs only 21 of 72 interaction signs
+agreed across both passes. Tiny arithmetic residuals are treated as unresolved
+in these diagnostics. All nine largest forecast errors involved first-token
+tails, three each for four clients, mixed arrivals and staggered arrivals.
+There is insufficient evidence to replace the current search policy.
+
+### Implications for G2
+
+The bounded diagnostic replay requested exactly the same choices as the
+fixed-count benchmark. Only the first block of the early-arrival study matched
+a measured HTTP plan exactly. It had a veto despite 636 correct answers.
+On its quality workload output throughput rose 5.31% in one order and fell
+5.74% in the other. Median TTFT worsened 3.23% and 27.81%. The remaining eight
+selections have no matching HTTP result in their block. Reordering archived
+samples cannot measure the effect of running those plans anew.
+
+Separately, the [HTTP diagnosis](../lab/portable_gpu/dream_g2.py) covers five
+later study summaries, five qualified G1 trials and 15 vetoed G2 trials with
+12,720 correct answers across all arms. Every G2 candidate lost two-client
+throughput in at least one order, eight in both. Two improved mixed throughput
+in both orders. Seven switched direction when order and seed changed together.
+The strongest mixed pair in this set gained 3.46% and 6.47% against its stronger
+G1 controls while losing about 0.72% in two-client throughput both times.
+
+A chronological forecast estimates regression risk separately for G1 versus
+the original and G2 versus G1. On the G2 group the mean squared probability
+error was 0.1920 against 0.2500 for a neutral guess and 0.1854 for simply using
+the last study. These selected studies have no qualifying G2 sample. They
+cannot establish an approval probability. Nine matched one-factor contrasts
+lead to five falsifiable follow-ups. Changes in time, device, seed and order
+remain possible explanations. The immediate counterexperiment is to isolate
+dispatch at exactly two clients while keeping the mixed plan unchanged.
+
+A new service claim requires fresh G1 on that device, both controls in both
+orders, correct answers, quality checks, throughput and TTFT at every required
+load and the independent Watcher. The profiled live kernel path needs its own
+on-device qualification. [Results and exact matches](../lab/portable_gpu/results/rtx-a6000-dream-learning-20261226.json)
+and [replay instructions](GENERATIONS.md#checking-dreams-predictions) are available.
+
+## 2026-12-26 · Learning from matched service vetoes
+
+The mixed-load learner now retains both controls and the candidate in
+each HTTP order. A warning can change the ranking of an untested setting
+only after a reproducible one-factor contrast within one local generation.
+It cannot promote a candidate, reduce a threshold or change the search budget.
+[Admission and learning rules](GENERATIONS.md#live-kernel-admission-and-mixed-load-feedback)
+describe the independent checks.
+
+A retrospective check used the first two vetoes from each of the five
+[archived studies](../lab/portable_gpu/dream_g2.py) before looking at
+the third choice. The J8 study varied the wait. The short study changed
+two settings. The dual, wake and before-send pairs varied one eligible
+setting each. None of the five first pairs justified a warning. A separate
+post-hoc comparison of all three vetoes in each study found one signal for
+per-user throughput in the short study. It used the last result, with
+burst disabled. It cannot explain the earlier choice or authorize a new
+live trial. No prior trial was imported as current evidence.
+
+A local SM86 build combined the profile edit with the broad search and
+two different scalar specializations. Each contained the same 128 control
+code sections and the two expected J8/J16 sections from the isolated build.
+The first comparison of compressed device images differed. Decompression
+and a rebuild under an equal-length directory name exposed one changed
+literal source path. All other device bytes matched. Loading the five
+library sets with a stub driver checked their exports, image identities
+and initial counters. Restoring the original build reproduced its library
+hashes. These are native compilation and host checks. No CUDA execution,
+new 35B throughput, TTFT improvement or G2 follows from them.
+
+A clean receiver independently regraded the 198 and 18 archived device
+comparisons. It rejects their use for a fresh service trial. Simulated
+HTTP traces test the cold split, a swapped build, reboot evidence and
+a TTFT veto even with both preflights intact. The small CPU model check
+exercises recurrent state reuse. A fresh device run still needs both
+panels, G1, both HTTP orders against both controls, and a successful
+recovery audit. The 35B vLLM comparison remains unavailable.
+
+## 2026-12-26 · G1 veto at two clients
+
+The supervised V67 trial used one NVIDIA RTX A6000 (SM 8.6, driver
+595.112.07, 46,068 MiB, Xeon Gold 6342), Qwen3.5-35B-A3B Q4_K_M
+(`3b46d1066bc9`) and G1 shape 256/64. The last row of the
+[measurement file](../lab/portable_gpu/results/rtx-a6000-parent-20261226.json)
+binds the service archive (`b4f25b5d6ef5`), its runtime, binary, workloads
+and generated source. Both orders used two original controls, A and AA.
+B is the local G1 attempt. Each column gives A / B / AA, regardless of
+execution order. Throughput is total output tokens per second. Times are ms.
+
+| Order | Workload | Throughput | First token p95 | End-to-end p95 |
+|---|---|---|---|---|
+| A B AA | 2 | 191.27 / 200.69 / 193.20 | 124.05 / 128.44 / 126.83 | 1285.02 / 1287.94 / 1263.23 |
+| A B AA | 4 | 258.17 / 269.20 / 257.45 | 247.82 / 211.15 / 246.37 | 1942.03 / 1859.23 / 1945.86 |
+| A B AA | 8 | 329.98 / 364.61 / 332.10 | 502.65 / 376.12 / 504.21 | 2969.70 / 2680.85 / 2933.04 |
+| A B AA | 16 | 455.84 / 526.02 / 457.60 | 978.22 / 716.23 / 1000.22 | 4227.89 / 3667.76 / 4205.76 |
+| A B AA | All copy | 324.75 / 354.99 / 326.12 | 895.10 / 659.47 / 886.07 | 4214.61 / 3656.18 / 4192.68 |
+| A B AA | Mixed | 80.54 / 88.19 / 81.86 | 568.78 / 473.13 / 557.48 | 748.25 / 671.99 / 731.57 |
+| B A AA | 2 | 193.58 / 204.94 / 194.56 | 124.77 / 89.16 / 124.94 | 1260.95 / 1194.75 / 1252.28 |
+| B A AA | 4 | 258.00 / 276.53 / 260.07 | 245.55 / 210.09 / 244.83 | 1946.65 / 1862.03 / 1943.31 |
+| B A AA | 8 | 334.77 / 363.87 / 334.87 | 490.57 / 379.19 / 485.79 | 2915.74 / 2696.57 / 2908.10 |
+| B A AA | 16 | 458.69 / 529.70 / 462.57 | 983.48 / 717.03 / 985.40 | 4217.04 / 3627.69 / 4171.74 |
+| B A AA | All copy | 327.51 / 358.82 / 329.12 | 876.57 / 665.86 / 870.65 | 4212.23 / 3619.85 / 4159.73 |
+| B A AA | Mixed | 79.48 / 99.24 / 80.86 | 567.76 / 416.76 / 561.72 | 757.85 / 581.61 / 744.15 |
+
+All 636 answers were correct. Against the faster control, mixed throughput
+rose 7.72% and 22.73%, aggregate copy throughput 8.85% and 9.02%.
+Two-client p95 in A B AA regressed 3.54% for TTFT and 1.96% for
+completion against the lower control time for each metric. The independent
+Watcher vetoed G1. The supervisor stopped after this decision. Offline
+replay reproduced the veto. No new parent, specialist screen, G2,
+promotion, G2 recovery audit or matching vLLM result exists for this run.
+
+Both separate isolated kernel panels passed again. J8 won 198/198 comparisons
+with a median 16.3871% reduction in kernel time and J16 won 18/18 with
+0.5597% against the faster control. Recomputing the 648 series used 26,568
+timing events. Neither new kernel ran as a G2 service candidate.
+
+### Post hoc diagnosis of the parent
+
+At two clients p95 is the maximum of eight answers in each arm. Both losses
+occurred in copy wave 14 with two 149-token prompts. Its increment in
+grouped prefill was zero. In the other seven pairs across the two orders the
+increment was one call, two prompts and 298 rows. Removing wave 14 from
+all three arms in a diagnostic calculation removed both losses. Removing
+any other matched pair did not. The original decision kept all answers.
+
+Across the 21 available complete mixed G1 studies (18 distinct device
+fingerprints, 18 passes, three vetoes), the same pattern occurred on one
+other card in wave 1. The remaining veto involved mixed service. Both
+two-client failures used A B AA and seed 44021. The other order used
+seed 44117. Card, build, seed and order effects remain unresolved.
+
+In 141 pairs the second request arrived later in the FIFO. The other 27
+were already paired. The first order included a grouped pair at 3,679 µs
+and an ungrouped pair at 3,401 µs. A threshold learned from the earliest
+miss on the other cards missed one split and raised one false alarm.
+It abstained on all 74 delayed pairs in the opposite order, which had no
+misses. Measure readiness at the worker before changing admission.
+
+The mixed tail is separate. B gave the 55-token request its first token
+in 49.96 / 49.73 ms and the 26-token request in 78.63 / 78.69 ms.
+The two original controls started the shorter request in 39.56 / 38.61 ms
+in the first order and 37.48 / 37.46 ms in the second. In 41 of 42 study
+orders the long request started earlier and the short one later than both
+controls. Keep these individual requests separate from aggregate p95.
+
+### Post hoc search errors
+
+The [replay](GENERATIONS.md#learning-from-g1-and-checking-search-errors)
+used the frozen nine blocks on three held-out devices. Under the four-setting
+limit Dream tested the eventual best setting in 6/9 blocks and chose it in
+4/9. Under equal recorded time it covered 5/9 and chose 4/9. The choice
+among observed settings accounted for 68.6% and 52.6% respectively of
+mean excess worst-axis log cost. Grid also chose the best in 4/9 blocks
+and coordinate descent in 3/9 under both limits. Random search averaged
+31.1% and 28.9%. No new training used the held-out results. Neither
+replay establishes an advantage over grid or equal billed GPU spending.
+
+## 2026-12-26 · Rejecting an unreliable ranking change
+
+V68 tried a different way to choose among candidates that Dream had
+already measured. A [ridge regression](../lab/portable_gpu/dream_rank.py)
+predicts the excess worst-axis log cost relative to the reference
+action. It uses each candidate's eight measured log offsets and its
+identity. Each of four training cards has equal weight and the penalty
+equals one card. Three inner folds per outer training fold select a
+ranker. No validation card may lose mean ranking quality or increase
+the count of choices worse than the reference on any axis. At least
+two cards must improve. Both the nested selection and the final refit
+must pass before a different ranking can be proposed.
+
+The challenger lowered mean excess cost on two training cards and
+increased it on two. The training-only decision retained the incumbent
+before scoring any of the three archived comparison cards. For each
+of their nine blocks, the [comparison](GENERATIONS.md#testing-a-second-take-and-a-new-ranking-model)
+reproduced the exact earlier choices for all eight baseline methods.
+The raw challenger is an ablation. It was never installed.
+
+| Method | Best of six, four openings | Mean excess log cost | Best under the time cap | Mean excess log cost |
+|---|---:|---:|---:|---:|
+| Dream after the gate | 4/9 | 0.005136 | 4/9 | 0.005136 |
+| Challenger without the gate | 1/9 | 0.007304 | 2/9 | 0.007088 |
+| Grid | 4/9 | 0.005136 | 4/9 | 0.005136 |
+| Coordinate descent | 3/9 | 0.005892 | 3/9 | 0.006660 |
+| Uniform random | 31.1% | 0.005322 | 28.9% | 0.005742 |
+
+The time cap is four times each block's anchor measurement. It excludes
+build, setup and unrecorded overhead. This retrospective comparison
+uses previously studied cards. A fair prospective GPU comparison and
+a serving advantage over grid search remain open.
+
+## 2026-12-26 · Testing the first empty worker take
+
+V68 tested the hypothesis from the [two-client G1 veto](#2026-12-26--g1-veto-at-two-clients).
+A dedicated CPU process ran Qwen3.5-0.8B Q4_K_M with native recurrent
+GGML, 16 slots and two CPU threads. The inputs were two 149-token copy
+prompts or one true singleton. We used wave 14 with seed 44021 and wave 1
+with seed 44117, each in both A B AA and B A AA order. Each block used
+a fresh worker. Seed and wave location remain coupled. The earlier G1
+wave 1 veto used a different seed. This tests the admission mechanism,
+without reproducing the A6000 workload or establishing a hardware limit.
+
+After an empty first worker take a producer submitted the raw second
+command after the requested delay. Both original controls continued
+normally. B waited for a notification for at most 2 ms and could start
+one more take within that window. Worker wakeup can overshoot the
+timeout. The measurements distinguish queue insertion, removal, rendering
+and ready jobs on the same monotonic clock. Tokenization happens on
+dequeue. A late natural take gives no evidence that the tokenized job
+was available earlier.
+
+| Requested delay | Group restored | Both tail times lower | Trials with a loss | Median admission time B |
+|---|---:|---:|---:|---:|
+| 0 ms | 4/4 | 0/4 | 4/4 | 0.369 ms |
+| 1 ms | 4/4 | 2/4 | 2/4 | 1.404 ms |
+| 2 ms | 0/4 | 1/4 | 3/4 | 2.267 ms |
+| 4 ms | 0/4 | 1/4 | 3/4 | 2.106 ms |
+| Singleton | ineligible | 1/4 | 3/4 | 2.087 ms |
+
+Admission time runs from the first empty take to the return of that
+initial poll. First-token and terminal times run from worker entry for
+the leader and queue insertion for the follower. For these small groups
+p95 is the maximum. A loss in either time or throughput against the
+stronger control, an overrun on an attempted retry, changed output or
+an incorrect answer triggers rejection. Both tail times also had to
+improve with grouping at a common delay across both orders and seeds.
+
+**Rejected.** All 108 responses in 60 waves passed grading, matched
+their controls and accounted for 12,960 emitted token IDs including
+stop tokens. Native calls and counters confirmed eight paired prefills
+of 298 rows. The leading request waited longer than both controls in
+all eight. Five lost throughput. Three of four singletons regressed
+in at least one time. The median admission times for the two singleton
+controls were 0.0035 and 0.0038 ms. CPU timings here are noisy diagnostic
+observations. They cannot establish 35B service performance. Stop and
+cancellation races were checked separately with protocol tests.
+
+### Forecast check
+
+After inspecting the first block we froze a simple forecast at 02:08:01
+UTC, 33 seconds before starting seed 44117. Both orders of that seed
+were reserved for scoring. The intervening reversed order of seed 44021
+was excluded from this forecast. The ten outcomes share one CPU. They
+are not ten independent device studies.
+
+| Event | Brier score | Direction correct |
+|---|---:|---:|
+| Pair restored | 0.1111 | 10/10 |
+| Lower worst first-token time | 0.2778 | 5/10 |
+| Throughput preserved | 0.3111 | 4/10 |
+| All cell checks and required recovery | 0.1444 | 9/10 |
+
+A constant 50% forecast has Brier score 0.25, lower is better. The two
+singletons cannot form a pair. Always predicting rejection also gets
+9/10 for the last event. The mechanism was predictable in this setup.
+Neither TTFT nor throughput forecasts beat the constant reference.
+No observation was used to weaken the independent Watcher. The linked
+journal reproduced the rejection without further generation.
+
+## 2026-12-26 · Two ready requests on separate contexts
+
+V69 followed the [failed retry](#2026-12-26--testing-the-first-empty-worker-take).
+In the fixed 21-study G1 history, the 55-token request got its first
+token sooner and the 26-token request later than both controls in 41 of
+42 HTTP orders. The pattern held in both orders on 17 distinct device
+fingerprints. This observation does not identify which request reached
+the worker first.
+
+The [CPU study](GENERATIONS.md#testing-parallel-contexts-and-forecast-selection)
+therefore crossed both submission directions for two **already rendered**
+requests. It used the real Qwen3.5-0.8B Q4_K_M model on two logical CPUs.
+A and X (the second control AA) used two threads, ordered prefill and joint
+greedy decoding. Four treatments used two single-thread contexts borrowing
+the model with separate recurrent state. S serialized both phases, P
+overlapped prefill, D overlapped generation, and B did both. There was a
+barrier between decode steps. Changing generation also changes dispatch
+overhead after one request finishes.
+
+Eight seeds crossed two submission directions and two orders of the
+six measurements (ABXSPD and DPSBAX). A cell is one such block.
+Both controls had to be matched on each first and final pick, elapsed
+time and output rate, with some gain in first-token time. All replies
+had to be exact. The intervals include Python dispatch after release,
+native decoding and greedy selection through EOS. They exclude startup,
+rendering and clearing state. Overlapping host calls do not prove
+simultaneous kernels. There were no HTTP arrivals, new GPUs or 35B runs.
+
+**384/384 answers matched, including all 1,728 token IDs with EOS.**
+None of the four treatments passed any of its 32 cells.
+
+| Treatment | Slower first token at 55 | Slower first token at 26 | Lost pair throughput |
+|---|---:|---:|---:|
+| S | 32 | 32 | 32 |
+| P | 29 | 16 | 28 |
+| D | 32 | 32 | 32 |
+| B | 30 | 17 | 28 |
+
+With 55 submitted first, B cut the 26-token first-pick interval by
+32.0% at the median and raised the 55-token interval by 82.4%. With
+26 submitted first, the 26-token interval rose by 88.9% and the 55-token
+interval by 11.7%. Each figure is the median of 16 ratios to the faster
+control for that request. Submission order does not guarantee execution
+order. Within each seed, 55-first blocks always preceded 26-first blocks.
+Drift may therefore affect the comparison.
+
+Within the split contexts, P reduced elapsed time against S in 32/32
+cells (median 19.1%). B also reduced it against D in 32/32 (21.9%).
+The controls used different threading and batching. Even switching only
+the later decode phase changed measured **earlier** first-token times.
+For example, B vs P showed a median 3.1% reduction at 26. This negative
+control illustrates timing noise and order effects. No causal credit is
+assigned to the later operation.
+
+A [post-hoc bound](../lab/portable_gpu/dream_lanes_diagnosis.py) subtracts
+every nanosecond before B's first decode call for each request. Keeping
+that call's observed duration fixed, the lead request would still miss
+the faster control in 32/32 cells. At 55 first the median minimum
+reduction needed in that call was 44.9%, at 26 first it was 47.0%.
+These figures are CPU requirements under the stated assumption.
+They are neither expected speedups nor hardware limits.
+
+### How well Dream predicted the held-out results
+
+The journal committed training predictions before validation and chose
+a model per event before testing. Four fresh extraction records paired
+with the same short fact supplied 16 held-out cells, each with four
+treatments. These are correlated measurements on one machine.
+The reference uses the smoothed event frequency from training.
+
+| Event | Observed out of 64 | Selected model | Brier error | Constant reference |
+|---|---:|---|---:|---:|
+| Earlier first token at 26 | 16 | Condition on lead | 0.0382 | 0.1877 |
+| Earlier first token at 55 | 3 | Pool directions | 0.0531 | 0.0464 |
+| Throughput preserved | 3 | Pool directions | 0.0594 | 0.0497 |
+| All checks passed | 0 | Pool directions | 0.0100 | 0.0009 |
+
+Only the 26-token signal beat the constant and both always-yes and
+always-no predictions. The other three signals were marked for retirement.
+Always predicting rejection had zero error for the last event.
+
+### Search with the same observations and budget
+
+The four methods replayed the same held-out measurements. Each got
+three probes out of four, both controls and both orders. The comparison
+averages all four common openings within every seed and direction,
+both coordinate orders and all random paths without replacement.
+Each measurement reserved ten seconds, with no reuse of spare time.
+A second comparison charges the recorded wall times through each
+complete probe, including both controls once per order. The clock
+excludes training and setup. This is a replay of CPU work.
+
+| Method | Located a passing arm | Located least-bad arm in 8 s | Located least-bad arm in 3 probes |
+|---|---:|---:|---:|
+| Dream | 0% | 37.50% | 68.75% |
+| Random | 0% | 45.83% | 75.00% |
+| Cyclic grid | 0% | 46.88% | 75.00% |
+| Coordinate search | 0% | 45.31% | 87.50% |
+
+Every path finished within 16 seconds of recorded work. With no passing
+arm, the last two columns measure finding the smallest worst slowdown
+across metrics and orders. Dream's ranking was weaker here than all
+three alternatives. No learned ranking is approved on these results.
+The independent Watcher, the last G1 veto and the original stay in force.
+There is no matching 35B vLLM benchmark on the RTX A6000.
+
+## 2026-12-26 · Two HTTP streams from arrival to completion
+
+**Question.** Does a short request wait in the queue, or has the
+worker already admitted it when it starts processing the other
+prompt? The previous A6000 records could not distinguish these cases.
+We added a diagnostic to the isolated CPU lab. The current service,
+scheduled work, model weights and Watcher thresholds are unchanged.
+
+**Setup.** Qwen3.5-0.8B Q4_K_M on an AMD EPYC 9V74, two CPU threads,
+16 recurrent slots, no prefix reuse. A separate serial GGML process
+checked 12 task identities. Some tasks share prompt text. A second
+process exercised real authenticated loopback HTTP and streaming
+responses, ProductService, the batch worker and the native engine.
+A lab adapter connects service and worker in one process. It polls
+for additional requests when the engine asks. This omits the service
+subprocess pipe and asynchronous input reader. Grouped prompt processing
+was enabled only for the HTTP diagnostic.
+
+The original 44021 and 44117 seeds each supplied copy waves 1 and 14,
+plus the last mixed pair in both submission orders. Each copy prompt
+has 149 tokens, the mixed prompts 55 and 26. The two clients share a
+barrier. They send without a deliberate delay. The order in which the
+client tasks are submitted does not determine server arrival.
+
+**Observer check.** Every run captures common client, service and
+worker receipts plus a digest of every native batch, its actual
+members, slots and output tokens. A and X omit the extra clocks.
+C takes the extra clock readings and discards them. F records them.
+Each arm occupies each position once within each type of workload.
+The observations cover socket acceptance, parsing, service queue,
+initial worker command or join, prompt rendering, admission, native
+prefill and decode, delivery and stream termination. The native
+interval includes the backend call and selection of the next token.
+The first visible output is the first nonempty HTTP content.
+
+**Results.** All **64/64** HTTP answers matched the serial answers
+through the stop token. We verified 3,984 generated token IDs including
+stop tokens, 2,032 native calls and 508 recorded native intervals.
+In all 32 waves both requests reached the worker before the first
+native call. All 16 copy pairs processed both prompts together. The
+two misses seen on the A6000 were not reproduced.
+
+| Observation in F | Minimum | Median | Maximum |
+| --- | ---: | ---: | ---: |
+| 26-token request in the service queue | 0.065 ms | 0.189 ms | 2.234 ms |
+| 55-token prompt processing while the 26-token request was admitted | 374.28 ms | 403.20 ms | 477.10 ms |
+| Share of the 26-token request's first-output time overlapping that processing | 61.49% | 65.68% | 69.86% |
+| Share of the two-copy elapsed time after both first outputs | 80.89% | 83.03% | 84.38% |
+
+There are four observations per row. Overlap is measured from the
+shared clock. It does not estimate savings from changing order.
+The 26-token request was already admitted during the entire other
+prefill in all four mixed traces. It arrived first in 10 of the 16
+mixed runs across all arms. The 55-token prompt was processed first
+and produced text first in 16 of 16. The 26-token answer finished
+first in 16 of 16. The two answers have different output lengths.
+
+**Limits and feedback.** Only three of eight blocks had the same
+arrival, admission and native path in all four arms. In two blocks
+the slots and native route changed. In another three only the
+arrival and admission differed. Dream declined an overall observer
+cost estimate. It cannot infer a performance improvement from the
+three matching blocks. Even the controls have common receipt costs.
+
+After the run, Dream compared predictions by arrival, shorter input
+and longer input. Choosing on one seed and scoring on the other
+selected longer for first output and shorter for completion in
+both directions. The rules also fit all 16 mixed observations when
+fixed in advance of scoring. This is a retrospective check on one
+CPU with repeated tasks. It gives no evidence that a learned policy
+would outperform those fixed rules on a new device. Dream kept 14
+distinct combinations of task, order and admission for a controlled
+worker comparison. The proposed comparison has not run. No deployment,
+G2 qualification, new 35B measurement or matched vLLM run.
+
+See [offline replay](GENERATIONS.md#replaying-the-two-stream-diagnostic).
+
+## 2026-12-26 · First content and stream completion
+
+The same task can start later and finish earlier. Dream now tests
+the assumption that a first-token delay carries through to completion.
+This is a post-hoc diagnostic on the existing Qwen3.5-35B-A3B Q4_K_M
+RTX A6000 archive. It cannot change a qualification.
+
+The extractor reopened 21 pinned G1 transfers on 18 devices. It
+regraded 13,356 responses and recomputed metrics. One early verdict
+only recorded mixed percentiles. Its original observations were
+available for regrading. Each of the 168 two-copy waves and 42 final
+mixed pairs matched by position, task key, prompt digest, answer
+digest and both token counts across A, B and AA. That yields 420 G1
+requests with two comparisons apiece. A and AA were the original
+worker. B was a G1 candidate.
+
+The HTTP benchmark shares a barrier start. It records the first
+nonempty content and the end of the stream. Their difference includes
+transport and downstream work. There are no matching stamps for each
+worker take, prompt computation or server flush. Client times alone
+cannot identify which operation caused a difference.
+
+### Two simultaneous 149-token requests
+
+Within each order the 95th percentile of eight observations is the
+maximum. Take the smaller control maximum separately for first content
+and for completion. Holding the other observations fixed gives the
+minimum reductions below. Each pair of numbers follows request order.
+These bounds describe the actual gate, which does not require beating
+both controls on every individual task.
+
+| Wave | Earlier first content needed (ms) | Earlier completion needed (ms) | Remaining completion excess if only the first excess carries through (ms) |
+| --- | ---: | ---: | ---: |
+| 1, earlier study | 0 / 0.50 | 12.45 / 25.03 | 12.45 / 24.53 |
+| 14, latest study | 4.39 / 0 | 24.70 / 11.36 | 20.31 / 11.36 |
+
+Both waves ran A, B, AA with seed 44021. The two requests were
+processed separately in these two cases. The other 166 observations
+had joint prompt processing. Only two boards exhibited a miss and
+order and seed are coupled. The intervention in the last column is
+arithmetic. No new service run has shown that these reductions are
+possible. Neither wave can be repaired by changing only one answer.
+
+### Predicting when the 55 and 26 token answers finish
+
+In 41 of 42 final mixed pairs, 55 started sooner and 26 started later
+than both controls. All 41 short requests spent less time from first
+content to completion than either control. Of these 41, 21 finished
+earlier than both, 10 later than both and 10 between them. The 55
+finished earlier than both in 25 cases. The mixed p95 always used all
+18 observations per arm, including the preceding 16 requests.
+
+Dream uses the measured first difference and a control duration
+to forecast the difference in end time. The primary error is mean
+absolute error divided per task by that control duration. Percentages
+below describe errors. They are **not speedups**.
+
+| Requests | No end change | Carry first difference | Median end difference | Carry plus median residual | Nested choice |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 26 | 3.69% | 36.26% | 3.73% | 3.15% | 4.04% |
+| 55 | 4.24% | 20.09% | 4.22% | 3.63% | 3.76% |
+| Joint 149 | 6.35% | 5.80% | 1.91% | 3.07% | 1.91% |
+
+An outer fold removes all measurements of one device. The other
+devices supply medians per board, then the median across boards.
+Inner folds remove one additional training device when choosing among
+the four predictors. Both orders and both references are evaluated
+separately. Each device has equal weight in the final score. The
+separate 149 cases left one training device for each held device.
+All four such folds abstained from fitting. The fallback predicts
+unchanged duration. Across the 216 other folds, the selection procedure
+lost to an unchanged forecast on the 26-token task. Selecting the best
+column in hindsight would overstate performance. No selector is promoted.
+
+[Replay the diagnostic](GENERATIONS.md#replaying-the-endpoint-diagnostic).
+No new GPU trial, matched vLLM measurement, change to serving, or G2.
+
+## 2026-12-26 · Direct state update and paired prompt cost
+
+**Decision.** Dream selected the only CPU tile that beat the repeated
+original in every isolated V77 comparison. The direct 32-row loop
+then missed the timing gate in 15 of 16 comparisons. Neither the
+loop nor its performance forecast was adopted.
+
+The test used Qwen3.5-0.8B Q4_K_M on EPYC 9V74, two CPU workers,
+16 slots and eight ready requests. Each of three resident processes
+used the same two cores. The controller suspended the other processes
+during a wave. Stock A and X bracketed candidate C in both orders.
+The model stayed loaded. No prefix state carried between jobs.
+Every process checked 30 individual references on new tasks. Four
+separate waves per process captured the complete serialized state for
+all eight slots immediately after prefill. The 32 lengths and SHA-256
+digests matched across all three engines, covering 658,140,896 bytes
+per engine. The other 16 waves per process had no state capture.
+All 480 answers passed through the end token, including 160 produced
+by the modified engine.
+
+The generated function writes the actual state and scores. The
+instrumented dispatch recorded 10,368 direct chunks in the timed
+candidate waves and 11,520 original chunks during decode. Two
+disjoint masks account for all eight chunks in each of 18 layers.
+The signed scope covers F32, scalar gates, one snapshot, 128 columns,
+16 heads, 26 or 55 input tokens and one or two active streams.
+Other shapes take the original function. The decode fallback was
+observed. The test did not cover every other fallback shape.
+
+The first six jobs used three 26-token pairs. The last two ran
+separately (S) or jointly (J), in both orders on two held-out panels.
+Each entry below is a median of four observations. Throughput counts
+40 visible output tokens over the whole engine wave. The last three
+columns time the first output in slot 6 from the end of the third
+pair. These are engine measurements with no HTTP transport.
+
+| Length and layout | A tok/s | C tok/s | X tok/s | A ms | C ms | X ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 26 S | 17.37 | 16.86 | 14.58 | 173.75 | 239.25 | 252.98 |
+| 26 J | 16.84 | 17.25 | 18.39 | 300.25 | 369.22 | 264.10 |
+| 55 S | 14.76 | 15.26 | 14.78 | 403.31 | 318.18 | 356.50 |
+| 55 J | 13.24 | 15.71 | 17.23 | 689.69 | 614.40 | 589.94 |
+
+Each comparison requires strictly lower elapsed time and no loss
+on any of 23 clocks against each control. These cover elapsed time,
+first and final output for every job, the latest first and last
+completion and the last two jobs relative to the six-job boundary.
+C completed faster than both in six cases, slower than both in five,
+and between them in five. The only complete pass was 26 S on the
+first panel in the original order. In one 26 J cell slot 6 took
+436.09 ms against 265.38 and 258.86 ms. The throughput medians
+cannot qualify the candidate.
+
+The frozen forecast projected the prior operation ratios onto
+archived prompt work, with other costs fixed. It predicted 0.53%
+to 0.56% lower elapsed time. The geometric mean of control times
+was used only to score predictions. Mean absolute log error was
+0.074819 against 0.074809 for no change. Median slower-to-faster
+control ratio was 1.06564.
+
+**Post-hoc control check.** The difference between the two stock
+times exceeded the predicted effect in every cell. Each original
+control also passed exactly once when the roles were relabeled.
+The candidate always occupied the middle position. Relabeling is
+a sensitivity check and cannot establish a probability or cause.
+Future independent experiments should rotate the candidate as well.
+
+**Archived A6000 evidence.** The earlier Qwen3.5-35B-A3B Q4_K_M
+7+9 capture contains two 110-row pairs and one 55-row single per
+seed. Mean summed kernel time for a pair exceeded the single by
+10.680 and 10.886 ms. The routed type 12 MMQ kernel contributed
+2.792 and 2.938 ms of that difference. Holding all other costs
+fixed, making all MMQ work including stream-K fixup free on both
+sides would still leave 3.601 and 3.600 ms. Even allowing distinct
+fractional savings for each of 56 kernel symbols, with a shared
+fraction on both sides, at least three symbols must improve to close
+the gap. With savings confined to the paired side only, type 12
+alone would need to save more than 72.06% and 73.14% of its time.
+These calculations concern a fixed trace, with no change in routing,
+overlap or dispatch.
+
+**Post-hoc equal work check.** Within each seed, add the recorded
+tail2 single and compare paired costs with sums of two distinct
+observed singles. The two 26-row singles from 7+9 enter this pool
+once. They are shared references for 2+14 and mixed16. Across the
+observed combinations, 55-token pairs used 9.96 to 11.03 ms more
+kernel time than one single and 22.16 to 23.33 ms less than two.
+The corresponding ranges for 26 tokens were 6.16 to 7.27 ms more
+and 16.51 to 17.93 ms less. These are different prompts across
+arrival patterns. They do not measure a change in client latency,
+throughput or vLLM performance. No new GPU study or G2.
+
+## 2026-12-26 · Gated Delta Net and search cost
+
+The V76 difference combined two effects. A paired prompt does more
+work than one prompt and may also use the workers differently. V77
+compared it both with the first single and with both singles together.
+Each of two experiments used a new set of 30 tasks on EPYC 9V74,
+Qwen3.5-0.8B Q4_K_M, 16 slots and two CPU workers. Each checked
+30 serial references and 192 outputs through the end token.
+
+**Worker clocks.** For the 18 Gated Delta Net layers per target call
+the profiler recorded entry, exit from the initial barrier, end of
+work, thread CPU time during work and the exact head assignment.
+Entry spread, initial setup and barrier intervals, work intervals and
+end spread sum to twice each layer span. Active CPU time is measured
+inside the work intervals and includes scheduling. The outer barrier
+release is outside this span. All 12 comparisons had higher paired
+CPU cost than the first single. Median active CPU fractions of the
+two-worker span were 97.50% at 26 and 97.51% at 55. Each ratio below
+is a median across six matched cases.
+
+| Length | Paired span / first single | Paired span / both singles | Paired CPU / both singles |
+|---|---:|---:|---:|
+| 26 | 1.979 | 0.998 | 1.012 |
+| 55 | 1.689 | 0.851 | 0.867 |
+
+The predictor used the prior median log ratio of joint to serial
+work per length. It fitted a common multiplier on the first panel
+with two prior panels at half effect. The multiplier fell to 0.06858.
+Mean absolute log errors on the remaining eight comparisons were
+0.12062 for the fitted multiplier, 0.11441 for no change, 0.21667
+for full transfer, 0.16456 for half transfer and 0.07771 using only
+the first local panel. Dream retired this multiplier. The earlier
+and newer profiling boundaries differ. The comparison cannot isolate
+why the older effect failed to transfer.
+
+**Generated CPU experiment.** Active execution dominated all 12
+comparisons. The next experiment tiled the state update within each
+token on the observed scalar gate, one snapshot, 128 columns and
+16 heads. Each thread ran the original in place, then repeated the
+original and six generated implementations in a separate buffer.
+All seven runs had to match every attention score and state byte.
+Each chunk rotated the order with layer and chunk number. The second
+pass reversed that order and the two target requests. Timers included
+the state copy and computation, excluding clearing and byte checks.
+The measured inputs were warm. The original supplied every answer.
+
+| Rows per tile | Lower CPU time out of 24 | Median ratio to repeated original | Worst ratio |
+|---|---:|---:|---:|
+| 1 | 1 | 1.1368 | 1.1893 |
+| 4 | 1 | 1.0560 | 1.1168 |
+| 8 | 21 | 0.9720 | 1.0831 |
+| 16 | 21 | 0.9410 | 1.0817 |
+| 32 | 24 | 0.9310 | 0.9659 |
+| 64 | 23 | 0.9401 | 1.0072 |
+
+Only tile 32 survived all four shapes, three panels and two orders.
+The 24 comparisons share inputs and hardware. No uninstrumented
+first-token, end-to-end or throughput result follows from this test.
+
+**Search replay.** For each shape, Dream uses only its completed
+forward probes from earlier panels. It takes two low historical
+mean ratios and explores a least tried tile. The fixed starting
+order already includes tile 32. The frozen policy repeats that order.
+Each rule chooses once on the forward times. An unseen reverse sweep
+of the same tasks scores that choice. Each policy pays for the
+original and three probes. The second replay also limits search
+time to four original CPU costs per block. A timeout uses the
+remaining allowance and returns no result. Random expectations
+enumerate 20 subsets or 120 orders per block. Excess is the average
+additional thread time over the best affordable reverse action.
+Hits are out of 12 cases. Durations are milliseconds.
+
+| Rule | Hits at equal count | Excess | Hits with CPU cap | Excess |
+|---|---:|---:|---:|---:|
+| Dream | 6 | 1.095 | 4 | 2.159 |
+| Frozen | 7 | 0.901 | 2 | 4.394 |
+| Grid | 1 | 2.159 | 3 | 2.044 |
+| Local search | 3 | 2.481 | 2 | 3.222 |
+| Uniform expectation | 3.95 | 1.536 | 3.37 | 2.146 |
+
+Dream's excess per panel was 0.190, 0.540 and 2.555 ms by count,
+and 3.383, 0.540 and 2.555 ms with the cap. No consistent learning
+advantage. No search policy was promoted. The budgets cover measured
+kernel CPU cost in replay, excluding builds, setup, shared validation
+and any billed GPU time.
+
+**Separate A6000 check.** Two Gated Delta Net symbols accounted for
+5,760 of 369,399 archived 35B launches. Their share of summed kernel
+duration was 5.178% overall, 4.803% in prefill and 5.965% in the
+captured decode prefix of up to eight steps. At 7+9 the 110-row
+calls used 1.402 and 1.403 ms more Gated Delta Net time than 55 rows.
+If only the paired operation were free and all other costs stayed
+fixed, the paired total would still exceed a single by 7.748 and
+7.962 ms. Prompt identities differ. The comparison of 52 and 26 rows
+also changes arrivals. No new GPU run, HTTP timing or vLLM comparison.
+
+## 2026-12-26 · Two cold prompts in fixed slots
+
+V75 could not hold the two head requests fixed across HTTP runs. V76
+moved this question to the engine on an EPYC 9V74, two CPU threads,
+Qwen3.5-0.8B Q4_K_M and 16 slots. All eight jobs were ready at entry.
+Three pairs of 26-token prompts occupied slots 0 through 5. The same
+two jobs then occupied slots 6 and 7 in both orders. Their prompt
+lengths were either both 26 or both 55. Each of three disjoint panels
+used ten tasks. Two serial controls A and X bracketed separate trials
+of serial S and joint J execution. All 30 reference answers on each
+build and all 384 stock and 192 instrumented outputs passed, including
+the token sequence and end marker. The profiling runs have separate
+clocks. This study did not measure HTTP latency.
+
+Medians below are milliseconds from the end of the third pair to the
+first visible output in slot 6. Each row has six matched comparisons.
+The ratio column is the median of within-comparison ratios.
+
+| Prompt length | A | X | S | J | J / faster control |
+|---|---:|---:|---:|---:|---:|
+| 26 | 190.11 | 182.20 | 197.99 | 353.86 | 1.94 |
+| 55 | 356.93 | 351.51 | 373.15 | 727.75 | 2.08 |
+
+J delayed the leader against both controls in all 12 comparisons.
+Slot 7 saw earlier output than the faster control in five of six
+short and one of six long comparisons. The prediction that both
+prompts would consistently finish prefill earlier failed.
+
+Dream froze a choice per length after panel one. It predicted half
+the observed log ratios after a previous transfer failure. Each
+ratio uses the faster control for that metric. Score each action by
+its worst ratio across both orders and seven endpoints. These cover
+first output and completion of each target after the third pair,
+the last first output and last completion across all eight requests
+from engine entry, and total elapsed time at fixed output length.
+A clear requires no loss and strictly lower elapsed time in each order.
+
+| Held-out selection for 26 and 55 | Best available action out of four cases | Mean excess worst ratio | Clears |
+|---|---:|---:|---:|
+| Dream and fixed SS | 4 | 0% | 0 |
+| Fixed SJ | 2 | 33.85% | 0 |
+| Fixed JS | 2 | 36.95% | 0 |
+| Fixed JJ | 0 | 70.80% | 0 |
+| Uniform expectation over all four | 2 | 35.40% | 0 |
+
+Each replay policy gets eight fitting slots, eight evaluation slots
+and the same 24 controls. The full stock archive includes all 16
+evaluation slots across actions. Each slot has a 60-second limit and
+two threads. This compares choices at equal trial counts. Wall time
+varies. There was no live equal-cost GPU race. Dream tied the serial
+grid choice, which repeats the control behavior. Mean absolute log
+error over 112 held-out values was 0.11213 against 0.13221 for zero
+change and 0.13353 for full transfer. Positive rescaling alone cannot
+change this ranking. The two test panels share a task family and the
+measurements within each panel are correlated. No ranking update.
+
+On a separate profiled build, 36 of 228 calls had node timing.
+Thread zero includes synchronization and attributes fused operations
+to their head. Coverage was at least 99.11%. Q4_K 1024 by 3584 was
+the largest group in all 12 joint calls. Removing its entire time
+from the joint call while holding other times fixed would still have
+missed the first serial call in 11 cases. One counterexample means
+the universal claim failed.
+
+A subsequent conditional calculation paired 14 matrix groups by
+type, dimensions, rows per stream and operation count. Allow any
+fractional saving per group, equal on both paths. With other times
+frozen, each group closes at most max(0, joint time minus first
+serial time). Even that sum leaves 17.1 to 52.5 ms at length 26 and
+43.6 to 114.9 ms at length 55. Pair-specific changes and interactions
+are outside this calculation. GATED_DELTA_NET contributed the largest
+positive difference among the remaining operations in 12 of 12 cases.
+That observation motivates profiling. It does not establish a cause.
+
+A separate replay of the archived A6000 35B 7+9 trace found 2.79
+and 2.94 ms more device time per 39 launches of the same MMQ kernel
+for 110 versus 55 rows across two seeds. Prompt identity and first
+output were uncontrolled. The 52 versus 26 comparison also changes
+arrivals. No new GPU run, vLLM comparison, promotion or G2.
+
+## 2026-12-26 · Sharing the fourth prompt call
+
+Dream used the prior arrival diagnosis to select an earlier admission
+experiment. The new lab adapter implements the intervention. A first
+attempt stopped in J because the poll or occupancy check was incomplete.
+The exact failed subcondition was not recorded. No full response archive
+survived that attempt and it contributes no training data or time values.
+Its consumed claim and failure remain in the journal. Each completed
+wave in the revised fixture has a separate receipt.
+
+The second fixture used 37 new five-digit answers and fresh 26- and
+55-token inputs. The serial check passed 37/37. In all 24 waves, 384/384
+streamed responses matched the reference token IDs through EOS, the
+expected text and token counts. These are repeated executions of 37
+tasks. All arms ran with two threads, 16 independent cold KV streams,
+Qwen3.5-0.8B Q4_K_M on an EPYC 9V74, loopback HTTP, the native engine
+and the V74 in-process lab transport. All 356 model calls were checked
+independently, including 172 cold pairs.
+
+All arms require the first seven requests in the FIFO before engine
+start. The initial synchronization is inside the client clocks. Nine
+more requests start on the first native call signal. Each control
+(A and X) uses stock grouping. E polls and prepares the waiting suffix
+after three pairs. T also admits the first compatible follower and
+computes the remaining leader and that follower separately. J shares
+that call. None waits for new work at the decision boundary. T and J
+both declined a mismatched width and a matching request whose next
+slot was already occupied. No resident state was moved.
+
+### What transferred
+
+Fit and transfer each have 16 distinct inputs, two submission orders,
+and two controls per order. The first seven include four 26-token and
+three 55-token requests. The nine followers each have 55 tokens. The
+two negative geometries are separate. Pairs in the rows below are
+measured in submission directions 0 and 1. Times are milliseconds
+from each client's send to first nonempty SSE content. We show the
+maximum among the initial seven, preserving all client costs.
+
+| Arm | Fit, last leader TTFT | Transfer, last leader TTFT | Worst timing loss on transfer |
+|---|---:|---:|---:|
+| A | 1654 / 1745 | 1686 / 1379 | control |
+| X | 1690 / 2082 | 1410 / 1457 | control |
+| E | 1656 / 1450 | 1613 / 1511 | 14.42% |
+| T | 1889 / 1723 | 1896 / 1510 | 34.45% |
+| J | 2035 / 2248 | 2007 / 2275 | 65.04% |
+
+The loss uses the largest ratio to the faster control on each of
+seven endpoints and both directions. Endpoints are worst first
+content and DONE times within each cohort and overall, plus elapsed
+time from first send to final DONE with 80 visible output tokens.
+All three alternatives failed. Control durations themselves differed
+by 0.09% to 29.63% within blocks. No timing was noise-adjusted.
+
+E shortened median follower queue time against both controls in
+4/4 comparisons. J started computation for the FIFO head earlier
+than E and both controls in 2/4. J saved one call versus T in 4/4
+but delayed the last leader's first content in 4/4. The post-hoc
+breakdown found the joint call longer than the first separate call
+by 191 to 410 ms. It completed both prompts sooner within the call
+span in 3/4 comparisons. The native emission callback followed the
+joint return by less than 0.4 ms. Actual FIFO identities differed
+between J and T in every comparison. This is diagnostic evidence.
+
+### Search with equal slots
+
+All methods receive six fit slots and four held-out slots (two of
+three options in both orders), 60 seconds maximum per slot, plus
+eight shared controls. The fit choice was recorded before the first
+held-out wave completed. The comparison replays complete observations.
+Actual time spent varies. No equal-cost claim on paid hardware follows.
+
+| Method | Opened | Excess worst ratio over best available |
+|---|---|---:|
+| Dream | E and T | 0% |
+| Endpoint grid | E and J | 0% |
+| Coordinate forward | E and T | 0% |
+| Coordinate reverse | J and T | 17.50% |
+| Uniform random | all three pairs in expectation | 5.83% |
+
+The forecast of per-order, per-axis log ratios had mean absolute error
+0.12508. Half the change gave 0.11860 and assuming no change gave
+0.11602. Dream abstained from transferring the forecast. One held-out
+panel on one CPU does not establish a general advantage. There is no
+new A6000 or vLLM measurement. No Watcher or serving change.
+
+[Replay the experiment](GENERATIONS.md#replaying-the-cross-cohort-study)
+
+## 2026-12-26 · Where nine followers wait
+
+### What changed after the failed digit probes
+
+The previous short-copy tasks produced 620 failures. Dream required an
+exact quality preflight before authorizing a diagnostic. The first
+enrolled template passed two separate eight-task panels. It asks for
+a number directly on the short input and queries a labeled record on
+the longer input. Each crosses 26 and 55 input tokens with one and
+five target digits. The design holds back all 18 test prompts. One
+wrong reference ends the study. A failure during measurement stops
+the sweep and cannot trigger reselection. The new tasks do not
+retroactively change earlier grades.
+
+### Actual local HTTP and model execution
+
+A dedicated CPU process ran Qwen3.5-0.8B Q4_K_M with two threads on
+EPYC 9V74, greedy output, cold KV and 16 independent streams. It
+connected an authenticated loopback HTTP server, ProductService, the
+batch worker, GgmlBridge and the native engine. A private in-process
+adapter polled joins on bridge admission and relayed worker frames.
+The production subprocess pipe and GPU path were outside this test.
+The server was shut down after each wave.
+
+All 18 serial answers passed. Each of 272 streamed HTTP answers matched
+the serial token ids, exact text, EOS, prompt and usage counts. These
+are repeated executions of 18 prompts. A and X omit per-call timing
+and row extraction. F adds both, S additionally splits the cold pairs.
+Splitting can also change the traversal order. The two mirrored schedules
+each contain a final-style 55/26 pair, 16 simultaneous clients and the
+same sixteen split into seven followed by nine. The nine start only after
+the first seven FIFO insertions and the first native call entry signal.
+Client order is observed, never inferred from submission order.
+
+The table reports separate medians in milliseconds for the four control
+waves per load. TTFT starts at the individual client send and ends at
+the first nonempty SSE content. The queue interval ends at dispatch to
+the adapter. The engine interval starts when the bridge hands over the
+job and ends at its first pick. The columns are not additive.
+
+| Clients | Queue | Adapter to admission | Engine | TTFT |
+|---|---:|---:|---:|---:|
+| All 16 together | 7.48 | 2.73 | 1354.58 | 1984.75 |
+| First seven | 2.65 | 0.91 | 973.15 | 986.73 |
+| Nine followers | 1717.13 | 1.99 | 1264.70 | 2894.68 |
+| Separate pair | 1.81 | 1.00 | 415.54 | 424.03 |
+
+### Predictions and counterexamples
+
+* The median adapter-to-admission interval rose with delayed arrival in
+  only three of eight matched comparisons.
+* Splitting pairs delayed the latest first content for the five-digit
+  and one-digit 55-token requests as a group against all three grouped
+  paths in two of four comparisons. Against F alone it did so in four.
+* Five-digit targets had later median last content than one-digit
+  targets in 32 of 32 comparisons within input length. Wording and
+  positions vary, and the same prompts recur across arms.
+
+The independent checker reconstructed 172 native calls in twelve
+instrumented waves, including 78 shared calls. The post-hoc breakdown
+intersects each request's wait with the serial native timeline.
+In both fully instrumented grouped 7+9 waves, the median follower
+spent most of its wait overlapping **other** prompt calls, 81.8%
+and 85.8%. Its own shared call counts as its own batch. A shared
+interval contributes once to machine time and may overlap multiple
+individual waits. These fractions are not recoverable speedups.
+There is no new G2, serving rule, Watcher change or matched vLLM run.
+
+[Replay the HTTP diagnostic](GENERATIONS.md#replaying-the-http-diagnostic)
+
+## 2026-12-26 · Which clocks must change?
+
+### What the RTX A6000 measurements rule out
+
+The [clock bounds](../lab/portable_gpu/dream_wave_limits.py) reuse all
+52 vetoed 35B candidates from 18 studies. Hold token counts and the
+last 55/26 pair fixed. At rank 18 of 18, one late response suffices to
+breach either p95. For each of the first 16, add its finish time to the
+last wave duration to obtain a lower bound on total time. If the
+resulting upper bound on throughput misses the faster control, that
+response must change too. Use the actual historical throughput contract
+and preserve both orders. Check copy gates independently.
+
+* 49 attempts required earlier clocks from the first 16. In 41 attempts,
+  all five 55-token cases had to improve in at least one order.
+* 29 attempts had a blocker elsewhere in the mixed wave even allowing all
+  five 55-token cases to change arbitrarily. Including copy gates leaves
+  all 52 blocked. Four additional older attempts also remain blocked.
+* 50 attempts missed a copy gate and 47 missed both families.
+  The bound states a necessary condition on observed outputs. A change to
+  one shared call may move many clocks together.
+
+The [grouping replay](../lab/portable_gpu/dream_wave_archive.py) compares
+two controls using G1. Subtract cumulative worker counters at the boundary
+of the first mixed wave. Verify 16 completions, 62 picks, one FIFO drain,
+no fallback, and a unique solution for omitted pair lengths. Counters do
+not reveal which requests shared a call. Of 112 paired periods, 47 differ
+only in 31-token pairing, 17 only in 26, 8 in both, 40 in neither. Other
+load, arrival and scheduling effects remain possible.
+
+The primary 31-token contrast uses the latest finish among the five
+55-token inputs. The median of per-card medians, less grouped minus more
+grouped, was +12.09 ms across 42 periods and 15 cards. Ten cards favored
+more grouping. Dropping one card gives +10.52 to +13.01 ms. Identically
+grouped controls show 13.98 ms median absolute variation on 16 cards.
+Five separate periods on two earlier cards gave −6.15 ms. The apparent
+advantage reverses. This retrospective association cannot authorize a change.
+
+### Predicting pairing mistakes
+
+The [forecast](../lab/portable_gpu/dream_wave_forecast.py) sees one
+request or several at the initial FIFO drain. It cannot see future gaps,
+lengths or the answer. Each card contributes one vote. A global rate with
+a half-count prior supplies two prior votes in each queue category.
+Brier scores below compare depth against the pooled forecast. Lower is
+better. Each primary card is left out in turn. Both earlier cards are
+held out from fitting, though the archives have been examined before.
+
+| Missing pair | Main, 208 control waves | Separate, 16 waves |
+|---|---:|---:|
+| 31 | 0.24284 vs 0.24193 | 0.25840 vs 0.25144 |
+| 26 | 0.10962 vs 0.11242 | 0.01648 vs 0.02225 |
+
+The separate set contains zero missed 26-token pairs. Neither target
+survived the directional and device checks. Dream abstains.
+
+### Isolating shared work locally
+
+A new CPU worker ran Qwen3.5-0.8B Q4_K_M with two threads, 16 streams,
+greedy decoding, empty state and pair grouping enabled for this study.
+Two input profiles match the token lengths of the archived first waves.
+The engine received all jobs together. A and X retain the delivery clocks
+only. P measures cold batches, D measures later steps, F observes both.
+R splits the last eligible 31-token pair, S the 26-token pair and U both.
+They change the grouping and the order in which single inputs run.
+Shared calls count once. Short copies cross input lengths 26 and 55 with
+one and five expected digits at widths 4, 8 and 16. Wording and position
+also vary. The short probes do not reproduce the HTTP copy workload.
+
+Across 152 waves, 488 of 1172 answers passed.
+0 waves differed from at least one control in token
+or stop identity. Repeated facts, directions and prompts are correlated.
+In 2/4 full mixed blocks all three splits delayed the latest first
+pick among the 55-token inputs. In 0/4, shared decode alone exceeded half
+the latest 55-token completion time. None of these CPU timings predicts
+a 35B speedup. The mixed waves had 32 factual and 32 arithmetic errors,
+including repeats. Every short digit-copy probe failed. Of 620 responses,
+490 reached the output limit and 130 ended in a different format. The
+instrument therefore failed to isolate answer length. The archived clocks
+remain descriptive. Future probes need a separate quality preflight.
+The independent reviewer accounts for the first unpaired prompt being
+reserved until the final prefill, as in the cold engine path.
+
+### Equal-budget offline replay
+
+The [transfer model](../lab/portable_gpu/dream_wave_meta.py) learns two
+main effects and half the observed interaction in log cost. Cost is the
+worst ratio to the faster control across both orders, overall first and
+last delivery, those maxima for the five long prompts and elapsed time.
+Different outputs invalidate an option. All methods receive the first
+profile's four configurations in both directions. Each nominates two
+before scoring on the second profile, for four target slots with a
+30-second limit each. The eight A/X slots are shared across both profiles.
+Unused time buys no more trials. This is a fixed-slot CPU replay. Actual
+runtime varies. There is no matched live GPU search here.
+
+| Two choices | Excess cost over the best of four |
+|---|---:|
+| Shrunk interaction | 0.000% |
+| Additive model | 0.000% |
+| Full interaction | 0.000% |
+| Uniform random, all six pairs | 1.861% |
+| Fixed grid F/U | 0.000% |
+| First coordinate F/R | 2.674% |
+| First coordinate F/S | 2.674% |
+
+Dream and the fixed grid both included U. Even U's worst timing ratio
+was 1.04776 relative to the faster controls. Dream's mean absolute log
+forecast error was 0.08814 versus 0.09374 for a flat forecast across the
+worst ratios. Its errors in each order alone were larger than flat.
+One target profile on a single processor cannot show general superiority.
+The ranker and Watcher stay unchanged. [Offline replay](GENERATIONS.md#replaying-the-first-wave-study)
+
+## 2026-12-26 · Which mixed wave needs repair?
+
+### Replaying actual 35B attempts
+
+We independently regraded 18 cumulative archives of Qwen3.5-35B-A3B
+Q4_K_M on 16 RTX A6000 cards. Each begins with an accepted local G1.
+Only its **later** attempts are compared here. The 52 vetoed candidates
+had 33,072 HTTP answers in 104 comparisons against two G1 controls.
+Two older, separate archives added four vetoed attempts on two other
+cards, with 2,544 answers. The newest G1 veto on another device remains
+in the parent data only. This is a retrospective diagnosis. There was
+no new rental, 35B measurement, vLLM comparison or service switch.
+
+The mixed test consists of two sequential waves. Its nearest-rank p95
+over 18 requests is rank 18, the maximum. If a member of the first 16
+already exceeds the faster G1 control's p95, changing only the last
+55/26 pair cannot resolve that violation. We also computed a throughput
+ceiling with the last wave's time set to zero, preserving output token
+counts. That ceiling alone ruled out no attempt. Mixed throughput was
+recomputed from requests in all cases. Two comparisons in each set
+predate the mixed throughput gate and retain their original criteria.
+
+| Quantity | Main set | Separate older set |
+|---|---:|---:|
+| Attempts and paired periods | 52 and 104 | 4 and 8 |
+| First wave sets both mixed p95 values | 104 | 8 |
+| Periods losing first-token p95 | 68 | 6 |
+| Periods losing end-to-end p95 | 63 | 7 |
+| Attempts blocked by the first wave in at least one order | 49 | 4 |
+| Attempts blocked by a copy metric at fixed copy timings | 50 | 4 |
+| Attempts blocked by either constraint | 52 | 4 |
+
+Copy checks here include throughput and both p95 metrics at 2, 4, 8,
+16 and aggregate. They give necessary conditions only. The original
+Watcher retains its additional requirements and all existing vetoes.
+At 2 or 4 clients, 38 of the 52 attempts lost at least one of these
+metrics against **both** controls. None of the archived losses becomes
+a win by attributing variation to a control.
+
+### A new target for measurement
+
+In all 63 periods losing mixed end-to-end p95, the slowest response
+belonged to one of the five 55-token prompts in the first wave. This also
+held in all seven such periods on the two separate cards. Of 314 earlier
+responses exceeding the better end-to-end p95, 289 had 55 input tokens.
+For the same request index against the control with the better overall
+p95, median time to first token was 1.35 ms shorter, while the subsequent
+interval was 30.70 ms longer. The medians describe different distributions.
+The interval includes decoding, queueing and delivery.
+
+Substituting only the matched control's first-token time while retaining
+the observed later interval would leave at least one late response in
+61 of those 63 periods. Substituting only the subsequent interval would
+also leave 61 periods with a late response. These arithmetic checks hold
+other events fixed. They do not model scheduling feedback. The test
+templates couple input length, task type and output length. An input
+length is a way to locate the requests, with no causal finding or
+authorization to dispatch on a future answer.
+
+### Testing what transfers
+
+The measured control margin is the absolute A/AA difference divided by
+their sum. It is the relative improvement from the midpoint required
+to reach the better control. Historical medians are formed within each
+card, then across cards. Each order has its own forecast. The two
+orders also change the seed. Original controls for G1 and G1 controls
+for G2 have separate fits. No candidate values enter a margin fit.
+
+On the last card, withheld from all 20 earlier parent studies, the
+per-event model had 0.282 percentage points of mean absolute error
+against 0.281 for pooling. It is withheld. In leave-one-device-out
+replay of G2 attempts, mean error was 0.742 points against 0.786 for
+pooling by metric family, 0.826 for pooling across events and 0.984
+for predicting no spread. The ordering against these baselines survived
+omitting any one card from the score. Errors on the older external cards
+were 0.775 and 0.619 points against pooled 0.787 and 0.713 respectively.
+Dream stores this estimate for diagnosis only. A separate attempt to
+predict a single recurring bottleneck failed across devices. On held-out
+cards the first mechanism selected showed a loss against both controls
+in both orders in 2.98% of trials on average, against 6.99% for a uniform
+choice and 4.17% for always inspecting two-client first-token p95. This ranks
+eight diagnostic questions in a set of rejected attempts. It measures
+neither kernel search performance nor the probability of acceptance.
+
+### Unchanged CPU negative control
+
+Dream committed one new 12-pair test before local inference on two
+logical CPUs of an AMD EPYC 9V74, Qwen3.5-0.8B Q4_K_M. The two leads,
+four positions and directed adjacencies were balanced. All four roles
+used identical stock arithmetic. A, P and X counted process time, context
+switches and faults around the first call. D omitted these counters.
+There were 184 correct responses out of 192. All four roles matched in
+every block. The eight wrong answers were the same Egypt question,
+answered Alexandria instead of Cairo. All were retained.
+
+P lost the leading pick to the faster of A and X in 17/24 blocks,
+including 10/12 with 55 first and 7/12 with 26 first. With three
+exchangeable continuous times an unchanged arm would lose with
+probability 2/3. Exchangeability is a reference assumption. The
+previous lead-specific forecasts scored worse than this simple
+reference in both directions. The slower A/X control used more process
+CPU time in all 24 blocks and had more involuntary context switches in
+11. Relative to D, the median instrumented first pick changed by
++2.00% with 55 first and −1.89% with 26 first. No scheduling cause
+is established. There is no clock correction, exclusion or new
+optimization from this test. [Replay instructions](GENERATIONS.md#replaying-the-control-diagnosis)
+
+## 2026-12-26 · Selective CPU dispatch on new task pairs
+
+Would enabling the generated 24-row implementation only for the short
+prompt help the whole pair? The [earlier CPU trial](#2026-12-26--generated-cpu-matrix-kernels-for-55-and-26-tokens)
+provided a useful prediction only for that shape. Dream retained its
+observed −4.14% first-call change, assigned zero expected savings to the
+unsupported shape and propagated the time saved to later events.
+The [frozen plan](../lab/portable_gpu/results/epyc-selective-plan-20261226.json)
+named S alone. The projected elapsed change was about −1.12% in both directions.
+No result from this test set selected the order.
+
+Qwen3.5-0.8B Q4_K_M ran on two logical CPUs of an AMD EPYC 9V74.
+Each of ten distinct 55-token extraction prompts was paired with a
+different 26-token capital question. Every pair ran with both submission
+directions, each with a five-arm order and its reversal. Each position
+and each directed adjacency occurred four times per direction.
+A and X ran upstream arithmetic in the recompiled backend. The separately
+linked unmodified R checked both directions for every pair. All 40
+reference answers were correct. All 400 other answers matched exactly.
+The [receipts](../lab/portable_gpu/results/epyc-selective-20261226.json)
+record token IDs, native call intervals, elapsed time and dispatch counts.
+The 149-token control and all decode steps stayed on the original code.
+
+| Enabled route | Changed chunks | Blocks passing | Pass in both reversals out of 20 | Throughput losses |
+|---|---:|---:|---:|---:|
+| S, 26 only | 14,720 | 9/40 | 1 | 22 |
+| L, 55 only | 14,720 | 11/40 | 1 | 24 |
+| B, both | 29,440 | 14/40 | 5 | 20 |
+
+The following medians use the faster of A and X separately for each
+metric within each block. Positive means slower. Timing begins after
+tokenization and covers serial prefill and joint decode, without HTTP.
+
+| S, first submitted | First 55 pick | First 26 pick | 26 prefill duration | Pair elapsed |
+|---|---:|---:|---:|---:|
+| 55 | +0.59% | −0.39% | −2.23% | +1.55% |
+| 26 | +4.22% | +0.28% | +0.28% | +0.69% |
+
+Any slower first or final pick, slower pair, lower throughput, absent
+first-pick improvement, wrong or changed answer vetoes the block. The
+[review](../lab/portable_gpu/dream_selective_review.py) computes both
+factorial main effects and the interaction. Neither the midpoint used
+for these estimates nor favorable subsets can overturn a single veto.
+
+### Why the short-call forecast stays out of the ranking
+
+For 55 first, S already lost 12 of 20 leading picks before any changed
+calculation. For seven blocks overall, S shortened the enabled call
+relative to the fastest complete control but lost total elapsed time.
+Two blocks belong to both counts. With 55 first, the median relative
+spread of controls for the 26 call was 14.70%. With 26 first it was
+6.62%. These are matched comparisons. They cannot identify a scheduler,
+thermal or cache effect as the cause.
+
+The original error diagnostic used the A/X midpoint and averaged the two
+ratios for each task and direction before taking absolute error. Across
+tasks the 26-call forecast improved mean absolute error from 10.79 to 9.29
+percentage points with 55 first and from 7.44 to 5.23 with 26 first.
+A sensitivity calculation added after collection kept the faster-control
+denominator used to estimate that forecast. Error then rose from 9.57 to
+11.07 and from 6.64 to 7.31. None of the six nonzero event or call signals
+consistently beat no change under both definitions. The
+[diagnosis](../lab/portable_gpu/dream_selective_meta.py) withholds them,
+records the veto and recommends measuring control variation first.
+
+### Equal probe budget on the same recorded tasks
+
+The [replay](../lab/portable_gpu/dream_selective_search.py) charges two
+controls plus two distinct candidates, each run in four cells, for 16
+slots capped at 10 seconds per task pair. The table averages paths within
+each task, then the ten tasks. A strict hit requires all four cells to pass.
+The diagnostic ranking puts a hit first, then favors preserved quality and
+the smallest worst timing ratio. This second score includes rejected rows.
+
+| Search | Strict hit in two | Best on first | Best in two | Best by 12 s | Mean measured work |
+|---|---:|---:|---:|---:|---:|
+| Dream S then B | 10% | 20% | 70% | 40% | 12.906 s |
+| Random, six ordered paths | 6.67% | 33.33% | 66.67% | 46.67% | 12.931 s |
+| Grid, both axis orders | 0% | 25% | 50% | 30% | 12.921 s |
+| Coordinate, both starts | 0% | 25% | 50% | 30% | 12.921 s |
+
+Coordinate search would add the other change after a correct first
+neighbor improved every clock in every cell. That never happened, so
+its paths coincided with grid search. Only B on one task passed all four
+cells. Independent uniform random paths would find at least as many strict
+hits as Dream with probability 2/3 on these records. The lead also fails
+a leave-one-task-out check. No learned ranking advantage was established.
+
+Work sums measured pair durations, including controls once, and excludes
+reference generation, rendering and training. Equal caps and equal
+deadlines do not imply identical elapsed times. This is a retrospective
+comparison on one CPU and two task templates. There is no unseen-device
+or matched vLLM result, CUDA comparison, HTTP claim, or new 35B G2.
+The A6000 [local G1 veto](#2026-12-26--g1-veto-at-two-clients) remains.
+
+## 2026-12-26 · Generated CPU matrix kernels for 55 and 26 tokens
+
+**V70, rejected.** [The preceding CPU diagnosis](#2026-12-26--two-ready-requests-on-separate-contexts)
+identified the duration of the first call as a barrier. This follow-up kept
+two threads per call. It used the real Qwen3.5-0.8B Q4_K_M model on two
+logical CPUs of an AMD EPYC 9V74. It had no access to the production
+dispatcher. [Recipe and replay](GENERATIONS.md#replaying-the-native-cpu-study)
+cover exact source and library requirements.
+
+### Profile and intervention
+
+The profiler recorded thread-zero host intervals including ordinary graph
+barriers. Q4_K matrix multiplications accounted for 46.2–50.5% of the
+first prefill for 55 and 26 tokens across four traces. The most expensive
+shape had 1,024 inputs and 3,584 outputs in each trace. It accounted for
+27.7% at the median. Two traces at 149 tokens verified the hotspot beyond
+the target sizes. An execution check kept that length on the original path.
+
+The generator changed the row tiling of the AVX-512 Q4_K by Q8_K
+multiply in GGML. It reused the exact upstream arithmetic, changed the
+number of accumulators and passed any remainder to the upstream routine.
+The existing backend handles 24 complete rows for the 26-token input
+and 52 for the 55-token input. The final two and three rows keep their
+existing path. Dispatch requires the measured inner and output dimensions,
+the matching stride, a 448-column chunk and an eligible complete row count.
+
+The first candidates used 4, 8 and 12 rows instead of the usual 16.
+Neither 4 nor 8 won a single timing comparison. The 12-row candidate
+won 11/16 comparisons for the shorter multiply and 1/16 for the longer
+one. Dream rejected a uniform switch. The bounded extension doubled
+the promising width to fill all 24 rows in one pass. This was the only
+extension. Each timing was five calls on generated matrix inputs.
+All variants had to match the unmodified library byte for byte,
+including untouched output regions. The screen and validation covered
+56 distinct cases including negative controls and 930,944 output values.
+
+| New inputs, both orders | Earlier candidate, 12 rows | New candidate, 24 rows |
+|---|---:|---:|
+| 24 complete rows, wins over both controls | 6/16 and 12/16 | 13/16 and 15/16 |
+| 24 complete rows, median time change | +2.89% and −6.85% | −15.38% and −17.19% |
+| 52 complete rows, wins over both controls | 6/16 and 2/16 | 13/16 and 13/16 |
+| 52 complete rows, median time change | +1.80% and +4.70% | −8.33% and −3.71% |
+
+On the 12-row retest, frozen forecasts of beating both controls had
+Brier errors of 0.2375 and 0.2125 against 0.25 for an even chance.
+The new width entered validation with an uninformative prior. It met
+the faster-median and strict-majority requirements in each order and
+was selected for both shapes.
+
+### Transfer to real CPU requests
+
+Six fresh extraction inputs paired with three different factual questions
+crossed both submission directions and both orders. The starting direction
+alternated across seeds. Two controls A and X ran the upstream arithmetic
+in the same recompiled backend. The separate unmodified reference R
+checked answer identity. R contributed no timing advantage or penalty.
+B exercised exactly 17,664 accelerated chunk calls in the two prefills,
+368 per request. There were no accelerated decode steps.
+
+| First prefill call | Predicted median change | Observed median change | Beat both controls | Mean absolute error vs no change |
+|---|---:|---:|---:|---:|
+| 26 tokens | −4.24% | −4.14% | 18/24 | 6.80 vs 8.41 percentage points |
+| 55 tokens | −1.75% | +0.40% | 11/24 | 8.70 vs 8.19 percentage points |
+
+The prediction scaled each isolated change by its share of total time.
+It includes the original handling of leftover rows in that share.
+The longer call failed to transfer. With the long request submitted
+first, the median change in pair elapsed time was −0.76%. With the short
+one first it was +1.08%. Pair throughput regressed in 12 of 24 blocks.
+
+**7 of 24 blocks passed all checks.** All 676 token IDs including EOS
+agreed with R for the corresponding requests. Only **130/156** replies
+were correct. In each of A, B and X, 40/48 were correct. R scored
+10/12. The small model repeatedly gave “Napoli” for Italy’s capital.
+All 26 wrong replies stayed in the grading. There were no new answer
+changes. The failure should prompt a separate model-quality check before
+any future timing claim. It cannot be excused by the reference failing too.
+
+This is host timing from release of pre-rendered inputs to greedy picks.
+There is no new 35B service result, G2, or comparison against vLLM.
+The separate [matched-search study](#search-with-the-same-observations-and-budget)
+still governs conclusions about search quality.
+
+## 2026-12-26 — Holding worker admission fixed
+
+V81 replays all 14 distinct admissions from the [HTTP traces](#2026-12-26--two-http-streams-from-arrival-to-completion)
+through the in-process worker on an EPYC 9V74 with two CPU threads,
+Qwen3.5-0.8B Q4_K_M and fresh sequence state. The two requests are
+present initially or the second is released on the first join poll.
+There is no simulated network delay. Each case rotates a single
+intervention B among two stock controls A and X. Each family uses all
+six orders. The eight mixed cases repeat two orders. Each comparison
+holds slots and subsequent decode inputs fixed, including native picks
+and EOS. All 84 answers in 42 waves passed against the serial reference.
+There were 4,536 token IDs including EOS and 2,334 native calls.
+
+We time from the worker batch call to its first nonempty frame and
+terminal frame per request. Throughput divides non-EOS tokens by time
+to the last terminal. A case must beat both controls on throughput
+without worsening either time for either request at the worker or
+engine. All cases must pass. These are diagnostic times inside the
+worker. They exclude client transport and HTTP queuing.
+
+| Intervention | Earlier first frame for slot 0 vs both | Earlier first frame for slot 1 vs both | Higher throughput vs both | All checks vs both |
+|---|---:|---:|---:|---:|
+| Process 26 before 55 | 8/8 | 0/8 | 4/8 | 0/8 |
+| Split the joint 149 + 149 call | 6/6 | 4/6 | 4/6 | 3/6 |
+
+For 55/26, the median shift in first output across the two contrasts per
+case was −384.73 ms for 26 and +159.48 ms for 55. The 55-token request
+lost to both controls every time. Median end times moved by −44.27 ms
+and −43.94 ms respectively. The two contrasts share one candidate and
+the cases reuse prompts. Neither a confidence interval nor a prediction
+of GPU latency follows from this sample.
+
+Before collecting B, Dream forecast the cost of swapping prompts using
+the duration of the other request's prefill on the other seed in V80.
+Mean absolute errors for first output were 76.15 and 95.74 ms, against
+379.69 and 196.74 ms assuming no change. At the end, predicting no shift
+was better for both requests on both seeds. Errors were 98.64 and
+108.94 ms against 386.76 and 243.19 ms carrying the predicted first
+shift through to completion. The equal-length split did not support
+that rule on both seeds. Dream retires both scheduling changes.
+
+**Search replay.** For the [previous CPU tile panel](#search-with-the-same-observations-and-budget),
+a new controller learns per shape whether to use its own cost history or
+give the other shapes one prior vote together. It updates absolute forecast
+errors only for probes paid for and completed after each round. The
+reverse pass stays hidden until scoring. Under the four-control-time
+ceiling the controller used pooled costs for 3/12 decisions and tied
+the original Dream at 4/12 hits and **2.159 ms mean excess per case**.
+Grid achieved 3 hits and 2.044 ms, local search 2 and 3.222 ms, and
+uniform random search an expected 3.37 and 2.146 ms. At equal count
+it tied Dream at 6 hits and 1.095 ms. Frozen search had 7 and 0.901 ms.
+This retrospective extension uses previously examined CPU timings.
+It supplies neither fresh hardware validation nor a case for promotion.
+
+**Separate A6000 evidence.** The two joint decode steps after 55 then
+26 input tokens align with the first two after the joint 298-row
+prefill for each of two seeds in the 35B CUPTI archive. Each pair
+has the same ordered list of 1,757 kernel names and launch geometries.
+Summed durations are not elapsed service time. The workloads use
+different prompts and the capture does not identify expert IDs.
+
+| Seed and step | Mixed minus copy, all kernels (µs) | Fused Q4_K experts (µs) | Q5_K experts (µs) |
+|---|---:|---:|---:|
+| 44021 / 1 | 579.990 | 455.393 | 216.925 |
+| 44021 / 2 | 509.521 | 331.909 | 182.047 |
+| 44117 / 1 | 366.506 | 416.577 | 182.210 |
+| 44117 / 2 | 354.643 | 329.183 | 182.529 |
+
+Each expert column covers 40 launches per step. Other kernels offset
+some of the difference. The Q4_K contribution led all four contrasts.
+Dream generated the corresponding two-row fused specialization with
+shared Q8 loads and signed sums across rows and gate/up projections.
+A second factor requests two-way K loop unrolling. NVCC 12.8.93 compiled
+the baseline, reuse, unroll and combined arms for SM86. Device text
+differed in all four. Register counts were 56, 56, 80 and 90 with no
+reported spills. The extracted arithmetic passed 131,072 bitwise
+host comparisons under signed DP4A emulation. This excludes warp
+reduction, device memory safety, activation functions and GPU timing.
+The inherited two-row load requires even row counts or proven padding.
+No binary was loaded. The next controlled question concerns overlap of
+expert IDs across the two tokens. No new GPU study, G2 or vLLM result.
+
+## 2026-12-26 — Paired expert predictions and address checks
+
+V82 examined the original Qwen3.5-35B-A3B Q4_K_M descriptor prefix.
+It identifies 40 layers with Q4_K up and gate tensors of shape
+2048 × 512 × 256 and Q5_K down tensors of shape 512 × 2048 × 256.
+The model uses eight experts per token. In all eight decode steps
+from the [paired profile](#2026-12-26--holding-worker-admission-fixed),
+40 top-k launches each precede one Q4_K and one Q5_K launch.
+The source indicates an ID stride of 256 integers. CUPTI did not
+record the arguments, weights, IDs or overlap between the tokens.
+
+### A prediction that can fail
+
+At each of 40 positions we subtract the copy kernel duration from the
+55/26 kernel duration. Given the Q4_K difference, predict the following
+Q5_K difference. Fit a Theil–Sen slope and median intercept on the
+other seed at the same decode step. Keep all ties and positions.
+Competing predictions use the training median, training values at the
+same position, top-k timing, and nine cyclic shifts of the Q4_K
+differences by multiples of four. The shifts preserve the attention
+cadence. This retrospective test used a known aggregate difference.
+
+| Held seed and step | Paired MAE (µs) | Median | Same position | Top-k | Best shift |
+|---|---:|---:|---:|---:|---:|
+| 44021 / 1 | 0.604 | 1.217 | 1.393 | 1.186 | 1.317 |
+| 44021 / 2 | 0.633 | 1.222 | 1.263 | 3.197 | 1.226 |
+| 44117 / 1 | 0.734 | 1.310 | 1.393 | 1.133 | 1.297 |
+| 44117 / 2 | 0.759 | 1.262 | 1.263 | 1.339 | 1.297 |
+
+We then averaged the predictions from the other seed's two fits
+without retraining. The target was the one two-token step in each
+archived 2+14 wave. An extra control predicted zero change. Relative
+to the first unused copy step, mean absolute errors were 0.888 and
+0.829 µs. The best competing errors were 1.414 and 1.621 µs. The
+paired prediction beat all 13 controls using each of six copy steps
+as a reference and in six within-copy contrasts. Only two 2+14 target
+waves exist. All comparisons use one card. The estimates require a
+Q4_K observation. They neither identify the cause nor predict a new
+kernel's speed. Dream retains a diagnostic for this capture and graph
+only. It abstains outside the common training range. No search policy
+or serving setting changed.
+
+### Testing the address hypothesis
+
+The pinned Q4_K SM86 units from V81 were linked separately into
+four isolated CUDA executables. After removing an unused CPU dispatcher
+requiring ggml, the exact device text of each original specialization
+was still present once in its executable. No device executable ran.
+
+On EPYC 9V74, host transcriptions under address and undefined behavior
+sanitizers exercised both rows and both tokens. A synchronous XOR tree
+substituted for warp shuffles. The fixture used 512 output rows, 2048
+input columns, disjoint or overlapping physical IDs across the 256
+slots, native-style and padded strides, with and without biases.
+Inputs were synthetic. Independent integer dot products with exact
+power-of-two scales bounded intermediate magnitudes below 2^24.
+Projection bits had to agree, and fused SwiGLU also had to meet
+2e-7 absolute plus 5e-7 relative tolerance against a double precision
+reference. All arms had to match each other bit for bit.
+
+Across eight processes, 786,432 output values and 18,912 guard values
+passed. Giving identical weights different physical addresses preserved
+the results at 0, 4 and 8 shared IDs. Rotating the second token's IDs
+changed every one of its eight slots. A separate four-process check
+reassigned the weights and biases of the high IDs to a different
+expert. Exactly eight, four and zero second-token slots changed at
+the respective overlap levels, with the low-ID control unchanged.
+These checks cover the CPU transcription. They do not model execution
+order, cache behavior, physical addresses on the card, CUDA fast math,
+the shared-expert path or the original 35B weights.
+
+The next diagnostic pairs the Q5_K down projection with the Q4_K
+candidate under the same recorded assignments. There is no new G2,
+throughput or TTFT result, or matched vLLM comparison.
+
+## 2026-12-26 · When a better estimate buys the same four probes
+
+V83 tested the [paired expert forecast](#2026-12-26--paired-expert-predictions-and-address-checks)
+on a larger section of the same single A6000 capture. A fixed sequence
+of top-k, quantization, Q4_K, quantization, Q5_K and reduction appeared
+1,236 times at the two-token geometry. Larger decode calls contained
+eight exact copies of the 1,757-launch sequence. Their positions do
+not reveal the actual requests or expert IDs. Timings can overlap.
+
+We froze all eleven comparisons before scoring. Two compare adjacent
+7+9 batches, one compares adjacent sequences within 2+14, and eight
+reuse those and other sequences with a fixed copy reference. The latter
+are sensitivity checks. The predictor trained on the other seed's two
+55/26 versus copy contrasts. Its mean absolute Q5_K error was 0.863
+and 0.829 µs on 7+9, against 1.562 and 1.577 µs for the best of 13
+alternatives. On 2+14 it reached 0.854 versus 1.676 µs. It had the
+lowest error in all eleven comparisons. All results are retrospective.
+
+### Did the forecast change the search?
+
+After that analysis, we froze a separate diagnostic replay. Every
+rule gets the same training panels, current Q4_K and top-k timings
+and four distinct Q5_K inspections among 40 positions. Lower is
+better. Each cell gives the mean gap in ns between the largest Q5_K
+time increase anywhere and the largest one found. We averaged all
+grid offsets and local starts, and used the exact expectation for
+uniform sampling without replacement.
+
+| Workload | Meta selector | Raw Q4_K | Random | Grid | Local |
+|---|---:|---:|---:|---:|---:|
+| 7+9, two pairs | 176 | 176 | 1,943.83 | 1,962.15 | 2,015.66 |
+| 2+14, one pair | 0 | 0 | 1,174.52 | 1,186.30 | 1,612.58 |
+| Eight sensitivity checks | 0 | 0 | 2,273.00 | 2,092.07 | 2,846.18 |
+
+Dream compared the paired model and the historical position model
+by training on one source panel and scoring on the other, both ways.
+It always chose the paired rule. The positive slope preserved the
+order of Q4_K throughout. The four selected positions were identical
+to the raw Q4_K ranking every time. One 7+9 comparison missed the
+largest increase by 352 ns. Dream retired this selector and kept
+the timing diagnostic scoped to the archived graph. This comparison
+charges labels only. The [CPU tile search](#search-with-the-same-observations-and-budget)
+and an equal-cost race on unseen hardware are separate questions.
+
+### Sharing a weight fragment across two tokens
+
+The lab generator now specializes both expert projections for
+two tokens and eight distinct expert IDs per token. A warp looks
+for the same physical ID at any rank on the peer token. On a
+match, one warp owns the even row and the other owns the odd row.
+Each computes both tokens using the same decoded weights. Each
+result goes to its own token and original rank. With no match
+each warp computes both rows for its own token.
+
+The first SM86 build allocated 16 and 8 stack bytes for Q4 and Q5.
+One bounded compiler response replaced a lane-indexed store with
+two constant-index stores. Both frames fell to zero. Register counts
+went from 48/48 to 48/40. Device text for the four control kernels
+was unchanged. Both builds linked, neither ran on a GPU.
+
+The CPU experiment exercised single-token processing, Q4 sharing,
+Q5 sharing and both changes together. Six synthetic routes included
+0, 4 and 8 shared IDs, reordered ranks, different logical assignments
+for Q4 and Q5 and an asymmetric three-match pair. The host control
+uses the unpaired branch of the transcription. We checked 1,081,344
+FP32 outputs and 6,144 Q8 blocks, including the scale, signed sum,
+codes, guards and per-rank visit counts. Every byte matched. The
+Q4 reference uses the prior verified host fusion. Q5 starts from
+independent unpacked integer operands and reproduces FP32 lane order.
+
+At four shared IDs the paired branch used 786,432 inner loop visits
+per enabled projection instead of 1,048,576. The counters measure
+loop iterations, leaving memory traffic, contention and elapsed time
+unknown. Device rank matching, warp operations, fast math, actual 35B
+assignments and end-to-end effects require a separate measurement.
+No service setting changed. G2 remains open. There is no matched vLLM
+result for this study.
+
+## 2026-12-26 · Which experts actually overlap in a two-token decode?
+
+**V84, CPU only.** The previous [candidate](#2026-12-26--when-a-better-estimate-buys-the-same-four-probes)
+can share weight decoding when two tokens select the same expert.
+The 35B trace records launch timings without IDs. To observe ranks,
+we read 186 contiguous ranges from the same pinned Qwen3.5-35B-A3B
+Q4_K_M revision and used its verified descriptor prefix. The private
+GGUF contains all three global tensors and the first four complete
+blocks in their original order, three recurrent and one attention
+block. The counts in the header change to 76 tensors and four layers.
+The excerpt is 3,073,228,608 bytes. The local machine never downloaded
+or verified the whole 22 GB file in this study.
+
+We verified the complete rendered prompts and reference answer IDs,
+including EOS, against the saved A6000 digests. We forced the recorded
+answer prefixes into the CPU graph. No answer from this shortened
+network was used to steer the next step. For each of two seeds we
+observed two shared steps of 55/26, two of copy2 and one of the
+initial pair from 2+14. The last GPU comparison uses batch 11,
+after the other prompts had entered. The CPU test isolates the pair.
+
+| Two-request workload | Block observations | Shared IDs / available | Same rank | No matches |
+|---|---:|---:|---:|---:|
+| 55/26 | 16 | 21 / 128 | 3 | 5 |
+| Copy, 149/149 | 16 | 100 / 128 | 50 | 0 |
+| First pair from 2+14 | 8 | 44 / 64 | 22 | 0 |
+
+Only the active eight entries in each 256-entry ID row are meaningful.
+The observer checked their order against the router logits, checked
+the normalized probabilities and required the same tensor and IDs
+at the Q4 gate, Q4 up and Q5 down operations. The 20 output vectors
+had identical digests with and without observation. Exchanging the
+two sequences exchanged all 40 sets of intermediate results exactly.
+Two identical inputs selected identical expert IDs at all 16 checks.
+
+### Comparing the observations to the old profile
+
+We froze the expected directions before reading CPU assignments.
+Each row compares the first four block positions only. The first
+number is the excess count of shared IDs on CPU for copy. The last
+two columns are the summed kernel-duration differences in the old
+A6000 profile, other workload minus copy. Positive means slower.
+
+| Seed | Other workload and step | Extra shared IDs | Q4 (µs) | Q5 (µs) |
+|---|---|---:|---:|---:|
+| 44021 | 55/26 first | 27 | 53.760 | 27.264 |
+| 44021 | 55/26 second | 20 | 35.937 | 18.496 |
+| 44117 | 55/26 first | 20 | 42.527 | 17.856 |
+| 44117 | 55/26 second | 6 | 23.135 | 11.936 |
+| 44021 | 2+14 first | 10 | 22.052 | 10.544 |
+| 44117 | 2+14 first | 7 | 15.168 | 0.097 |
+
+All six contrasts have the predicted signs. The last Q5 difference
+is only 97 ns. Two seeds, one GPU, reused controls and different
+backends leave the cause open. No CUDA assignment is known. Most
+shared IDs on 55/26 occur at different ranks, and five observations
+offer no reuse at all. Any unconditional matching cost matters there.
+
+### A veto and a bounded correction
+
+A sanitized CPU transcription of the generated arithmetic used
+the actual layer inputs and weights. Four variants covered neither
+projection, Q4 alone, Q5 alone and both. Intermediate bits and the
+per-rank counters matched the expected paths. The independent
+integer and FP32 reconstruction checked 1,310,720 Q5 output values,
+15,360 Q8 blocks and the final weighted sums. This covers the host
+transcription, including its rounding order. CUDA execution remains
+untested.
+
+Dream next isolated expert addresses in a separate native GGML graph.
+The three arms retained the original IDs, separated shared IDs at
+different ranks by cloning their weights, or shifted both rows by
+97 positions. The three arms agreed with each other, yet **all 160
+stage pairs differed** from the observed CPU model. Every timing
+was rejected. The loader used CPU_REPACK with Q4_K 8×8 storage in
+all three processes. The isolated graph had used plain Q4 storage.
+An untimed intervention restored the native storage and associated
+Q4 dispatch while keeping Q5, the inputs and the graph fixed. All
+160 stage pairs then matched. The timing veto stands.
+
+### Does the second prompt affect the first stream?
+
+A further comparison showed that the original first copy request
+and the same request paired with its duplicate had identical ranks
+but different logit digests. We therefore varied the second prompt
+and its forced continuation separately, holding the first request
+fixed. Each cell ran twice in reverse order from cleared contexts,
+with flash attention enabled and disabled separately. The repeated
+observations agreed exactly. Both settings reproduced the original
+four first-stream logit digests.
+
+Changing only the forced continuation left the first stream unchanged.
+Changing the second prompt produced the same differences as changing
+both. The last recurrent output and attention input norm agreed.
+The first observed difference on these decode steps was the attention
+residual in block four. The maximum absolute logit difference was
+0.06507. All recorded top-eight ranks and argmax tokens stayed the
+same. The recorded values agreed across the two attention settings.
+The origin of the difference could be earlier during prefill. The
+limited CPU evidence cannot establish a cache defect or a change to
+answer quality. Dream requests a separate joint versus serial prefill
+check before any serving recommendation.
+
+**G2 remains open.** No new service benchmark, TTFT, output throughput,
+accuracy result or matched vLLM comparison was produced.
+
+## 2026-12-26 · Which prefill operation changes the first request?
+
+**V85, CPU only.** Dream followed the companion anomaly in V84. The
+first stream and both forced continuations were fixed. We replaced
+only the second prompt, and compared serial with joint prefill. The
+copy prompts were 149 tokens each. The 55/26 intervention joined
+the first 26 tokens of each and then processed the remaining 29.
+It does not reproduce the archived GPU schedule. As in V84 we ran
+four original blocks, with no free generation or quality scoring.
+
+We relinked the native CPU objects and reproduced the stock library
+byte for byte. The first instrumented job failed its final library
+check. Opening the engine had also mapped the original CPU library
+from the llama library directory. The job was discarded in full. A
+context-only check reproduced five loaded libraries instead of four.
+One separate instrumented process used a single private directory
+with all four verified images. It repeated the library check before
+every first prefill. Both CPU threads had to report the same per-expert
+counts and dispatch. The ordinary controls were retained unchanged.
+
+For each of two seeds we tried all eight subsets of three recurrent
+blocks on the copy prompts. At each enabled block the original Q5_K
+expert down projection can use a tiled CPU kernel when at least eight
+tokens select the expert. Disabled blocks fall through to the stock
+vector dot path. No dense, Q4, fourth-block or decode kernels were
+changed. The mixed panels tested both extremes. All 24 instrumented
+paired comparisons and eight reference pairs matched their reversed
+repeats. All instrumented reference endpoints agreed with the original
+process. The independent audit also checked 20 V84 decode hashes.
+
+### Does the count predict the exact affected rank?
+
+Before observation we predicted a bit difference at each first-stream
+token and rank whose expert switched sides of eight between the two
+prompts. We tested the first three blocks only while the inputs to
+the projection, IDs, router weights and preceding projections agreed.
+A changed downstream input disqualifies that block for localization.
+
+| Native joint path | Positions | Changed | Missed | Spurious |
+|---|---:|---:|---:|---:|
+| Copy 44021, fit | 1192 | 9 | 0 | 0 |
+| Copy 44117, transfer | 1192 | 36 | 0 | 0 |
+| Mixed 44021, transfer | 208 | 56 | 0 | 0 |
+| Mixed 44117, transfer | 208 | 44 | 0 | 0 |
+
+A count rule fitted to copy 44021 alone recovered eight as the unique
+minimum-error threshold among 2 through 17. The source already exposed
+that threshold. This tests recovery of a known rule. On the other
+panels it located all 136 differences among 1,608 positions. Across
+the full, overlapping set of masks, 533 of 35,040 eligible positions
+changed. Eight missed none, with no false positives. Seven and nine
+made 229 and 744 mistakes respectively. These positions share prompts
+and arithmetic. They are not independent samples.
+
+The first observed difference on both native copy panels occurred in
+the first Q5_K down projection. It reached key and value cache rows
+and both decode vectors. Serial prefill removed the companion effect.
+Disabling all three tiled paths also removed it. In the mixed split
+the 56 and 44 changed positions did not change the first stream's two
+forced decode distributions. This says nothing about full answers.
+
+### Stability can hide a change to the original
+
+The four fully disabled cases were invariant to the companion, yet
+three differed from their respective native joint calculation and
+all four differed from serial evaluation on at least one endpoint.
+At seed 44117 two partial masks, 1 and 5, even changed the most likely
+token of the first stream after its second forced input when replacing
+the companion. A retrospective guard saved these examples and requires
+both streams and both references on fresh inputs. No mask was adopted.
+
+The secondary search replay froze the ranking before examining paired
+results. It rewarded the largest retained subset with all observed
+first-stream values stable. The only such subset on both copy panels
+disabled all three paths. Each method saw four distinct paired tests
+including the same initial reference. The first-difference rule and
+coordinate descent both reached it on test four. Grid search reached
+it on test two. Ranking by the first panel reached it on test two of
+the second panel. Uniform search reached it in 90 of 210 possible
+orders. This matched observation counts, excluding setup and training
+costs. There is no demonstrated search lead over the grid, no matched
+GPU cost comparison and no reason to adopt this selection objective.
+
+**G2 remains open.** No new service, vLLM, speed or accuracy result.
+The V84 timing veto remains in force. No CUDA dispatch was inferred.
+
+## 2026-12-26 · Can counting experts by request recover serial arithmetic?
+
+**V86, CPU diagnosis.** The V85 guard rejected a global change to
+the tiled path. We added a private CPU implementation that can apply
+different arithmetic to the two parts of one expert's token group.
+Dream selected a grouping rule from prior ID tables before the new
+measurements. The four original 35B blocks, two fixed continuation
+tokens per stream and stock CPU objects came from the V84 fixture.
+No model weights or serving defaults changed.
+
+We crossed two new copy prompts with two different ones and two new
+55-token extractions with two distinct 26-token questions. These
+eight pairs reuse individual prompts. Each ran in two physical slot
+orders and repeated the original placement in reverse schedule order.
+The 60 ordinary reference rows matched the corresponding instrumented
+observations. The second process recorded 132 rows in all. Counts and
+physical splits from both threads, all expert IDs and cache write
+locations were checked. No repeat or slot drift was observed.
+
+The joint reference counts tokens for both prompts together. The
+minimum rule requires every participating stream to reach eight to
+use the tiled routine. The adaptive rule applies the boundary by
+stream and separates an expert group only if its two active streams
+would choose different routines. Split also separates groups when
+both streams independently reach eight. A short group uses the
+library's vector dot implementation. The compiled wrapper only
+intervenes on the first three Q5_K expert down projections.
+
+### What transferred from the rejected run?
+
+On the old tables, the shared rule would have changed the arithmetic
+of 5,532 routed positions relative to per-stream decisions. Minimum
+would have changed 1,104. Adaptive and split both predicted zero.
+Dream broke this tie by projected expert splits, 105 versus 600,
+and chose adaptive. This was an offline ranking using the previously
+recovered boundary. The proposals themselves were written for the lab.
+
+For the 55/26 intervention the first 26 rows ran together followed
+by the remaining 29. The segmented control kept those lengths but
+ran requests separately. The second serial control processed the
+55-token prompt in one call. Copy controls never needed partitioning.
+The table reports exact pairs against serial with matching segmentation.
+All intermediate values, K/V writes, prompt distributions and both
+forced decode distributions must agree for both requests. Splits
+count physical decisions in one placement over three blocks, not time.
+
+| Rule | Exact copy | Exact mixed | Copy splits | Mixed splits |
+|---|---:|---:|---:|---:|
+| Joint | 0/4 | 0/4 | 0 | 0 |
+| Minimum | 0/4 | 0/4 | 0 | 0 |
+| Adaptive | 0/4 | 2/4 | 217 | 26 |
+| Split | 0/4 | 2/4 | 643 | 30 |
+
+**A partial success and a prediction failure.** Adaptive eliminated
+the observed companion dependence on all eight pairs. The measured
+intermediates in the first three blocks, the input norm of the fourth
+and the K/V writes matched the segmented serial reference. Both
+forced decode steps matched for all streams. In four copy pairs the
+second stream still differed at the final prompt distribution. Two
+mixed pairs differed only at the intermediate output of the first
+26 rows of the longer prompt. All four mixed pairs matched the
+segmented control at the final prompt and both decode steps. None
+matched every endpoint of the unpartitioned serial control. With
+the original joint control, even the most likely token differed at
+one copy prompt endpoint. The excerpt cannot establish the quality
+of full answers. The first unobserved interval runs through block
+four and the output head. The cause inside it remains open.
+
+The unmodified controls matter. Partitioning alone changed the long
+prompt's final distribution in all four mixed pairs, and its two
+subsequent distributions in two pairs. All their argmax choices
+agreed. This is separate from changing the companion prompt.
+
+### Equal observation budget
+
+Every search saw the same joint anchor and one additional setting,
+including the two slot orders and reverse repetition. The oracle
+required an exact segmented match and then minimized physical splits.
+Dream's preselected adaptive setting won this diagnostic in 2/8
+pairs. Grid endpoints chose split, which was exact on the same two
+pairs with eight splits instead of seven per pair. Its score was 0/8
+under the tie-break. The coordinate step chose minimum and scored 0/8.
+Uniform search had two hits across 24 possible second choices.
+Six pairs offered no eligible solution. On fidelity alone adaptive
+and split tied. These correlated observations show no general search
+advantage, paid-time advantage or serving gain.
+
+**G2 remains open.** No new A6000, TTFT, throughput, accuracy or
+matched vLLM result. The Watcher, live settings and recovery path
+remain unchanged.
+
+## 2026-12-26 · Does the number of output rows matter?
+
+**V87, CPU only.** The V86 decision narrowed the remaining error to
+the interval after the last measured attention inputs. This test
+kept all four original Qwen3.5-35B-A3B Q4_K_M blocks, their actual
+input and output weights, the CPU libraries and the V86 adaptive
+expert grouping. The model excerpt omits the later blocks of the
+full model. Two target tokens were forced. This cannot measure
+free generation or the quality of full answers.
+
+### Reciprocal experiment
+
+Two new copy prompts crossed with two others and two new 55-token
+extractions crossed with two 26-token questions. These are eight
+pairs but only eight distinct inputs. The separate reference used
+the same segmentation as the joint call. It processed each 149-token
+copy in one call. Mixed calls kept the first 26 tokens of each
+request and the remaining 29 of the longer request separate. The
+full 55-token serial and unmodified joint calls were additional
+controls.
+
+For each stream, request its final row alone in the adaptive joint
+call, then test the other stream in a fresh context. For the reverse
+intervention, request both the penultimate and final rows of the
+separate reference. Keep the continuation ordinary. The companion
+output and its identity change along with row count. The two
+single-output observations cannot serve a pair in one call.
+
+There were 84 stock and 156 instrumented observations with both slot
+placements and a repeat in reverse order. Every common output matched.
+Neither the physical swap nor the repeat altered the conclusion. On
+both sides of every pair the measured prefix through attention,
+including the first three blocks and K/V writes, matched. The first
+observed change came at `ffn_moe_logits-3`, which scores experts.
+Normalized weights, the combined expert output and final hidden
+norm changed. The measured gate, up, activation, down and shared
+expert branch outputs agreed. The actual eight selected IDs in the
+last block still require a direct observation.
+
+| Workload | First-call distributions changed | Internal differences hidden at output | Matching all endpoints vs segmented serial | Matching all endpoints vs full serial |
+|---|---:|---:|---:|---:|
+| Copy | 4/8 | 4/8 | 1/4 pairs | 1/4 pairs |
+| 55/26 | 2/8 | 6/8 | 2/4 pairs | 0/4 pairs |
+
+The reciprocal control reproduced the measured paths in 16/16
+comparisons. Requesting the selected output alone removed all six
+distribution differences. Requesting two rows in the separate
+control reproduced them. Both forced decode steps and the 29-token
+continuation matched the segmented control. The first-call argmax
+never changed against that control. Against the ordinary joint
+path one copy pair changed argmax at the first forced decode step.
+**Zero of eight adaptive pairs** passed all intermediate comparisons
+against segmented serial. A match at the last logit alone misses
+real differences.
+
+### Failed transfer and equal probe counts
+
+Dream collapsed repeated partners in V86 into eight labels and
+selected a grouping on those data only. It omitted all inputs of
+each seed together during selection. Four beta-smoothed estimates
+competed, pooled, by workload, by logical stream or by both. The
+combined rule won on V86. Its Brier loss on V87 was 0.296875 versus
+0.235 pooled and 0.25 at constant one half. Lower is better. The
+selected rule lost the second held-out group. It was retired even
+though it predicted a useful distinction on the first group.
+Neither of the other groupings can be promoted from these results.
+
+Each diagnostic policy got two extra single-output probes per
+workload on the diagonal pairs, with identical common controls,
+slot swaps and repeats. Success required recovering the original
+separate distribution after a difference. Across four probes Dream
+found one of the three distinct affected inputs, endpoint grid two
+and the coordinate step one. Uniform search averaged 1.5 over all
+six choices per workload. These are replayed diagnostic choices
+at equal request counts. They establish no advantage in service
+speed, paid GPU time or independent statistical trials.
+
+### Hardware scope
+
+The separate post-hoc check verified all twelve older A6000 profiles.
+Both 55/26 tails ran as complete separate prompts. No captured prompt
+sequence matched the synthetic 52 then 29 intervention. Across the
+two sets of mixed16, 2+14 and 7+9 profiles, the 30 two-output prompt
+calls included twelve calls at 55+55, eleven at 31+31, four at 26+26
+and three at 30+30. The 55+55 shape accounts for 1,320 of 2,390
+joint prompt rows. This prioritizes a control by coverage only.
+
+The next isolated comparison must separate router arithmetic from
+the V86 expert rule. There is no identified CPU kernel cause yet,
+no new device test, no matched vLLM result and no G2. The Watcher,
+service configuration and all qualification thresholds are unchanged.
+
+## 2026-12-26 · Can two independent changes restore the serial path?
+
+### A factorial intervention on CPU
+
+V88 tested a hypothesis from V86 and V87 on the first four original
+Qwen3.5-35B-A3B Q4_K_M blocks. One factor chooses expert arithmetic
+by request. The other changes only the final F32 router calculation
+for two requested outputs. A private build checks the matrix and
+input and output bindings and records the decisions of both CPU
+workers. Both requests retain their own last row. No change runs
+during decode. On the full 40-block model the fourth block lacks
+this final output selection. Transfer requires separate evidence.
+
+Twelve fresh prompts formed four crossed pairs at each of three
+shapes. The 55+55 shape was chosen from archived A6000 coverage
+before observing this panel. Test each pair in original slots,
+swapped slots and again in original slots in reverse job order.
+The 84 unmodified worker observations matched their instrumented
+counterparts among 192 observations. Neither repetitions nor swaps
+increase the sample size. Each stream has two forced decode steps.
+
+An exact pair must match both streams at all measured stages for
+the same segmentation, including the early expert values, cache
+writes, attention, ordered router choices, norms, output distributions
+and forced steps. The separate full-prompt check compares final prompt
+distributions and the two forced steps for both streams.
+
+| Tokens | Stock exact | Expert rule only | Router only | Both exact | Both vs full endpoints |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 149 + 149 | 0/4 | 0/4 | 0/4 | 4/4 | 4/4 |
+| 55 + 26 | 0/4 | 0/4 | 0/4 | 4/4 | **0/4** |
+| 55 + 55 | 0/4 | 0/4 | 0/4 | 4/4 | 4/4 |
+
+For the mixed shape, the joint path processes 26 tokens per request
+and then the remaining 29. The separate split control uses the same
+boundaries. The complete reference processes all 55 tokens together
+and the other 26 separately, as in the two archived tail profiles.
+Every combined pair matched the split control. None matched the
+ordinary joint path at all endpoints. No endpoint argmax changed
+against any of the three references. A token-only check would miss
+the four full-prompt failures.
+
+With the early choice fixed, changing the router altered scores,
+normalized weights and final norms in all 48 first-call stream
+comparisons. The top eight expert IDs in rank order never changed.
+The distribution changed in 19 of 48 comparisons. Earlier values,
+the shared branch, remainder and decode were invariant to that
+toggle. The combined path was stable under slot and partner changes.
+These contrasts share inputs and are not independent samples.
+
+### What the learner predicted
+
+The V87 position rule stays retired. On eight prior pairs Dream
+counted matches of the early values with and without per-request
+arithmetic and matches of the head with wide and single-output
+controls. The latter is a proxy. The observed counts were 0, 8,
+0 and 8 in stock, adaptive, wide and single order. After adding
+one success and one failure to each, multiplying the early and
+head probabilities gave 0.01, 0.09, 0.09 and 0.81 for the four
+arms in table order. Dream selected the combination before V88.
+
+Mean squared probability error (Brier loss) was 0.0131 for each
+shape, including held-out 55+55. The smoothed constant from V87
+scored 0.21 and a fixed half scored 0.25. These predictions concern
+exactness under identical segmentation only. No probability of
+successful deployment follows from this small crossed panel.
+
+Each replay policy received stock plus one new setting per pair,
+with identical controls, swaps and repeats. Dream and endpoint
+grid each recovered 12 pairs. A coordinate step on the first
+factor recovered zero. Enumerating all three possible uniform
+choices per pair gives an expectation of four recoveries. This
+ties a simple grid choice and establishes no advantage in GPU
+cost or service performance.
+
+### What still fails
+
+In a post-hoc check, both distinct 55-token prompts changed their
+last distributions under segmentation even in separate execution.
+Only one also changed the distributions at both forced steps.
+The two short prompts matched. Digests of whole arrays of different
+lengths cannot identify the first divergent token. Next isolate
+segmentation on new inputs before considering another joint policy.
+The journal allows a proposal only. No retry, adoption, payment or
+Watcher change follows. There is no fresh 35B service timing, answer
+quality test, matched vLLM comparison or G2 qualification.
+
+## 2026-12-28 · Input pairing for two dense projections
+
+### What changed
+
+V377 uses V375's disjoint per-call times and V367's work bounds to
+target two Q8_0 operations. With two 55-token prompts the pair took
+19.89% of measured whole-wave time. Halving both alone would
+save 9.95% if all other time stayed constant. V377 rotates
+the previous SIMD mapping. One accumulator now carries two input
+positions for one output row. An exact integer path covers the active
+columns with several 2- or 4-row microkernels per call. The smaller
+final tile can duplicate one input in registers but may never write
+the extra result. Dream emits the resulting AVX-512 VNNI C++20 code.
+Three binary choices trade off weight and input reuse, permute packed
+lanes and select the signed-byte compensation operand. The path cost
+is a heuristic. No cache miss or bandwidth counters were collected.
+
+### Which evidence counts
+
+A separate forward solver checks all 319 supported lengths from two
+through 320, including odd widths. The stock code, previous M-only
+implementation, checked and release builds must produce the same scores,
+events and tokens for each request before the timed screen. M denotes
+the previous grouped expert path. Four real Qwen3.5-35B-A3B Q4_K_M
+blocks and the full output head supply inputs. Each timed operation
+replays one real matrix in two CPU threads, including its packing.
+Only a separate engine crossover could measure its effect on delivery.
+The workers have bounded resources, private namespaces, read-only
+inputs and no network, credentials, device or access to the research
+database. No remote model is involved.
+
+Two disjoint panels each contain eight widths and all seven layer
+calls for both shapes. Each program is measured with A B AA and B A AA
+against the existing path. Each B must beat both controls at every
+layer and in each order. Each width must save at least 4% in the median.
+Nominate one program per shape before validation, or none if no program
+passes every training width. No replacements after validation.
+The two builds took 75.926 s. Forty serial processes took
+804.218 s in total, including
+580.680 s of numerical preflight. Peak process RSS was
+4,767,152 KiB. Each program had 38,809,600 output values
+checked across both sets of prepared inputs. The 5,376 timed windows
+account for 92.103 s inside the measured operations and
+93.139 s in their enclosing calls. The latter includes
+the former. All 1,938 checks on corrupted copies were rejected.
+
+### Where the operator lost
+
+Program 3 passed 64/64 calibration comparisons at 4096 to 2048.
+No 2048-to-4096 candidate passed calibration. At validation the
+nominee saved 29.43% in the median across 64 comparisons
+but failed four. Positive values below are time saved against
+the faster matched control. Each row has four layers and two orders.
+
+| Width | Wins | Median | Worst call | Decision |
+| --- | ---: | ---: | ---: | ---: |
+| 27 | 8/8 | 26.01% | 20.80% | OK |
+| 55 | 8/8 | 30.76% | 0.51% | OK |
+| 72 | 5/8 | 20.95% | -74.01% | Veto |
+| 89 | 8/8 | 31.67% | 27.95% | OK |
+| 110 | 8/8 | 29.34% | 25.78% | OK |
+| 147 | 8/8 | 28.59% | 6.74% | OK |
+| 211 | 8/8 | 29.87% | 12.14% | OK |
+| 301 | 7/8 | 30.79% | -3.05% | Veto |
+
+No engine comparison was authorized. Two vetoes cannot be repaired
+under the observed assignment at the lower charge bound. Rebalancing
+could be sufficient for the lower bound in all four cases, but
+that cannot guarantee an actual win. One loss occurred despite
+strictly lower bounded CPU work. Three remain unresolved. V385
+rechecks 1,792 comparisons and 1,344 matched single-factor changes,
+including all settings of the other factors. A change of sign
+outside both control brackets counts only when the raw timing change
+has that sign in both orders. These relationships cannot identify
+cache effects or host interference.
+
+### Can Dream buy better trials?
+
+The original V379 selector held out complete training widths and
+chose the one-step model. In V381 it found 15/16 hits and missed
+2.601 percentage points of strict reward.
+Grid search also found 15/16. Random search found 5,148/5,376,
+averaged over all 336 ordered prefixes per task. The new planner
+also considers omitting every training width in turn, ranks by the
+worst remaining improvement, buys one measurement and then revises
+its plan. Its performance did not justify adoption.
+V382 separately evaluates the value of more history. Require 4%
+median improvement **within each layer** as well as a strict improvement
+in both orders. The additional condition changed none of the 256 binary
+labels. The continuous reward uses the weakest layer median. Its
+magnitude can differ from V381. An arm earns zero on rejection.
+
+| Search | Hits | Missed reward in pp | Capped time to hit in s | s per hit including training | Initial Brier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold ridge | 15/16 | 3.545 | 0.581 | 1.308 | 0.79688 |
+| History A | 15/16 | 2.989 | 0.690 | 2.296 | 0.29020 |
+| History B | 15/16 | 2.121 | 0.609 | 3.039 | 0.26379 |
+| Full ridge | 15/16 | 2.432 | 0.568 | 4.045 | 0.23932 |
+| Group deletion | 15/16 | 2.469 | 0.647 | 3.988 | – |
+| One step | 15/16 | 2.835 | 0.648 | 4.033 | – |
+| Decision tree | 15/16 | 3.285 | 0.648 | 3.959 | – |
+| Fixed | 12/16 | 9.333 | 1.321 | 3.959 | – |
+| Coordinate | 15/16 | 4.254 | 0.581 | 1.311 | – |
+| Grid | 15/16 | 3.545 | 0.581 | 1.308 | – |
+| Random | 5148/5376 | 2.882 | 0.593 | 1.273 | – |
+
+Each target has a limit of three distinct trials and the same
+operator-time ceiling per method. Charge all six enclosing calls of
+every applicable layer. Unfinished actions consume the remaining
+allowance and receive no label. Failures count at the cap when averaging
+time to first success. The cost per hit includes the history acquired
+for that method once, spread over this panel. It excludes builds,
+interpreter and offline fitting. A pool of existing observations may
+cost less to reuse. Forecasts cover all 128 possible actions before
+the first purchase. The two halves are disjoint groups ordered by
+digest. Each model starts fresh for every validation task.
+
+Full history improved pre-purchase errors. It failed the joint
+decision requirement against the other searches and the second
+half-history model across every withheld group. The result remains
+advisory. In a separate retrospective check of V376 the Brier score
+also improved, but full history and cold search both hit 12/16.
+That older panel had already been opened.
+
+V385 also predicted each individual call with linear interpolation
+between adjacent training widths. On 896 calls the mean absolute
+wall saving error was 11.279 percentage points against
+6.381 for the training median. Interpolation produced
+19 false positives and 33 misses on the 128 operator tasks.
+The median produced 26 false positives and 0 misses.
+Neither method can approve code. No new GPU, service, G2 or vLLM
+comparison resulted from these measurements.
+
+## 2026-12-28 · Six-bit projection and the cost of a failed search
+
+### Is a synchronization fix sufficient?
+
+V367 recomputes 1,792 comparisons from the previous isolated Q8 run.
+Each worker's CPU clock contains a bracket around the body. Subtract
+the largest possible charge outside it. Give the candidate free
+preparation, zero launch and synchronization cost and perfect load
+balance on those same two workers. Even then the six losing observations
+of the two nominated programs would require less body charge to win.
+That bound holds at the recorded charge. Frequency, host contention
+and cache misses remain unresolved.
+
+### Can the final projection save time?
+
+For the [Qwen3.5 excerpt](INFERENCE_PROFILE.md) V106 recorded
+7.16 % in the output
+projection for the pair and 32.58 %
+across head work on the earlier mixed case. At half cost and fixed
+other times those figures imply 3.58 %
+and 16.29 % less wall time respectively.
+The head is overrepresented with four blocks. These are planning
+bounds. No extrapolation to the full 35B service is justified.
+
+V368 synthesizes eight C++ implementations of Q6_K by Q8_K for this
+AVX-512 CPU. All use the original weights and preserve reduction order.
+Factors vary the grouping of bit planes, scale expansion and the width
+of integer dot products. They may change neither model answers nor the
+selector's evidence. Each of the 32 tasks uses fresh prepared input.
+The two phases have matching weight hashes and distinct operand hashes.
+Preflight compares the original with both the checked and release builds
+and verifies finite score bits, argmax, guard words and dispatch.
+A live path in this test means the projection executes in a CPU graph
+of four real blocks and its full output head. Timed calls isolate that
+projection including quantization and worker coordination. All results
+remain local to this workload and CPU.
+
+### Frozen projection decisions
+
+No program passed all eight training tasks within either family. Both
+nominations were empty before V371. The second sample therefore tests
+forecast quality only. R is the number of input rows sent to the output
+projection. The original runs for all tasks. R from 2 to 7 also faces
+V107's earlier narrow implementation. A passing task is strictly faster
+than A and AA in both orders, with at least 4% median savings separately
+against each available reference. The Faster columns count individual
+orders. Median and Worst include both orders and each reference.
+They measure time saved against the faster control.
+
+| R | Program | Train tasks | Faster | Median | Worst | New tasks | Faster | Median | Worst |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| 1–7 | 1 | 4/8 | 24/30 | 13.51 % | -74.25 % | 4/8 | 26/30 | 12.11 % | -37.55 % |
+| 1–7 | 2 | 0/8 | 15/30 | 4.30 % | -108.94 % | 1/8 | 17/30 | 11.40 % | -43.06 % |
+| 1–7 | 3 | 0/8 | 15/30 | 3.20 % | -47.27 % | 0/8 | 14/30 | -4.33 % | -40.74 % |
+| 1–7 | 4 | 0/8 | 15/30 | 9.77 % | -97.70 % | 0/8 | 14/30 | -13.51 % | -41.80 % |
+| 1–7 | 5 | 0/8 | 15/30 | 4.60 % | -104.84 % | 1/8 | 16/30 | 7.14 % | -47.71 % |
+| 1–7 | 6 | 0/8 | 13/30 | -5.60 % | -61.10 % | 0/8 | 14/30 | -8.63 % | -33.72 % |
+| 1–7 | 7 | 0/8 | 14/30 | -13.11 % | -65.11 % | 0/8 | 13/30 | -15.25 % | -99.55 % |
+| 1–7 | 8 | 0/8 | 14/30 | -34.29 % | -104.02 % | 0/8 | 13/30 | -22.20 % | -56.30 % |
+| 8–16 | 1 | 7/8 | 15/16 | 13.62 % | -8.25 % | 8/8 | 16/16 | 12.84 % | 5.68 % |
+| 8–16 | 2 | 4/8 | 9/16 | 1.40 % | -25.42 % | 1/8 | 9/16 | 0.18 % | -3.81 % |
+| 8–16 | 3 | 7/8 | 15/16 | 18.27 % | -17.74 % | 8/8 | 16/16 | 6.88 % | 0.63 % |
+| 8–16 | 4 | 4/8 | 11/16 | 10.45 % | -15.04 % | 1/8 | 12/16 | 1.41 % | -11.74 % |
+| 8–16 | 5 | 7/8 | 15/16 | 21.06 % | -14.40 % | 7/8 | 16/16 | 7.36 % | 1.36 % |
+| 8–16 | 6 | 3/8 | 10/16 | 10.01 % | -18.72 % | 1/8 | 10/16 | 1.83 % | -21.49 % |
+| 8–16 | 7 | 3/8 | 9/16 | 5.91 % | -22.08 % | 8/8 | 16/16 | 6.09 % | 3.22 % |
+| 8–16 | 8 | 4/8 | 11/16 | 7.24 % | -24.48 % | 3/8 | 11/16 | 3.01 % | -68.05 % |
+
+Program 1 was the training-only fixed choice for the search comparison.
+The following are all its measurements on the two fresh 55 + 55 panels.
+Times are shown by role, even for the reversed order.
+
+| Set | Order | Reference | A (ms) | B (ms) | AA (ms) | Saved |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Training | A B AA | Original | 42.965 | 21.064 | 42.800 | 50.78 % |
+| Training | B A AA | Original | 43.062 | 20.948 | 43.163 | 51.35 % |
+| Training | A B AA | V107 | 22.750 | 21.334 | 22.505 | 5.21 % |
+| Training | B A AA | V107 | 22.625 | 20.855 | 22.744 | 7.82 % |
+| Forward | A B AA | Original | 42.985 | 20.588 | 44.247 | 52.10 % |
+| Forward | B A AA | Original | 43.763 | 23.658 | 43.773 | 45.94 % |
+| Forward | A B AA | V107 | 22.703 | 21.474 | 23.170 | 5.41 % |
+| Forward | B A AA | V107 | 25.695 | 24.191 | 23.271 | -3.95 % |
+
+The 55-pair holdout changed the conclusion suggested by the direct
+comparison with the original. Program 1 lost to V107 in the reverse
+order. It also missed a previous two-output control on a different
+prompt length. The absolute cost difference to AA in that last
+55-pair comparison is 0.920 ms. This result cannot replace a gate
+over all widths. The time to first token was not measured here.
+
+The inner rule tied grid search on hit rate (12/16 versus 12/16)
+and lost 0.530 percentage points of attainable savings. Both grid
+and the learner without prior experience attained zero regret in this
+particular panel. They reached five hits on seven tasks at new widths
+and seven on nine tasks at familiar widths. The selected ridge policy
+had the same counts. Uniform random search averaged 56.70% over
+5,376 paths. The selected policy fails the comparison and pauses.
+
+### Does a learned search spend its trials better?
+
+V370 freezes the inner selection, training history, budgets, models and
+first actions. The inner folds hold out a full output count at a time.
+Ridge found 12 of 16 opportunities in those folds. V372 evaluates 16
+fresh panels, including R = 5, 6, 11, 13 and 15, which were absent
+during training. A learner sees only the load and its own earlier
+purchases on the current panel. No feedback crosses panels. Each method
+gets up to three purchases. One time unit allows 6 times 110 ms for each
+reference below R = 8, or 6 times 170 ms above that boundary including
+R = 8. Three units form the common time allowance. Each purchase pays
+the measured full calls including both orders, both controls, guard
+checks, preconditioning and any copy. Incomplete purchases withhold
+the label. Loading, preflight and the search computation sit outside
+that experimental budget. Random averages all 336 distinct prefixes.
+
+| Rule | Hit rate | Regret in pp | Trials to hit | Capped time to hit in ms | Total ms per hit | MAE in pp | Brier loss |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| Inner selection | 75.00 % | 0.530 | 1.08 | 1595.80 | 3051.19 | 12.170 | 0.1217 |
+| Ridge regression | 75.00 % | 0.530 | 1.08 | 1595.80 | 3051.19 | 12.170 | 0.1217 |
+| One step | 75.00 % | 0.939 | 1.08 | 1630.97 | 3043.66 | 9.372 | 0.0740 |
+| Planned | 62.50 % | 1.574 | 2.00 | 2286.97 | 3675.84 | 8.952 | 0.0996 |
+| Responses and load | 75.00 % | 0.156 | 1.00 | 1554.98 | 3053.32 | 8.403 | 0.0829 |
+| Uncertainty and cost | 75.00 % | 0.360 | 1.00 | 1554.98 | 3051.36 | 8.741 | 0.1183 |
+| Load | 75.00 % | 0.156 | 1.00 | 1554.98 | 3049.92 | 9.058 | 0.0942 |
+| Static portfolio | 75.00 % | 0.360 | 1.00 | 1554.98 | 3066.78 | 12.940 | 0.1223 |
+| Training sequence | 75.00 % | 0.360 | 1.00 | 1554.98 | 3066.78 | — | — |
+| One training choice | 75.00 % | 0.665 | 1.00 | 1554.98 | 994.69 | — | — |
+| Grid | 75.00 % | 0.000 | 1.00 | 1554.98 | 3063.04 | — | — |
+| Coordinate | 75.00 % | 0.356 | 1.00 | 1554.98 | 3066.68 | — | — |
+| Cold ridge | 75.00 % | 0.000 | 1.00 | 1554.98 | 3063.04 | 12.163 | 0.4222 |
+| Random | 56.70 % | 3.139 | 1.53 | 2346.49 | 4082.42 | — | — |
+
+A hit is a single passing operator on one task. Regret measures lost
+saving versus the best passing arm on that task. A rejected arm has
+zero reward even when the average saving is positive. First-hit
+trial count uses hits only. Capped time charges the full cap for misses.
+Total time per hit includes all attempts. Errors use the raw savings
+or the binary label for completed predictions. No serving claim follows.
+The stricter comparison requires lower regret with no lower hit rate
+and no longer capped time against every simple method, in each family,
+on new and familiar widths and after dropping each width in turn.
+
+### Can measured order be forecast?
+
+The read-only observer froze its 368 forecasts after 8 preflight workers
+and before any forward timing worker. It fitted a convex combination
+of six predictors on training data with width groups held out in turn.
+For each order it predicts a faster, intermediate, slower or tied time
+relative to two controls. The measured counts were
+233, 23, 112
+and 0 respectively. A result between controls remains
+a veto. It does not identify a source of variation. Lower Brier and
+log loss are better. Bias is probability minus observed frequency.
+Average each width separately, then weight widths equally.
+
+| Prediction | Brier | Log loss | Faster bias in pp | Between | Slower | Tie |
+| :-- | --: | --: | --: | --: | --: | --: |
+| by_order | 0.31149 | 0.63482 | -1.04 | 3.37 | -2.81 | 0.48 |
+| by_program | 0.27978 | 0.56455 | -2.71 | 4.16 | -3.27 | 1.82 |
+| by_program_and_order | 0.30068 | 0.61997 | -4.75 | 5.08 | -3.69 | 3.36 |
+| mixture | 0.29376 | 0.58197 | -1.51 | 3.59 | -2.92 | 0.85 |
+| nearby | 0.30247 | 0.59952 | -9.16 | 7.59 | -3.18 | 4.75 |
+| pooled | 0.48982 | 0.82787 | -7.42 | 2.59 | 4.69 | 0.14 |
+| reference | 0.30518 | 0.59528 | -0.75 | 3.22 | -2.72 | 0.24 |
+
+The mixture's Brier loss of 0.29376 exceeded the simpler per-program
+estimate of 0.27978. The mixture also lost on log loss. The precommitted
+rule retires that forecast. This independent observer never voted on
+a qualification or changed the Watcher.
+
+### Which changes repeat?
+
+V374 retains all 644 contrasts and 1,104 matched one-factor changes.
+The signs compare the upper with the lower setting within each order
+and reference. For each of seven effects divide the signed sum by four.
+Allow either control independently for each arm. Count a direction only
+when the entire range and the raw elapsed changes agree across orders
+and references. These ranges quantify sensitivity to the control.
+Thread conflict and reversals among single-factor flips are reported
+separately. Typical means median percentage points across width medians.
+The two-output and 55 + 55 panels are subsets of the narrow family.
+
+| Group | Change | Positive | Negative | Open | Control sensitive | Thread conflict | Reversals | Typical pp |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: |
+| narrow | broadcast | 0 | 10 | 6 | 10 | 1 | 0 | -8.968 |
+| narrow | broadcast × quad_byte | 0 | 0 | 16 | 36 | 0 | — | -0.573 |
+| narrow | nibble | 0 | 8 | 8 | 13 | 2 | 0 | -10.017 |
+| narrow | nibble × broadcast | 0 | 0 | 16 | 33 | 0 | — | -0.180 |
+| narrow | nibble × broadcast × quad_byte | 0 | 0 | 16 | 35 | 0 | — | -0.549 |
+| narrow | nibble × quad_byte | 0 | 0 | 16 | 41 | 0 | — | -0.909 |
+| narrow | quad_byte | 0 | 6 | 10 | 16 | 0 | 0 | -7.102 |
+| wide | broadcast | 1 | 1 | 14 | 21 | 1 | 4 | 0.335 |
+| wide | broadcast × quad_byte | 4 | 1 | 11 | 15 | 0 | — | 2.415 |
+| wide | nibble | 1 | 1 | 14 | 20 | 0 | 6 | -2.996 |
+| wide | nibble × broadcast | 2 | 0 | 14 | 17 | 0 | — | -2.917 |
+| wide | nibble × broadcast × quad_byte | 1 | 1 | 14 | 21 | 0 | — | -1.655 |
+| wide | nibble × quad_byte | 2 | 0 | 14 | 16 | 0 | — | 1.538 |
+| wide | quad_byte | 0 | 8 | 8 | 8 | 0 | 2 | -6.845 |
+| two | broadcast | 0 | 6 | 1 | 0 | 1 | 0 | -15.978 |
+| two | broadcast × quad_byte | 0 | 0 | 7 | 15 | 0 | — | -0.573 |
+| two | nibble | 0 | 4 | 3 | 0 | 2 | 0 | -13.921 |
+| two | nibble × broadcast | 0 | 0 | 7 | 12 | 0 | — | -0.180 |
+| two | nibble × broadcast × quad_byte | 0 | 0 | 7 | 17 | 0 | — | -0.588 |
+| two | nibble × quad_byte | 0 | 0 | 7 | 20 | 0 | — | -0.498 |
+| two | quad_byte | 0 | 2 | 5 | 4 | 0 | 0 | -7.049 |
+| pair55 | broadcast | 0 | 2 | 0 | 0 | 1 | 0 | -16.264 |
+| pair55 | broadcast × quad_byte | 0 | 0 | 2 | 3 | 0 | — | 2.565 |
+| pair55 | nibble | 0 | 1 | 1 | 0 | 0 | 0 | -15.931 |
+| pair55 | nibble × broadcast | 0 | 0 | 2 | 1 | 0 | — | -1.183 |
+| pair55 | nibble × broadcast × quad_byte | 0 | 0 | 2 | 3 | 0 | — | 4.153 |
+| pair55 | nibble × quad_byte | 0 | 0 | 2 | 5 | 0 | — | 4.238 |
+| pair55 | quad_byte | 0 | 0 | 2 | 2 | 0 | 0 | -4.665 |
+
+The sole repeated direction is a disadvantage for broadcasting
+scales in the two 55 + 55 panels. The typical contrast there is
+−16.264 percentage points. The individual matched switches do not
+establish a uniform direct effect. Neither the hardware mechanism
+nor transfer to other inputs or devices is established.
+
+### Whose work precedes the first token?
+
+V375 reuses all 28 instrumented CPU waves in V338, with 100 requests,
+90 model calls and 20,430 graph nodes. Each wave contributes its wall
+time once. For the last client to receive a first token in each wave,
+measure the fraction of that wait before its own prefill begins. The
+table gives the median of those fractions. The other percentages divide
+exclusive prefill work by complete engine wall time for the whole group.
+
+| Load | Waves | Requests | Before own prefill | Three Q8 shapes | Experts | Head |
+| :-- | --: | --: | --: | --: | --: | --: |
+| 55 + 55 | 6 | 12 | 0.04 % | 43.18 % | 22.78 % | 6.57 % |
+| 55 + 26 | 4 | 8 | 64.24 % | 38.26 % | 27.94 % | 6.99 % |
+| Four | 2 | 8 | 35.29 % | 40.84 % | 23.59 % | 8.37 % |
+| Eight | 2 | 16 | 87.85 % | 39.45 % | 25.46 % | 7.88 % |
+| Sixteen | 2 | 32 | 94.28 % | 40.02 % | 26.59 % | 8.62 % |
+| Other lengths | 6 | 12 | 0.05 % | 40.63 % | 24.59 % | 6.73 % |
+
+Before own prefill includes work on other requests. Only a separate
+experiment can establish how much can be removed. In particular,
+changing a queue cannot remove the two simultaneous 55-token requests'
+shared arithmetic. Preserve throughput and exact outputs on every group.
+
+### CPU evidence and recovery
+
+All times in seconds. The full calls include operator time. Preflight
+is part of process wall. The two sets share one checked and one release
+build (57.048 s combined).
+Peak worker RSS was 4,703,144 KiB. No rented GPU or paid model was used.
+
+| Set | Prompts | Operator wall | Full calls | Process wall | Preflight | Operator CPU |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Training | 116 | 81.832 | 83.629 | 850.967 | 625.806 | 162.753 |
+| Forward | 126 | 97.274 | 99.540 | 952.369 | 679.476 | 193.864 |
+
+V369 and V371 together include 2,208 timed windows and 3,468,533,760
+bit comparisons. The reader refused 5,410 altered records. The
+[offline product replay](GENERATIONS.md#how-to-verify-the-v376-cpu-study)
+reconstructs all 256 response labels and reproduces 5,456
+paths shared with the research comparison. Eight fresh CLI processes
+check read-only analysis, resumption, duplicate replay, an obsolete tip,
+damaged evidence and restoration. The Watcher keeps sole release
+authority. No matched A6000 vLLM result or new G2 follows.
+
+## 2026-12-28 · Two more projections before the first token
+
+### Which calculations could help?
+
+In [V338](#2026-12-28--what-else-runs-before-the-first-token), four
+4096 → 2048 and three 2048 → 4096 Q8_0 projections consumed 450.758
+and 333.960 ms of the same 3,944.593 ms for two 55-token requests.
+Zero cost in those regions alone would save at most 19.89% of that
+clock. Halving both would save 9.95%, assuming the rest stayed fixed.
+The [joint study](#2026-12-28--combining-dense-and-expert-projections)
+identified nine primary losses that faster decode alone could not
+resolve. This motivates an experiment before first delivery.
+
+The new [program generator](../lab/portable_gpu/dream_slab_ir.py)
+carries exact FP32 partial sums across 16-block sections of the
+reduction. It chooses the loop structure, register tile, materialization
+point and continuation layout from a bounded search. For one
+128-block contraction the estimated working set changes from 87,040
+to 15,488 bytes including the carried values. Two logical threads
+share 32 KiB of L1 data and 1 MiB of L2. These are footprint estimates.
+No cache counters were collected. The C++20 AVX-512 VNNI code retains
+the original reduction order and falls back on unsupported signed
+bytes. Bitwise reference tests, bounds and undefined-behavior checks,
+and a release build ran in separate restricted processes.
+
+### Independent forward test
+
+The model excerpt contains four genuine Qwen3.5-35B-A3B blocks and its
+output head. The instrumented workers captured operands, checked the full
+output matrices, verified two participating threads, guarded synthetic
+edges and matched the original logits, tokens and events. Timing covers
+isolated matrix operations on this CPU. The model weights are unchanged.
+The two width sets use fresh prompts, excluding 189 earlier digests.
+Training used 29, 52, 55, 81, 110, 123, 166 and 239 rows. The
+evaluation widths were 31, 57, 79, 93, 107, 137, 202 and 296.
+Even widths correspond to pairs of equal lengths.
+
+Each of eight programs occupied every position once and had every other
+program as a direct neighbor in each direction across widths, separately
+per layer. The [reader](../lab/portable_gpu/dream_slab_verify.py)
+checks actual calls, program tags, tiles, carried values, worker and
+clock coverage. Every layer must beat both controls in both orders,
+and each width needs a median saving of at least four percent. One
+veto in the held-out set disqualifies the nominated program. A favorable
+alternative in that set cannot replace it.
+
+Rank passing candidates by their weakest width median, then overall
+median, total time and identifier. At 4096 → 2048, program 2 beat
+program 8 by only 0.046 percentage points on the first criterion
+(21.213 vs 21.167). Their pooled training medians were 25.697% and
+28.682%. The 2048 → 4096 nomination was program 7 at 31.149%.
+The next table shows the original picks and their **forward** median
+and worst single comparison against the faster control.
+
+| Shape | Pick | Training | Forward | Median | Minimum | Engine screen |
+| :-- | --: | --: | --: | --: | --: | :-- |
+| 4096 → 2048 | 2 | 64/64 | 59/64 | 25.39 % | -31.91 % | veto |
+| 2048 → 4096 | 7 | 48/48 | 47/48 | 30.36 % | -8.14 % | veto |
+
+Both nominations stopped here. Program 2 lost one comparison at each
+of 57, 79, 93, 107 and 202 rows. Program 7 lost once at 31. The losses
+stand even though every nominated width median exceeded 16%. Programs
+4 and 6 on the first shape and 5 on the second had no forward veto.
+Those observations came after the freeze. They authorize no substitution.
+No candidate enters a combined engine test from this experiment.
+
+### Full operator evidence
+
+Each row reports the count beating both controls and the two separate
+direction medians in the held-out data. Width vetoes include the
+four-percent median requirement. Bold numbers were nominated in advance.
+Programs 5–8 compute four output pairs per register tile, twice as many as programs 1–4.
+Programs 3, 4, 7 and 8 delay activation expansion. Even programs
+carry partial sums, odd programs complete the contraction in one pass.
+
+| Shape | Program | Direction passes | A B AA | B A AA | Worst width median | Vetoed widths |
+| :-- | --: | --: | --: | --: | --: | :-- |
+| 4096 → 2048 | 1 | 60/64 | 25.71 % | 26.94 % | 19.49 % | 107, 137, 31, 57 |
+| 4096 → 2048 | **2** | 59/64 | 25.90 % | 24.75 % | 16.16 % | 79, 93, 107, 202, 57 |
+| 4096 → 2048 | 3 | 62/64 | 27.13 % | 28.39 % | 17.10 % | 107, 31 |
+| 4096 → 2048 | 4 | 64/64 | 25.84 % | 26.28 % | 16.88 % | — |
+| 4096 → 2048 | 5 | 61/64 | 28.92 % | 29.42 % | 24.54 % | 107, 296, 31 |
+| 4096 → 2048 | 6 | 64/64 | 28.24 % | 29.85 % | 25.52 % | — |
+| 4096 → 2048 | 7 | 62/64 | 30.02 % | 29.92 % | 24.87 % | 202, 57 |
+| 4096 → 2048 | 8 | 61/64 | 28.40 % | 29.68 % | 22.17 % | 93, 107 |
+| 2048 → 4096 | 1 | 46/48 | 28.55 % | 28.73 % | 18.92 % | 31, 57 |
+| 2048 → 4096 | 2 | 43/48 | 27.11 % | 27.12 % | -2.53 % | 296, 31, 57 |
+| 2048 → 4096 | 3 | 45/48 | 28.26 % | 28.74 % | 13.85 % | 31, 57 |
+| 2048 → 4096 | 4 | 47/48 | 25.27 % | 27.65 % | 15.54 % | 31 |
+| 2048 → 4096 | 5 | 48/48 | 30.61 % | 30.22 % | 23.46 % | — |
+| 2048 → 4096 | 6 | 46/48 | 29.08 % | 29.26 % | 21.29 % | 93, 107 |
+| 2048 → 4096 | **7** | 47/48 | 30.15 % | 30.73 % | 23.16 % | 31 |
+| 2048 → 4096 | 8 | 46/48 | 29.00 % | 28.92 % | 24.62 % | 202, 296 |
+
+The paired contrasts below are differences in percentage points of
+saving for the added factor with other settings matched. Each value
+is a median across widths of within-width median contrasts.
+Parentheses count positive widths. Interactions compare differences.
+The eight exposed widths in each column share the same seven matrices.
+
+| Width factor or contrast | 4096 → 2048 training | Forward | 2048 → 4096 training | Forward |
+| :-- | --: | --: | --: | --: |
+| continued | -1.421 (1/8) | -0.596 (3/8) | -1.512 (0/8) | -2.560 (1/8) |
+| four pairs | 2.170 (6/8) | 4.145 (8/8) | 2.367 (8/8) | 1.629 (6/8) |
+| four pairs × continued | 0.071 (4/8) | 3.232 (7/8) | 0.363 (6/8) | 0.112 (4/8) |
+| four pairs × narrow activation | -0.094 (4/8) | -1.933 (1/8) | 0.529 (6/8) | 0.035 (4/8) |
+| four pairs × narrow activation × continued | 2.169 (5/8) | -1.074 (3/8) | 0.712 (5/8) | 0.524 (5/8) |
+| narrow activation | 0.223 (6/8) | 0.812 (6/8) | -0.481 (2/8) | -0.078 (3/8) |
+| narrow activation × continued | 0.913 (5/8) | -0.471 (3/8) | -0.069 (4/8) | 1.750 (7/8) |
+
+### Learning from complete responses
+
+The [history model](../ironmule/trial_history.py) predicts improvement,
+the least favorable change, success probability, uncertainty and
+relative cost. It starts with a single choice obtained from training.
+After a purchase, it weights similar past conditions by measured
+savings, worst change and hard vetoes. Separate controls remove
+the feedback, the load or both. A purchase can expire without a
+label. A closed trial cannot be reopened, refunded, or reused on a
+different task. Model reuse requires the same hardware and program
+identities. The comparison also includes a recursive ridge estimate
+and a cold restart. No forecast authorizes an engine change.
+
+[Inner validation](../lab/portable_gpu/dream_slab_learn.py) excluded
+one complete width at a time from the 128 training labels and selected
+ridge. The first actions were frozen before new measurements.
+All methods replayed the same 16 held-out tasks from the other 128
+labels. Each task allows three distinct purchases under the same
+time ceiling. The ceiling scales with the total number of matrix
+elements per task. The fixed rule spends once. Each purchase includes
+all six invocations per layer, including checks. A timeout uses the
+remaining allowance and a miss incurs the full ceiling for first-hit
+time. Search planning, compilation and setup are separate. Regret is
+the gap to the best passing median saving. A failed trial earns zero.
+The error column measures mean absolute error in the forecast of
+median saving. All 336 ordered random prefixes per task are replays.
+
+| Rule | Hit rate | Regret in pp | Capped time to hit in ms | Total ms per hit | MAE in pp | Brier loss |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Inner selection | 100.00 % | 0.094 | 460.986 | 1162.686 | 2.220 | 0.1852 |
+| Ridge regression | 100.00 % | 0.094 | 460.986 | 1162.686 | 2.220 | 0.1852 |
+| Responses and load | 93.75 % | 2.252 | 714.228 | 1251.683 | 2.849 | 0.2560 |
+| Uncertainty and cost | 93.75 % | 2.252 | 714.228 | 1251.683 | 2.849 | 0.2560 |
+| Load | 100.00 % | 0.430 | 634.958 | 1168.843 | 2.993 | 0.2513 |
+| Static portfolio | 100.00 % | 0.399 | 635.662 | 1175.524 | 2.960 | 0.2513 |
+| Training sequence | 100.00 % | 0.391 | 498.903 | 1161.917 | — | — |
+| One training choice | 50.00 % | 16.799 | 1844.513 | 793.981 | — | — |
+| Grid | 81.25 % | 7.729 | 770.304 | 1448.960 | — | — |
+| Coordinate | 81.25 % | 7.786 | 770.304 | 1450.433 | — | — |
+| Cold ridge | 81.25 % | 7.729 | 770.304 | 1448.960 | 25.629 | 0.6250 |
+| Random | 97.43 % | 1.734 | 521.771 | 1200.101 | — | — |
+
+The preselected ridge policy reached a local operator hit in all 16
+tasks. It beat every baseline in the pooled comparison and with each
+one of the eight widths omitted in turn. On the second projection
+its regret tied the static portfolio and the best training sequence
+at 0.145 pp. Strict superiority on each projection was mandatory.
+The decision is therefore to pause. Adding response matching actually
+increased pooled regret to 2.252 pp. These are replayed search decisions
+on this CPU. Each task can try up to three programs, whereas the transfer
+test above requires one fixed program for the entire shape.
+
+### Did extra calibration help?
+
+A [separate analysis](../lab/portable_gpu/dream_slab_curve.py) used
+nested sets of 2, 4, 6 and 8 training widths with equal representation
+over eight rotations. The initial choices for the 25 distinct prefix
+sets were fixed before opening validation. Each extra pair adds 32
+labels. Average acquisition costs in seconds were 10.846, 21.691, 32.537, 43.383.
+The columns give mean strict regret in percentage points. The last
+step must reduce regret without losing hit rate or increasing capped
+time to first success, with no shape losing on regret or hit rate.
+The rotations share measurements and are not independent replications.
+
+| Method | 2 widths | 4 widths | 6 widths | 8 widths | Better last steps | Worst final width |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Ridge regression | 0.697 | 0.205 | 0.090 | 0.094 | 0/8 | 0.684 |
+| Responses and load | 1.200 | 0.301 | 0.549 | 2.252 | 0/8 | 15.311 |
+| Load | 1.200 | 0.300 | 0.313 | 0.430 | 0/8 | 1.701 |
+| Static portfolio | 1.219 | 0.302 | 0.348 | 0.399 | 0/8 | 1.761 |
+| One training choice | 7.075 | 8.852 | 8.470 | 16.799 | 0/8 | 31.943 |
+
+The ridge curve flattened after six training widths. The last 32
+labels cost another 10.846 s on average. Capped time to a first hit
+fell from 464.882 to 460.986 ms, but mean regret rose from 0.090
+to 0.094 pp. No rule cleared the last step. Six widths are an
+observation from this study, with no prospective claim of an optimum.
+Do not spend more on this fixed family on the strength of the pooled score.
+
+### Cost of the two measurements
+
+Seconds are nested. The operator interval is inside the complete
+call and preflight is inside the process total. Thread CPU times
+are separate from elapsed time.
+
+| Set | Prompts | Operator wall | Full calls | Process wall | Preflight | Operator CPU |
+| :-- | --: | --: | --: | --: | --: | --: |
+| Training | 11 | 42.956 | 43.383 | 430.450 | 313.769 | 85.173 |
+| Forward | 10 | 49.405 | 49.890 | 428.291 | 309.899 | 97.768 |
+
+In all, 40 workers completed 5,376 operator windows with 1,825,505,280
+checked scalar outputs across those windows. The peak process RSS
+was 4,767,796 KiB. Both builds took 69.068 s in total. The reader
+rejected 1,938 mutated records or histories. The
+[replay](GENERATIONS.md#how-to-verify-v360-through-v366) verifies both
+screens, the ranking and all prefix purchases. Neither a full 35B
+service nor an A6000 was timed. There is no new matched vLLM result.
+No device was leased and no serving decision changed.
+
+## 2026-12-28 · Combining dense and expert projections
+
+The [earlier CPU tracing](#2026-12-28--what-else-runs-before-the-first-token)
+found that small expert groups consumed 8.99% of engine wall time for a
+55-token pair and 17.26% for a 55+26 mix. The corresponding upper
+bounds apply only if those operations become free and all other costs
+stay fixed. Keep the final decode separate from time to first token.
+Profiles, arithmetic probes, live engine calls and hardware qualification
+answer different questions.
+
+### One failed preflight and its cause
+
+The first V350 build failed before the model inputs reached the checked
+operator. Replaying all eight programs at the synthetic boundary gave
+426,048 wrong values out of 458,752 per program. The guards stayed
+intact. A [single-change experiment](../lab/portable_gpu/dream_sparse_fault.py)
+on the checked and release builds found 65,535 wrong entries in the
+65,536-value half-to-float reference table before CPU initialization.
+Initializing the original CPU library before the synthetic call fixed
+the table and every discrepancy. An additional initialization preserved
+the result. This identifies the reference fault on this host. All
+V350 timings were quarantined. V352 requires a known answer before
+each new worker can continue. Both original build digests were retained.
+
+### One weight decode for up to four assignments
+
+The [synthesizer](../lab/portable_gpu/dream_sparse_ir.py) combines the
+number of activations served by one unpack, the integer dot operation
+and extraction of the fifth weight bit. It preserves the exact
+Q5_K by Q8_K reduction for the 512 to 2048 projection. Tiled groups
+of eight or more keep the old code. The comparison uses the actual
+four sets of down-projection weights and routed operands for each of
+six cold calls. Identical event, token and complete logit hashes,
+independent reference output buffers, two workers, synthetic guards
+and clean sanitizer and release runs precede timing.
+
+There were 4,876 small assignments in 1,679 groups and 10,156 excluded
+assignments. The 1,152 isolated windows checked 479,330,304 scalar
+outputs. Charging the full timed operation, program 6 won 48/48
+comparisons against both controls with 49.94% median saving.
+Program 5 had a larger median of 52.87% but one loss. Matched
+factorial contrasts favored weight reuse on all six tasks with a
+median effect of 31.23 percentage points. Keep the two distinct
+operand domains. Program 5 passed 36/36 comparisons in the first
+three blocks with 54.60% median saving. In the last block only the
+rows needed for output remain. Program 6 passed 12/12 there with
+29.55% median saving. This is a local research nomination.
+
+### The joint engine test
+
+The [sealed intervention](../lab/portable_gpu/dream_joint_cpu.py)
+keeps the previous M path, uses dense program 3 during prefill, and
+selects expert programs 5, 5, 5 and 6. The comparison disables both
+new hooks for the primary control, removes each path in isolation,
+and keeps both observers with original arithmetic for decomposition.
+The candidate always uses both changes. Each of three cycles uses
+both A B AA and B A AA against every control configuration. A
+Williams square rotates control order. Neither a favorable order nor
+a gain over the observed original can compensate for a primary miss.
+
+The complete preflight covered 68 new prompts and 3,149 input tokens
+across 16 workloads. All prompt digests were distinct from the 121
+earlier inputs. Two CPU workers used four original Qwen3.5-35B-A3B
+blocks and the full output projection. Count every prefill, barrier,
+validation, delivery, second-token decode and engine return. Input
+starts at token IDs. External queues, HTTP, tokenization and model load
+are outside this clock. No complete 35B service or CUDA inference ran.
+
+### Primary outcomes against M
+
+Each percentage is the median paired time reduction against the
+faster of A and AA. A positive value means earlier delivery. Every
+individual slot, the median, p95, extreme, prefill, and whole engine
+interval must improve simultaneously. A tie fails. The output rates
+are separate medians in A, B and AA, using all output tokens over the
+complete engine wave including prefill. The groups overlap. Each
+case contributes six comparisons to a control configuration.
+
+| Input | Passed | Last first token | p95 TTFT | Last completion | Engine wall | Output tokens/s A · B · AA |
+| :-- | --: | --: | --: | --: | --: | --: |
+| 55 + 55 | 17/18 | 13.00% | 13.00% | 11.62% | 11.61% | 6.12 · 6.94 · 6.11 |
+| 26 + 26 | 5/6 | 15.12% | 15.12% | 12.58% | 12.58% | 10.22 · 11.69 · 10.16 |
+| 55 + 26 and reverse | 11/12 | 16.19% | 16.19% | 13.02% | 13.02% | 7.01 · 8.20 · 6.95 |
+| 149 + 149 | 6/6 | 7.75% | 7.75% | 7.63% | 7.63% | 2.42 · 2.62 · 2.42 |
+| Four | 3/6 | 11.80% | 11.80% | 10.68% | 10.68% | 8.03 · 9.15 · 7.98 |
+| Eight | 6/6 | 14.39% | 14.39% | 12.82% | 12.82% | 7.83 · 9.07 · 7.86 |
+| Mixed 16 | 5/6 | 15.96% | 15.96% | 14.55% | 14.55% | 8.17 · 9.70 · 8.28 |
+| New mixed 16 | 6/6 | 13.65% | 13.65% | 12.21% | 12.21% | 7.17 · 8.18 · 7.13 |
+| New lengths | 33/36 | 13.45% | 13.45% | 11.15% | 11.15% | 6.37 · 7.36 · 6.26 |
+| New language | 45/48 | 13.21% | 13.21% | 11.00% | 11.00% | 6.23 · 7.05 · 6.12 |
+| All | 86/96 | 13.43% | 13.43% | 11.76% | 11.76% | 6.95 · 8.13 · 6.93 |
+
+The last first token came sooner in 93/96 primary
+comparisons. Engine wall fell in 92/96, with the
+saving exceeding control spread in 79/96. All
+criteria held in both orders of 38/48 cycles. Only
+8/16 cases passed all six comparisons.
+
+### Incremental effects and forecast check
+
+| Control | Passed overall | A B AA | B A AA | Passed 55 pair | Forecast 55 wall | Measured 55 wall | Signed error, pp |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| M only | 86/96 | 42/48 | 44/48 | 17/18 | 11.91% | 11.61% | -0.29 |
+| M and Q8 | 74/96 | 40/48 | 34/48 | 14/18 | 5.43% | 2.88% | -2.55 |
+| M and Q5 | 75/96 | 37/48 | 38/48 | 15/18 | 7.21% | 7.47% | 0.26 |
+| M with original arithmetic and both observers | 90/96 | 44/48 | 46/48 | 17/18 | — | 9.82% | — |
+
+Resource totals span 42 fresh processes, including
+preflight. The 1,152 timed engine waves covered
+9,792 output tokens and
+2,431,549,440 logit values. They used
+1,307.726 s of measured wall time and
+2,609.471 process CPU seconds.
+All process intervals together took 2,418.534 s
+and peak RSS was 4,876,036 KiB. Each generated
+path ran 4,032 times in the candidate
+position. Build time, validation probes and method replay are
+accounted separately. No leased resource was used in this experiment.
+
+### What blocked acceptance?
+
+A primary veto is final, even if the candidate is faster than one
+of the controls. Both controls at the 55-pair miss were far apart.
+A, B and AA needed **602.875, 496.445 and 471.383 ms** for the last
+first token. Total times were **685.827, 553.726 and 540.441 ms**.
+The median prediction missed by only 0.29 percentage points, yet
+the largest individual prediction error was 14.36 points. Forecast
+accuracy on the center cannot establish safety in the tail.
+
+Of the ten failed primary comparisons, eight had every missed clock
+strictly between A and AA. Two had a clock slower than both. The
+26-pair case regressed on first and last delivery. For 71 + 71 the
+last decode took 69.435, 137.784 and 69.124 ms. No individual metric
+on the same case was above both controls at least twice in each
+order. These are [descriptive positions](../lab/portable_gpu/dream_joint_tail_risk.py).
+The data cannot distinguish contention from an intrinsic slowdown.
+
+Four requests failed three times on the first tokens of requests 3
+and 4. In the original mixed 16 a missed first delivery took 264.145
+ms against 308.708 and 199.945 ms. Faster decode alone could have
+resolved only one primary veto even with free decode. The hypothetical
+minimum reduction of remaining native prefill, holding other regions
+fixed, was 8.8894% on the 55-pair loss, 13.3771% on the reversed
+26 + 55 loss, a median 18.5210% across the three four-request misses
+and 41.4945% on mixed 16. The median for all ten was 12.8410%.
+These are conditional requirements, separate from measured gains.
+In the 55-pair candidate, remaining native prefill occupied a median
+49.61% of total engine time. The earlier V338 profile attributed
+19.89% of its own 55-pair clock to two more Q8 projection shapes.
+That observation motivates a test. It cannot be added to this clock.
+
+Only the matched instrumentation permits per-operation attribution.
+For the 18 matched 55-pair triples, total dense and expert time
+fell by 692.916 and 620.403 ms against the control with the shorter
+total wall time per triple. Other prefill work grew by 218.421 ms
+and the existing M route by 101.061 ms. Including every remaining
+term, the signed wall difference was −1,004.241 ms. Across all
+96 matched factorial panels, the observed interaction bracket
+included zero 83 times. Six showed smaller and seven larger savings
+than addition would predict. A portable interaction remains unproved.
+
+### Correction after the recorded comparison
+
+The first analysis stopped on a consistency check in the
+[deadline calculation](../lab/portable_gpu/dream_joint_pressure.py).
+With decode hypothetically free, the minimum additional prefill
+saving can be zero on a finish-only miss. The original check required
+all zero minima to imply an actual pass. A five-case regression probe
+reproduced the fault. The correction tests the conditional zero against
+decode-only feasibility and independently checks reachability. All 11
+focused checks passed. The original calculation, its failure, and both
+versions' digests are retained. The change leaves the minima, raw clocks,
+primary verdicts, interactions and control requirements intact.
+The 384 original comparisons were replayed without new measurements.
+
+### Does conditioning on expert load improve search?
+
+V358 replays the **192 isolated CPU labels** from V352. No labels from
+the joint engine test enter this decision model. The six cases share
+four prompt lengths. In each outer fold every occurrence of the same
+length stays out, including single prompts, pairs and all four layers.
+Inner validation leaves out another whole length. The 24 tasks are
+correlated. The replay compares policies on the same recorded operands
+and cannot demonstrate transfer to another processor.
+
+The [CPU model](../ironmule/trial_policy.py) fits median saving, the
+nonnegative gap to the worst saving, success probability and cost relative
+to the allowance. Signed errors, Brier loss, cost errors, uncertainty,
+actions, both controls and rejected measurements remain in the evidence.
+The [selection code](../lab/portable_gpu/dream_sparse_learning.py) orders
+the methods by regret, hit rate, capped first-hit time and total spend.
+Regret is the gap to the highest passing median saving. A miss earns zero.
+Each attempt buys all six operator windows in both orders. The time limit
+per task is the proposal cap times one quarter of the V348 four-layer
+allowance at the observed width, with a two-row minimum. Replays exclude
+policy execution, setup and compilation. Each task allows up to three
+distinct proposals. The fixed rule spends once. Random averages all
+336 ordered prefixes for every task. Its 8,064 paths reuse recorded
+outcomes. The actual experiment ran only once.
+
+| Search | Hit rate | Regret in pp | Time to first hit, capped ms | Total ms per hit |
+| :-- | --: | --: | --: | --: |
+| Inner selection | 100.00% | 0.598 | 55.487 | 164.422 |
+| Ridge | 100.00% | 0.768 | 54.664 | 165.213 |
+| Ridge with information bonus | 100.00% | 0.768 | 54.664 | 165.213 |
+| Ridge without load | 100.00% | 0.421 | 55.417 | 164.053 |
+| Training-only fixed choice | 100.00% | 3.647 | 54.920 | 54.920 |
+| Grid | 95.83% | 26.484 | 74.969 | 194.311 |
+| Coordinate | 95.83% | 27.793 | 74.975 | 194.553 |
+| Uniform random | 98.21% | 5.614 | 63.887 | 179.307 |
+| Cold ridge | 95.83% | 26.484 | 74.969 | 194.311 |
+
+With a single proposal the inner selection passed 23/24 tasks against
+24/24 for the fixed training-only choice. With three, both reached 24/24.
+The inner selection reduced regret but needed 0.568 ms more to the first
+hit and spent about three times as much per hit. Training on zero, one,
+two and three earlier length families gave pure exploitation regrets
+of 26.484, 1.020, 0.484 and 0.768 percentage points. The last increment
+worsened that metric. The information bonus changed no aggregate outcome.
+The rule required lower regret, no fewer hits and no greater capped
+first-hit time against every reference, pooled and after omitting any
+length family. **Reject the new policy and pause.** There is no model
+update on the serving path.
+
+### Resource and evidence boundary
+
+The unsuccessful first screen has 38.762 seconds of known process
+cost. Its failed process interval is unknown. The repaired screen
+used 11.271 seconds in the measured operators and 207.720 seconds
+for all ten processes including correctness checks. The two build
+stages used 42.512 and 75.617 seconds. Search replay was separate
+at 3.608 seconds. Every one of 518 operator and 1,369 engine record
+mutations was rejected. The [offline replay](GENERATIONS.md#how-to-verify-v350-through-v359)
+binds the raw clocks to the program and the observations, including
+the rejected policy and the inapplicable first screen.
+
+The bundle did not meet the CPU research criteria. Keep all existing
+serving defaults and every predecessor. This was a local x86 CPU
+experiment on a four-block 35B excerpt. There is no new GPU or
+HTTP result, no GPU charge and no matched vLLM result for the A6000.
+
+## 2026-12-28 · From dense integer arithmetic to first tokens
+
+[V338](#2026-12-28--what-else-runs-before-the-first-token) measured
+a 23.29% share of total engine time for four Q8_0 2048 × 8192 operations in the two-request
+55-token prefill. The [program generator](../lab/portable_gpu/dream_dense_ir.py)
+uses signed 8-bit values and preserves each original FP32 accumulator
+lane. It changes the integer dependency graph, grouping across rows,
+layout within a lane and placement of the unsigned offset. Eight
+matched programs target an AMD EPYC 9V74 with AVX512-VNNI. Costs include
+both packing steps and synchronization. The original signed path covers
+the exceptional −128 case. A separate ABI, compiler, host or model needs
+its own validation. No product worker loads these research libraries.
+
+For each cold call capture the actual weights, quantized activations and
+all outputs in a private worker. Preserve only digests, dimensions,
+counters and clocks. Verify untouched GGML, the earlier grouped MoE
+binary M, a checked build with UBSan and bounds instrumentation and the
+release build. Check logits, token and event identity, every FP32 bit,
+native execution counts, sentinel regions and the two worker ledgers.
+All eight programs agreed on 20,217,856 real outputs per program and
+5,627,904 separate boundary values per program in V342. The boundary
+set includes 139,264 fallback outputs. The preflight precedes timing.
+
+V340 passed numerical checks but missed the intended position balance
+in 32 of 64 cells. The [auditor](../lab/portable_gpu/dream_dense_archive.py)
+quarantined all 1,152 windows before scoring. None supplied a label.
+[V342](../lab/portable_gpu/dream_dense_williams.py) used ten disjoint
+prompts, three complete Williams squares and both A B AA and B A AA
+per layer, input and program. Each position and each ordered neighbour
+appears exactly once per square. Its 1,152 windows covered 970,457,088
+outputs in 38.307 s of measured wall time. Compare elapsed time to
+the faster reference in each triple. Do not select one order or
+discard a slow observation.
+
+| Program | Strict wins out of 48 | Median time saved | Smallest saving |
+|---|---:|---:|---:|
+| 1 | 47 | 21.68% | −10.71% |
+| 2 | 45 | 12.85% | −71.08% |
+| 3 | 48 | 28.09% | 1.97% |
+| 4 | 48 | 24.97% | 10.14% |
+| 5 | 47 | 26.29% | −22.73% |
+| 6 | 47 | 23.30% | −275.25% |
+| 7 | 47 | 30.57% | −2.15% |
+| 8 | 46 | 30.08% | −33.75% |
+
+For the matched observations, interleaving added 7.86 percentage
+points of time saved in the median family contrast. Changing geometry
+added 3.90 points and offsetting the weights cost 4.37 points.
+These contrasts describe the two-worker intervention. They do not
+establish a cache mechanism. [The frozen rule](../lab/portable_gpu/dream_dense_route.py)
+selected program 3. For the 55-token pair its 29.41% median saving
+on the four operations gave a **6.85% forecast** for the measured
+engine interval with the rest of the work held fixed.
+
+V345 kept the model resident and cleared request state between waves.
+The engine starts with token IDs. It includes the native computations,
+dispatch, validation and two greedy output tokens per request. It
+excludes model loading, tokenization, HTTP and server queueing.
+M remains enabled at its original threshold. The numerical gate
+covered 68 requests, 3,131 input tokens and 33,771,520 logits per
+live implementation. Additional checked and release matrix probes
+covered 102,596,608 outputs per build. Sixteen workloads each ran
+three cold cycles with two orders and two types of control. Primary
+A and AA disabled the dense hook in the same library. Secondary A
+and AA measured the original arithmetic with matched barriers.
+Only the secondary arm can separate that operation from the rest.
+Every request must receive its first and final token earlier than
+both controls, with median, p95, extreme, prefill and wall checks
+retained. A gain in one column cannot compensate for another.
+
+The table uses the [primary comparison](../lab/portable_gpu/dream_dense_live_study.py).
+Time saved is positive. Each percentage is the median of paired
+comparisons against the better control in that triple. First token
+uses the last client to reach that point. The output rate divides the
+two tokens per request by full wall time. It is not a decode-only rate.
+
+| Workload | All checks | Reduction in maximum TTFT | Less wall time | Higher output rate |
+|---|---:|---:|---:|---:|
+| Two 55s, three contents | 17/18 | 8.55% | 7.62% | 8.25% |
+| Two 26s | 6/6 | 8.95% | 7.83% | 8.56% |
+| 55 and 26, both input orders | 8/12 | 4.60% | 4.33% | 4.53% |
+| Two 149s | 5/6 | 6.29% | 5.94% | 6.32% |
+| Four clients | 5/6 | 5.68% | 4.37% | 4.57% |
+| Eight clients | 5/6 | 6.92% | 5.87% | 6.24% |
+| Sixteen mixed | 3/6 | 4.71% | 4.26% | 4.45% |
+| Sixteen unseen lengths and order | 4/6 | 6.47% | 5.76% | 6.11% |
+| All 16 workloads | 77/96 | 6.32% | 5.32% | 5.62% |
+
+For the 55-token pair, the median time until both first tokens
+was 588.35 / 532.15 / 582.47 ms in A / B / AA. Median wall time
+was 659.88 / 602.86 / 653.50 ms. Median output rates were 6.06 /
+6.64 / 6.12 tokens/s over four blocks and two output tokens per
+client. Separate medians cannot reproduce paired savings. The
+forecast missed by +0.77 percentage points. The later first token
+improved in 18/18 primary triples. In the only failed triple the
+decode took 71.00 / 112.66 / 72.29 ms. The candidate had spent
+587.82 ms in prefill versus 726.95 and 618.40 ms. Validation also
+took longer. Retain the veto. This trace does not identify why
+the decode took longer.
+
+Both directions passed together in 33/48 primary pairs and
+36/48 secondary pairs. Six workloads cleared all three cycles
+per comparison type. Across the secondary trials, 82/96 passed.
+The selected projections used 27.53% less elapsed time
+while the rest took 0.66% longer, in median paired
+comparisons. No output tensor, pick or event mismatch occurred
+in 576 timed waves covering 4,896 tokens and 1,215,774,720 logits.
+
+The [sensitivity analysis](../lab/portable_gpu/dream_dense_residual.py)
+removes only the candidate's existing dense intervals, crediting
+each request only for completed work. Even at half cost six primary
+triples remain blocked. At zero cost one 55+26 triple still fails.
+Those are fixed-clock bounds, with no change to any observation,
+qualified generation or training label. They cannot establish
+a physical hardware limit.
+
+### Does the learner use additional data?
+
+The [research model](../lab/portable_gpu/dream_dense_learning.py)
+uses recursive ridge updates on 23 features and numerical outcomes,
+including failures. It estimates median and worst performance, success
+and cost. V344 held out each task's family and evaluated every subset
+of the other three families. On these six calibration tasks, mean
+absolute error in median saving fell from 21.16 to 5.46, 2.89 and
+2.11 percentage points at zero through three earlier families.
+Mean regret relative to the best strict program fell from 6.38 to
+0.27, zero and zero points. The fixed rule spent less per success.
+Independent predictions sometimes put the worst case above the median.
+
+V348 froze a [model with ordered predictions](../lab/portable_gpu/dream_dense_bound.py)
+for 96 program and width pairs. The 12 new widths used French,
+Japanese and code. Replay the search on recorded physical CPU windows
+with the same budget per task, at most three purchases and no partial
+feedback from a timeout. The fixed configuration buys once. Charge
+both orders and both controls for every chosen operation. Count a hit
+only after all eight comparisons pass. Censored time charges the full
+budget on a miss. Strict regret is the loss in median savings against
+the best all-pass program, allowing the original as a zero-cost choice.
+Cost and time measure operator clocks. Model startup, selection,
+worker creation and numerical preflight are separate physical costs.
+The [comparison](../lab/portable_gpu/dream_dense_tournament.py)
+enumerates all 336 ordered random prefixes and checks whether a claimed
+advantage survives every single-task omission. This is a counterfactual
+search over measured CPU costs, with no transfer claim for another host.
+
+| Policy | Hit rate | Strict regret (pp) | Trials to hit | Time to hit (s) | With misses (s) | Operator s per hit |
+|---|---:|---:|---:|---:|---:|---:|
+| Ordered Dream | 100.00% | 0.107 | 1.08 | 0.747 | 0.747 | 2.025 |
+| Original Dream | 100.00% | 0.107 | 1.08 | 0.747 | 0.747 | 2.029 |
+| Ordered, no prior | 83.33% | 9.799 | 1.20 | 0.891 | 1.803 | 2.520 |
+| Original, no prior | 83.33% | 9.799 | 1.20 | 0.891 | 1.803 | 2.520 |
+| Fixed from training | 75.00% | 8.430 | 1.00 | 0.693 | 1.929 | 0.900 |
+| Coordinate | 91.67% | 4.257 | 1.18 | 0.849 | 1.228 | 2.276 |
+| Grid | 91.67% | 4.257 | 1.18 | 0.849 | 1.228 | 2.276 |
+| Random | 95.24% | 2.846 | 1.28 | 0.865 | 1.140 | 2.151 |
+
+Both trained policies found a strict isolated improvement on all
+12 widths. Ordered Dream's strict regret and censored time beat the
+simple and no-history comparators even after omitting any one task.
+Neither trained policy improved on the other in those two metrics.
+The fixed policy reached its first hit fastest on the tasks it solved
+and used the least total operator time per hit, but missed three tasks.
+On these new widths program 3 won 92/96 comparisons. No single program
+won all 96. There is no claim of superiority on a new processor.
+
+Of the original model's 36 purchased predictions, three put the
+worst result above the median. Enforcing the constraint removed all
+three inversions. Mean absolute error on worst savings rose from
+16.64 to 16.89 percentage points. Brier loss rose from 0.1520 to
+0.1554. The preregistered rule requires lower worst-case error.
+Keep the original research model, leave the 12 widths out of training
+and pause this search. No production model or G1 change followed.
+
+The forward screen used 2,304 windows, 1,772,617,728 checked values
+and 65.546 s of operation clocks inside 477.442 s of supervised
+processes including the numerical gate. Full evidence replay and
+policy scoring took 3.929 s separately. Across V340–348 the two
+builds used 63.470 s. The 82 worker processes used 2,551.828 s,
+including the quarantined design, with peak RSS 4,801,428 KiB.
+The [memory replay](GENERATIONS.md#how-to-verify-v340-through-v349)
+binds the forecast, numerical results, raw clocks and decision.
+No GPU was rented for this study. No vLLM comparison is available
+for the same 35B quantization, workload and A6000.
+
+## 2026-12-28 · What else runs before the first token
+
+**V336–339.** The previous packet optimization failed against the
+grouped CPU kernel. To choose another target, Dream ranked executed
+prefill paths by their total contribution to wall time on eight
+workloads. It checked the winner on six more, including 4, 8 and
+16 simultaneous clients. Four dense Q8_0 projections from 2,048 to
+8,192 features led both pools. The gate and up paths took longer
+on the 149-token pairs. A single ranking does not fit every request.
+
+| Group | Dense 2048 × 8192 | Three largest dense shapes together | All down projections | Small experts alone |
+|---|---:|---:|---:|---:|
+| Search | 21.98% | 41.37% | 13.78% | 9.46% |
+| Six held-out groups | 21.16% | 40.51% | 15.30% | 11.38% |
+| 55-token pairs | 23.29% | 43.18% | 14.02% | 8.99% |
+| 149-token pairs | 21.14% | 43.33% | 7.60% | 1.44% |
+| 55 and 26, both orders | 20.80% | 38.26% | 18.97% | 17.26% |
+| Four clients | 21.79% | 40.84% | 15.12% | 10.93% |
+| Eight clients | 21.14% | 39.45% | 16.78% | 13.66% |
+| Sixteen mixed | 21.30% | 40.02% | 17.71% | 14.47% |
+| All | 21.46% | 40.84% | 14.73% | 10.66% |
+
+Percentages divide summed prefill operation intervals by the complete
+engine wall time for the same traced calls, including decode. The
+second time column includes the first. Small experts are a subset of
+down projections. Mixed and pair rows can also appear in the search
+or holdout pools. Across all panels 53,734 assignments went to short
+expert groups and 67,834 to the tiled path. Exclusive small windows
+used 10.66% of wall time, tiled windows 3.58% and simultaneous work
+on both paths 0.25%. The remaining down time covers other work inside
+those projections. Thread clocks overlap. The [clock contract](INFERENCE_PROFILE.md#cold-engine-calls-with-two-workers)
+explains each boundary.
+
+The same EPYC 9V74, CPUs 0 and 1, ran the first four original
+Qwen3.5-35B-A3B Q4_K_M blocks and the full output head. Each call
+started with prepared IDs and empty sequence state and produced two
+greedy tokens per client. The grouped M implementation ran for
+eligible prompts up to 128 total rows. Wider inputs used the original
+path. HTTP, prompt preparation and model loading are outside the clock.
+Fourteen groups covered 50 distinct prompts. Separate upstream,
+instrumented and parent checks agreed on 24,832,000 logits per arm,
+tokens and events. Bounds and undefined behavior checks covered the
+new C unit. The rebuilt parent object and shared library matched the
+archived digests. A first build used a different embedded source path
+and stopped before model execution.
+
+Each timing group ran trace off → on → off and on → off → off in
+one release binary. The 84 engine windows used 91.90 wall seconds and
+183.37 process CPU seconds. The 28 traced windows covered 14,074
+prefill nodes and 6,356 decode nodes on both workers. Trace-on wall
+time was 1.32% longer than the faster local control at the median.
+The controls themselves differed by 5.03% at the median. These numbers
+do not isolate a causal overhead. The 20 processes took 427.75 wall
+seconds including checks and setup, with 33.65 seconds for the two
+successful builds and 4,663,376 KiB peak worker RSS.
+
+If only the leading projection took half as long and everything else
+stayed fixed, wall time would fall by 11.64% for 55-pairs and 10.65%
+for 16 clients. Each first-token bound credits only finished work.
+These are sensitivity estimates. No faster kernel, model accuracy,
+device transfer, physical ceiling or G2 follows from this profile.
+The [offline procedure](GENERATIONS.md#how-to-verify-v336-through-v339)
+checks the diagnostic without a device.
+
+## 2026-12-28 · From one matrix to two replies
+
+V330–335 asked whether the isolated saving from packed Q4_K expert rows
+survives quantization, barriers, the rest of the graph and two greedy
+outputs per request. On the 55-token pairs the new path saved **12.30%**
+of time to the first token against instrumented upstream GGML. Against
+the previous grouped kernel M the first token took **1.39% longer**.
+Dream rejected the transfer prediction and kept both controls.
+
+The CPU ran the first four real Qwen3.5-35B-A3B Q4_K_M blocks and
+the original output head on two EPYC 9V74 threads. The C++20 treatment
+reuses activation packets across expert output rows inside six full
+gate and up projections. It charges packet preparation to the measured
+path. The final pruned operations and decode use the original path.
+We checked 64,684,032 intermediate values for each changed arm against
+upstream and all 30,791,680 logits per arm at 124 positions. The bit
+patterns, tokens and request events agreed. Bounds checks and undefined
+behavior checks ran separately. These checks cover arithmetic on this
+excerpt. They cannot establish full-model answer quality.
+
+Three fixed cycles covered 20 panels and two separate parents. Each
+panel ran A → B → AA and B → A → AA for each parent. A and AA used
+the same parent. The 720 measured calls start with prepared token IDs
+and empty sequence state. They include observers, scheduling, prefill,
+selection and decode through engine return. They exclude HTTP, prompt
+preparation and model loading. Paired savings below use the median of
+1 − B / min(A, AA) within each triple. A negative value means longer
+waiting. Separate medians of the arms can give a different sign.
+The last columns count triples that improved every checked time,
+including individual requests, median, p95, maximum and total wall time.
+
+| Workload | First token vs GGML | First token vs M | Passed vs GGML | Passed vs M |
+|---|---:|---:|---:|---:|
+| 55 and 55 | 12.30% | −1.39% | 23/24 | 8/24 |
+| 26 and 26 | 10.59% | −0.35% | 9/12 | 4/12 |
+| 55 and 26, both orders | 8.23% | −3.05% | 18/24 | 4/24 |
+| Other equal lengths | 11.45% | −2.10% | 29/30 | 12/30 |
+| Other unequal lengths | 9.36% | −1.57% | 10/12 | 1/12 |
+| Four clients | 12.27% | −1.45% | 5/6 | 1/6 |
+| Eight clients | 11.41% | 0.01% | 6/6 | 2/6 |
+| Sixteen mixed clients | 10.38% | 0.55% | 5/6 | 3/6 |
+| All | 10.33% | −1.23% | 105/120 | 35/120 |
+
+Only four of 60 panel cycles passed both orders against M. None of the
+20 panels passed all three cycles. On 55-token pairs the median matrix
+saving against M fell from 29.49% in isolation to 2.07%. The prefill
+prediction was a 2.88% saving. Observed prefill grew by 1.36%. Control
+spread and variation across pairs preclude attributing the difference
+to a single cause. The longer prefill accounted for a median 63.88% of
+the shorter request's wait in the unequal 55/26 panels.
+
+Of the treatment's summed 55-pair wall time in the M comparison, other
+prefill used 80.87%, these six projections 7.81%, decode 10.71%,
+observers 0.52% and the remainder 0.09%. Worker CPU times overlap.
+They totalled 1,223.87 seconds across the 613.14 measured wall seconds.
+The 24 isolated processes took 1,026.84 wall seconds in total including
+checks and preparation. Builds took 39.89 seconds. Peak RSS reached
+4,655,448 KiB. No device or external model was used for this study.
+
+A separate sensitivity calculation subtracts only eligible intervals
+before each request deadline, leaving all other work fixed. Even
+removing all six projections on every call leaves 29/120 triples
+blocked against M. Restricting that idealization to 55-pairs leaves
+70/120 blocked. This calculation cannot predict coupled changes or
+set a hardware limit.
+
+The log preserves a staging error, an incorrect expectation about slot
+order in the upstream witness and an exclusive-create refusal before
+the fifth timed process. The correction translated the preregistered
+local block numbers to absolute indices. It preserved the first 240
+calls, every input, the binary, rotation and planned repetition counts.
+The independent replay rejected 117 altered records. The private
+journal restored both 353 and 351 entries and an earlier 347-entry
+prefix. See [the replay procedure](GENERATIONS.md#how-to-verify-v330-through-v335).
+No weights, serving defaults, Watcher limits or generation changed.
+
+## 2026-12-28 · Packet reuse and restart
+
+V323–329 used a local AMD EPYC 9V74. There was no GPU rental, full
+model evaluation or new serving qualification. The startup fault in
+[V318](#2026-12-27--cuda-startup-and-journal-recovery) still has no
+kernel reward. The data below support separate conclusions.
+
+**Reading a Dream study.** The 349-entry journal contained 1,232
+distinct blobs. Reading each attachment independently scanned every
+record for each name. The new `Memory.read_artifacts` scans the full
+chain once per group in a locked SQLite read transaction and verifies
+the selected bytes. It retains no cache across calls. An earlier
+single-name trial won only 3 of 6 comparisons. That API is unchanged.
+
+| Group | Separate calls, median | One group, median | Both controls on both clocks |
+| --- | ---: | ---: | ---: |
+| 22 inherited names | 2,547 ms | 107 ms | 6/6 |
+| 61 study names | 7,030 ms | 114 ms | 6/6 |
+| 71 names from a different record | 7,712 ms | 107 ms | 6/6 |
+
+Each row includes all three rounds in both A B AA and B A AA order.
+The separate-call median pools both controls. Peak process RSS was
+151,300 KiB including all checks and inputs. Grouping preserves byte
+identity, ordering and import status. The new study writer commits
+evidence and advice together. A lost acknowledgement permits an exact,
+idempotent retry tied to the previous checkpoint.
+
+A killed process left a 38,432-byte SQLite rollback log and a partially
+written database. Read-only SQLite reported 776. On a private copy
+IronMule verified the rollback against the external checkpoint before
+letting SQLite recover the original test journal. Both wrong anchors
+left the files untouched. Recovery and replay of the V322 decision took
+2.059 s and reproduced all 65,970,176 bytes on the test clone. This
+path requires a trusted local checkpoint and SQLite extended error names.
+It refuses WAL and never imports eligibility from another machine.
+
+**Ablating packet reuse.** On CPU 2 the same compiled V308 XYZ routine
+read two identical banks of real Q4_Kx8 weights from the four-block
+Qwen3.5-35B-A3B Q4_K_M excerpt. A and AA used one bank throughout.
+B1 alternated copies within an expert. B2 used the other bank throughout
+as a placebo. A separate 64 MiB sweep preceded each measured call.
+Two source banks increase lab memory use. No extra copy enters service.
+
+All three variants matched the GGML and archived reference on 18,391,040
+output values each. Undefined-behavior and bounds checks preceded eight
+balanced rounds, both orders, 12,288 timed calls and no filtering. The
+128 inputs include 48 recorded routes, eight combinations and 72 synthetic
+cases. These are matched interventions on previously used cases. They
+cannot measure unseen-task generalization. Work took 51.039 s, the sweeps
+36.063 s and other steps 99.477 s across the 36 worker processes. Thread
+time overlaps wall time and is never added to it.
+
+The 55+55 panels touched a median 48.52 MiB of distinct weight addresses
+in A and 74.39 MiB in B1. Median effects exceeded both controls on
+both clocks and in both orders for only 8 of 24 panels. The requirement
+was at least 18. The 26+26 group yielded 2 of 24. A post hoc comparison
+on 55+55 found B1 cost 7.28% relative to A and 6.66% relative to AA,
+with a 7.71% median absolute A-to-AA gap. Subtracting the placebo's
+control interval gave 166 positive, 61 negative and 157 unresolved
+paired differences. No panel had the same strict sign in every round.
+Address counts cannot establish cache misses or DRAM traffic. The
+prediction failed. No selector, champion or serving record changed.
+
+## 2026-12-27 · CUDA startup and journal recovery
+
+**Measured on one RTX A6000.** V318 was an isolated experiment on
+the first layer of Qwen3.5-35B-A3B Q4_K_M. The planned intervention
+replaces five header loads with one aligned 128-bit load on SM86.
+Both inventories identified the same card. Five pending samples and
+one positive hourly rate exhausted the first confirmation window.
+The second window confirmed the rate twice. The frozen study rules
+admitted one worker job, with provider cutoff and immediate cleanup.
+
+The driver probe failed in 785 ms. The device never received the two
+weight matrices and never ran a candidate. The job was deleted and two
+independent readings confirmed an empty account inventory. Booking
+through verified cleanup took 91 s, with independent confirmation at
+98 s. Inside that interval, worker transfer and monitoring used
+19.461 s. The probe accounts for 0.785 s of this, other remote work
+0.073 s, setup and polling 2.186 s, and other transport 16.417 s.
+These are nested startup costs. No HTTP, prefill, token or task
+measurement occurred. The strict gate rejected the job and no policy,
+champion, vLLM comparison or performance record changed.
+
+**Local controls.** All 18 public weight ranges passed their checks
+on the CPU host. Six SM86 entries and the scalar reference passed
+offline binary checks. A host simulation checked 42,368 calls across
+16 planned shapes and identified 30 injected faults. All 5,280 timing
+windows were simulated. No value trained a performance predictor.
+V320 reproduced the 518-byte diagnostic checksum for cuInit error
+304 under CPython 3.11. The other injected codes and the 3.13 control
+did not match. The matching NVIDIA library on a CPU-only host returned
+100 for both temporary directories. The driver's public description
+of 304 reports an operating system failure. The specific operation is
+unknown. The new isolated probe returns only predefined stages and
+numeric driver errors and preserves cleanup failures. Six offline
+controls identified their stages without printing private diagnostics.
+The updated probe has yet to run on a GPU.
+
+**Recovery.** The private laboratory archive now authenticates a
+manifest and independently bounded frames with the existing local key.
+It verifies the complete journal before publication and before recovery.
+An external expected seal and the prior head prevent accidental replay.
+The earlier 64 MiB decoder retains its cap. Two volumes handled an
+artificial 68,005,888-byte image and rejected corruption in either.
+The real 349-entry journal used one volume and reused 227 of 252
+frames. A fresh process restored all 1,232 artifacts byte for byte,
+then recovered the immediate predecessor separately. The key stays
+outside the archive. A lost key still prevents recovery. These checks
+cover the research journal only. [Verification](GENERATIONS.md#how-to-verify-v315-through-v322)
+includes the immutable history and the boundaries of this result.
+
+## 2026-12-27 · Native Q8 expert projections
+
+V307 to V314 used the CPU backend's Q4_Kx8 weights and Q8_K
+activations. The control is the three-input grouped V111 kernel.
+An independent GGML build supplied reference values for every output.
+The experiment covered all 256 output channels assigned to one worker
+for a Gate or Up projection. No second weight layout is necessary
+during the original computation. The diagnostic rebuilt native packed
+weights outside the timed interval. The older two-thread instrumented
+55-pair trace put 135.276 ms of 618.048 ms into all six relevant matrix
+operations combined. This gives a 21.89% ceiling in that trace even
+if all six vanished. The new times do not measure that full interval.
+
+Each activation was quantized with the pinned CPU library and checked
+against an independent encoder. The worker consumed 48 recorded FP32
+activation and expert maps, eight joins of recorded 55 and 26 halves,
+36 synthetic training sets and 36 held-out synthetic sets with disjoint
+lengths. The artificial cases include shifted routing distributions
+with 7+9, 10+6 and 2+14 split ratios. They cannot establish actual queue
+or HTTP latency. Every output buffer matched GGML. A separate scalar
+reference also checked 2,048 positions in unpacked coordinates.
+All 18,391,040 outputs per program passed the checked worker before
+timing. Every program ran in seven positions, both orders with two
+controls, on EPYC 9V74 CPU 2. There were 37,632 timed calls.
+
+**Changes.** X decodes two coefficient headers in parallel. Y combines
+signed activation sums ahead of the inner loop and charges this work
+to every call. Z packs bounded signed partial dots together before
+applying scales. The full factorial study measures all interventions
+and interactions. The primary XYZ hypothesis was recorded in advance.
+
+| Route set | Typical reduction for XYZ | Strict cases |
+| --- | ---: | ---: |
+| 55+55, recorded | 29.49% | 13/24 |
+| 26+26, recorded | 15.81% | 3/24 |
+| 55+26 joins | 23.18% | 4/8 |
+| New synthetic lengths | 24.76% | 17/36 |
+
+The typical reduction uses the weakest median against the faster of two
+median controls across both orders and wall and thread clocks. A strict
+case also requires every individual timing to win. XY had the largest
+median on the 55+55 subset, 31.41%, yet won every individual measurement
+in only 10 of those cases. Y alone lost a median comparison to both
+controls in 109 of 128 cases. This result rules out an independent
+universal benefit from precalculating sums.
+
+**Learning.** The new numerical model estimates gain and veto risk
+separately. Training-family holdouts favored the cold hardware rule for
+the first move. Training outcomes selected XZ for the second move after
+XYZ. Replaying all measured costs allowed two distinct experiments and
+two seconds of kernel wall time per input. The learner found a strict
+choice on 21/24 recorded long pairs, 4/24 short pairs and 6/8 joins.
+On the 36 independent synthetic tests, its 17/36 tied the fixed training
+winner. The latter used 174 ms per search on average against 355 ms for
+the two proposals. Random averaged 41.7% across all 42 distinct orders.
+Grid and the single coordinate step each got 6/36. No general learned
+advantage, no service approval, no inference on a new chip. The
+[replay](GENERATIONS.md#how-to-verify-v307-through-v314) records all
+arms, including losses. There was no new GPU or vLLM trial.
+
+## 2026-12-27 · Output rows in parallel
+
+**Question.** Can we remove the within-row sums in the V267 CPU
+diagnostic while preserving every Q4_K product and destination? A second
+question concerns learning. Can a CPU model find a useful kernel sooner
+than an instruction-based rule on previously unseen routes?
+
+**Intervention.** V298 reproduced all 72 older inputs. Six new 81-token
+cases join reserved 55-token and 26-token halves. Six more vary the rank
+maps at the two original sizes and twelve use previously absent lengths.
+The inputs combine real Qwen3.5-35B-A3B Q4_K_M weights, archived CPU
+routes and generated challenges. All activations are synthetic. Each
+case uses 16 Gate and 16 Up rows per expert from one of three layers.
+The control M is the previous J8 implementation with AVX2 metadata.
+It is an isolated control, distinct from any serving generation.
+
+V299 changes the word order of the packed weights to keep adjacent
+outputs in independent vector lanes. The generator derives the high
+bits of the scales and minima from the existing decoder and produces
+a minimum cover of each live tile using full strips of 1, 2 or 4.
+Eight programs cross 8 or 16 rows, multiply-add or VNNI dot product,
+and one or up to four live inputs. The largest shape was the primary
+hypothesis before execution. The original weights remain intact. The
+checked and native builds use GCC 14 with contraction disabled. The
+checked build has bounds and undefined-behavior checks. An invalid
+diagnostic tag was rejected before execution and corrected.
+
+**Measurements.** On a pinned EPYC 9V74 thread, 864 checked, 7,776
+warmup and 41,472 timed calls passed all per-call output checks.
+The independent reference covered 2,333,184 values. Each program ran
+against the same M control twice in each of two orders for nine rounds.
+Within each case take the minimum reduction over both orders and both
+wall and CPU clocks against the faster of two median controls. Report
+the median of those reductions. A strict win also requires every single
+B measurement to beat both controls, on both clocks.
+
+| Route set | Typical reduction for 16-row VNNI with reuse | Strict cases |
+| --- | ---: | ---: |
+| 55+55 | 67.75% | 23/24 |
+| 55+26 joins | 65.46% | 5/6 |
+| All inputs | 67.04% | 85/96 |
+
+The timed scope covers routing traversal, expert reads, computation
+and output stores. It excludes quantization and model execution. The
+separate 27 MiB copy required a median 67.16 ms including allocation,
+transpose and verification. Using the most expensive full setup and
+the weakest median difference in each case gives an estimated crossover
+of 81 to 93 repeated calls for the 55+55 subset. This calculation
+assumes stable times and residency. The CPU inference backend uses Q8_K
+activations, so speed in this synthetic activation format cannot be
+assigned to the native backend or to the A6000.
+
+**Learning.** V302 used 30 or 60 training cases, numerical gains,
+strict success, veto-aware scores and cost. It selected a regularized
+contextual model using group-out validation. All predictions and
+conditional second choices were frozen for 12 related cases and 24
+new ones. The comparison replays complete trials, up to 2 distinct
+proposals and 1 second of recorded kernel wall time per workload.
+That clock includes all A and AA controls and failed attempts.
+Training, scoring, setup and isolated process costs are separate.
+Regret here means the gap in percentage points to the best in-budget
+strictly winning arm, with a veto earning zero.
+
+| Policy | First hit rate on new cases | Hit rate within two | Mean regret after two |
+| --- | ---: | ---: | ---: |
+| Uniform random, all 56 orders | 72.9% | 92.9% | 12.63 |
+| Fixed grid order | 45.8% | 75.0% | 34.37 |
+| One coordinate step | 79.2% | 95.8% | 6.19 |
+| Single training winner | 91.7% | 91.7% | 5.08 |
+| Hardware rule without training | 87.5% | 100.0% | 0.16 |
+| Dream, 30 cases | 95.8% | 95.8% | 2.98 |
+| Dream, 60 cases | 87.5% | 95.8% | 3.04 |
+
+The search comparison is a replay of measured results. There was no
+online policy race. Training and freezing took 238 ms on this host.
+Dropping one training family changed the first choice on 20 of the
+24 new inputs for at least one family. In the complete experiment,
+168 of 204 vetoed combinations lost in just one round. Both clocks
+reported a loss in 250 of 261 failed triples. We cannot identify
+the physical cause from these records. Every loss stands.
+
+**Decision.** Reject deployment of the learned policy. There is no
+proof of transfer to another chip or of a full-model gain. The
+[replay](GENERATIONS.md#how-to-verify-v298-through-v306) recovers
+every choice, contrast and ablation without executing candidate code.
+There is no new G1, G2, or vLLM measurement.
+
+## 2026-12-27 · Reading Q4 scales together
+
+The V280 SM86 object for the packed left operand had five global load
+instructions for each pair of threads reading one aligned 16-byte
+header. Its single shared store already writes all four words. The
+V292 planner therefore left that store alone. It queried the existing
+independent decoder on 96 basis bits and 3,329 additional inputs,
+split its 64-bit gather into four 32-bit expressions and derived which
+of the four header words each lane needs. V293 generated three CUDA
+implementations. The coefficient arithmetic, projection and aligned
+dispatch guards are unchanged. No model repacking or extra weights
+are required.
+
+| Offline SM86 loop | Header loads | Exchanges | Registers per thread | Loop sites |
+| --- | ---: | ---: | ---: | ---: |
+| V275 packed | 5 × 4 bytes | 0 | 96 | 368 |
+| Direct scalar | 4 × 4 bytes | 0 | 88 | 365 |
+| Wide, primary | 1 × 16 bytes | 0 | 90 | 358 |
+| Adjacent pair | 1 × 8 bytes | 2 | 91 | 360 |
+
+Each image retains the other 128 functions. The static proof starts
+from the declared header addresses and follows the origin of each bit,
+including both lane exchanges. It also checks for overwritten
+accumulators, private spills, incomplete reads, missing barriers and
+changed reduction order. The shared store is a single 128-bit store
+in all three cases. With the assumed shape, the two-lane variant
+issues half as many bytes per lane as the wide one. They access
+the same distinct header data. Counting sectors separately at each
+warp instruction, both predict 128 header sector references per
+block and K iteration, down from 640. The count excludes caching,
+merging, replay and implementation-dependent splitting. No claim
+about bandwidth, DRAM bytes or elapsed time follows.
+
+**Independent checks** · Each C++20 path visited 1,179,648 header
+positions with undefined-behavior and bounds checks. All 663,552
+projection outputs on the 72 retained panels matched the separate
+coordinate reader byte for byte. The host checks both split and
+contracted arithmetic. The 133 fault injections include every
+source bit, a changed permutation, exchange mask, instruction
+listing, accumulator and address. The text reader initially allowed
+a missing final newline. The new reader rejects incomplete records.
+The previous straight-line checker could not handle a shuffle.
+V294 checks its two-lane semantics separately before the unmodified
+matrix reduction check.
+
+**Scope** · All this work was local. These are isolated compiler and
+host results. Actual pointers, fusion arithmetic, launch share, clock
+time, full inference, G1 and G2 remain unverified for the new paths.
+No new vLLM data. The [V297 replay](GENERATIONS.md#how-to-verify-v292-through-v297)
+records the result independently of the earlier V287 shutdown.
+
+## 2026-12-27 · A stopped device study
+
+The A6000 study ended during price confirmation. The operator shut
+down the resource, verified it, then independently confirmed empty
+inventory, clear queue and zero current spend within 96 seconds of
+booking. Five reads reported a pending rate. The trace cannot
+distinguish a late positive price from missing inventory. Sixteen
+different observation patterns reproduce the diagnostic locally.
+The cause remains open. The cost belongs to provisioning. It supplies
+zero labels for performance, correctness and quality.
+
+**What was checked before the rental** · V284 verified SM86 parameter
+offsets and widths for the original, five candidates and an independent
+scalar epilogue. The primary panel uses expert counts from eight real
+CPU captures, four with a joint length of 52 and four with 110. Ranks
+were rearranged and DS4 activations generated for this experiment.
+Eight reserved shapes range from 2 to 256 tokens. These are isolated
+tests of load geometry. No private prompts or hidden states were sent.
+
+For the host challenge, V285 compared C++20 with a separately indexed
+Python reference on the same weights. All 2,424,832 bytes agreed,
+including both split and contracted arithmetic. The two arithmetic
+choices themselves differ at 852 positions in the narrower 64,512
+pair challenge. Matching reference implementations cannot establish
+which path executes on a device. A simulation tested 112 interfaces,
+42,368 launch calls, 5,280 windows and 27 injected faults. Simulated
+durations never enter the timing archive.
+
+**What remains unmeasured** · The operator received no device
+response. The planned comparisons keep all arms, both controls,
+both orders, eleven rounds and eight repetitions per window.
+The V289 CPU ridge comparison uses fixed prefixes of zero, two,
+four and eight training shapes. It needs complete independent
+measurements before it can compare with random, grid, coordinate
+search, a training constant and a cold prior. Its proposal count
+and CUDA event budget measure replay work. Neither is wall time
+or a rental price.
+
+**Consequence** · V290 tests a separate read-only decision rule for
+an already identified resource. Missing ownership, incomplete
+rates, clock drift and a drop after a positive rate are terminal.
+A positive read at the end of a window needs two fresh confirmations
+inside the next bounded window. The sealed V287 operator is unchanged.
+[V291](GENERATIONS.md#how-to-verify-v283-through-v291) records the
+absence of evidence and preserves every prior generation. No change
+to service, watcher, budget or thresholds. No new vLLM comparison.
+
+## 2026-12-27 · Packed weights in the matrix loop
+
+**Why here?** Twelve archived A6000 regions covering the two 55-token
+prompts contain 178,307,176 ns of Q4 matrix work within 588,798,118 ns.
+Erasing all of it would remove at most 30.28% of this observed interval.
+The targeted fused operation may be only a subset. Its share of request
+latency, GPU idle time and time to first token is unknown. The archive
+cannot identify the weight bank of every kernel. No CPU timing is added
+to a GPU span. The [previous CPU result](#2026-12-27--which-work-disappears-on-the-cpu)
+motivated inspecting unpacking on the actual target architecture.
+
+**Design.** V274 searched 512 vector permutations expressed as XORs
+of row bits. Of these, 168 were bijections. Six orders for the scale
+metadata were considered. V275 generated four guarded, offline SM86
+implementations of one fused Q4_K × DS4 J8 path. Keep the two Y slabs
+and their asynchronous tail masks fixed. B defers expansion until
+after a warp has loaded both sets of nibbles. C moves the coefficients.
+D removes row padding and permutes vectors. E reuses scalar conversions
+within a lane. The five full translation units each retain all 128
+existing device functions byte for byte. The original dispatch remains
+in use.
+
+| Compiled path | Shared bytes | Registers per thread | K-loop sites | Matrix loads | Half conversions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock J8 | 40,992 | 140 | 527 | 8 | 64 |
+| A expanded control | 41,248 | 130 | 522 | 8 | 64 |
+| B packed with row padding | 24,864 | 96 | 368 | 4 | 64 |
+| C separate metadata | 24,864 | 104 | 371 | 4 | 64 |
+| D row permutation | 22,816 | 104 | 378 | 4 | 64 |
+| E reuse within D | 22,816 | 101 | 378 | 4 | 64 |
+
+These are static counts in the sm_86 binary. Loop sites include the
+back edge and all predicates, including three always-false loads in
+A–E. V277 predicted 64 fewer half conversions. The PTX count fell
+from 128 to 64. Both physical loops already had 64, refuting the
+machine-level prediction. B has one 128-bit coefficient store where
+C–E each have four scalar stores. Modeled conflicts alone cannot price
+that trade. V280 bound each instruction encoding to its original
+section, traced both nibbles, four accumulators and paired scale and
+bias dependencies through eight integer matrix operations. The
+analysis does not prove issue timing, synchronization at runtime,
+occupancy or effective bandwidth.
+
+**Independent host check.** V276 observed joint prefill at three layers
+of the pinned four-block CPU excerpt in 16 original calls. The 384
+intermediate digests and 32 output distribution and greedy token
+digests matched V88. The first collection had a missing supervisor
+receipt. After fixing collection, a predetermined recovery produced
+the identical 31,850,496 bytes. Only the complete receipt was used.
+For unequal prompts, only the joint 26+26 prefix of 55+26 is observed.
+
+V278 chose one live expert tile per map before seeing the arithmetic
+answers. Another 24 synthetic maps have lengths from 2 through 256.
+All three groups cover live widths 1 through 8. The 324 assignments
+use every row of both real 512-row banks and the full reduction width
+of 2,048. Hidden states were quantized by a software DS4 reference.
+V279 ran the generated placement functions in an isolated C++20
+model with undefined behavior and bounds checks. All three packed
+layouts reconstructed identical operands. The common arithmetic was
+then evaluated once per rounding path. The independent direct oracle
+matched all 663,552 float32 results bitwise. Split and fused rounding
+differed at 208,720 of 331,776 positions. This is a pre-activation
+simulation. It does not evaluate GPU execution, the fused activation,
+the rest of the model or the production CPU quantizer.
+
+**Decision.** V281 checked 51 worker receipts covering compilation,
+capture, host modeling and disassembly. Their elapsed durations sum
+to 285.04 seconds. This is diagnostic work. The original collection
+without a receipt and the tool help query are excluded. All 62
+corruption controls were refused. [V282](GENERATIONS.md#how-to-verify-v273-through-v282)
+stores the failed forecast and the evidence boundary. No new service
+result, learned speed target, release, hardware limit or vLLM
+comparison follows. V273 reconciles closed resource intervals with
+billed time separately. It cannot authorize a rental.
+
+## 2026-12-27 · Which work disappears on the CPU
+
+**Question.** Does [pairing](#2026-12-27--sharing-an-expert-across-two-tiles)
+save real compute time when experts receive few tokens? V263–266
+tested an AVX2 direct dot (A), paired J8 tiles (P), an eight-group
+integer reduction (K) and both changes (PK). Each uses one pinned
+thread of an AMD EPYC 9V74, GCC 14 C++20 with AVX2/F16C, split
+binary32 accumulation and explicit binary16 metadata rounding. A
+16-row strip of each of Gate and Up came from every local expert
+in layers 0 to 2 of the four-block Qwen3.5-35B-A3B Q4_K_M excerpt.
+Row offsets were 80, 224 and 496. The test covers all 2,048 inputs.
+The activation values were synthetic and packed into DS4. The ranks
+came from 48 CPU maps and 12 additional stress maps.
+
+**First measurement.** PK cut time on the 55+55 maps by 12.13% at the
+median. It beat both control medians in both orders and clocks on 22/24
+maps. On the first 26+26 positions of the 55+26 prompt pair, median
+savings were −0.16% for maps with pairs and −2.70% for maps without.
+P alone cleared both controls on just 8/24 equal maps. Keep the full
+results in decision266.json including the failed cases and interactions.
+
+**Follow-up.** The compiler emitted an eight-step coefficient loop
+with two scalar rounds per step. V267 probed the decoder using 96
+single bits, grouped bits with a common displacement and generated
+six packed mask and shift terms. The decoder agreed on 3,329 further
+probes. Two vector conversions preserve all sixteen binary16 roundings.
+M applies this change to K and PM applies it to PK. The five direct
+comparisons were M/A, PM/A, PM/PK, M/K and PM/M. We predicted shorter
+median times for M against both A and K on mixed routes without pairs.
+Twelve additional lengths were derived from the frozen program digest.
+
+| V268–270 maps | Count | M vs A | M vs K | PM vs M | M beat both A controls in every repetition |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 55+55 | 24 | 33.06% | 23.71% | −3.50% | 15 |
+| 26+26 with pairs | 16 | 34.94% | 30.89% | −5.92% | 13 |
+| 26+26 without pairs | 8 | 32.88% | 34.62% | −2.70% | 7 |
+| Earlier synthetic maps | 12 | 33.63% | 23.29% | −4.30% | 11 |
+| New synthetic maps without pairs | 4 | 40.59% | 40.17% | −12.74% | 4 |
+| New synthetic maps with pairs | 8 | 30.90% | 20.36% | −3.34% | 6 |
+
+Positive values mean shorter time. Each map has A B AA and B A AA
+with the comparator in both control slots. Within each order and each
+clock, compare the median candidate with the faster control median.
+Take the weakest of these four reductions per map, then the median
+across maps. This is a descriptive measure for the isolated code.
+Never add percentages with different controls. The 55+55 wall-time
+medians for the first order were 5.138, 3.330 and 5.157 ms for A, M
+and AA. The second order gave M 3.265, A 5.180 and AA 5.085 ms.
+These latency figures summarize each column separately. Correlated
+maps and repetitions cannot be counted as independent requests.
+
+The second study confirmed the narrow prediction on eight archived
+and four newly constructed sparse maps. M beat the original baseline
+on all 72 maps using the median rule and in every repetition on 56.
+The direct PM/M intervention showed an additional gain on 13/72 and a
+loss against both controls in at least one cell on 41/72. Pairing has
+no reliable incremental advantage here. These CPU tests establish no
+hardware ceiling and give no evidence of an A6000 speedup.
+
+**Coverage.** The program includes descriptor ownership, row address
+lookup, packed weight access, arithmetic and scatter. It excludes
+quantization, allocation, file I/O, warmup and the independent output
+digest. The first and second studies used three and five fixed rounds
+respectively. Across both, 672 sanitizer calls, 2,880 native warmups
+and 14,040 timed calls matched the reference. Timed intervals totaled
+55.784 s of wall time, including 55.446 s of thread CPU time. The
+difference includes timer overhead. Neither time is added to the 82.623 s
+of supervised process lifetime. V271 replayed the timing reports and
+all 1,761,280 unique output positions, with 46 fault injections. See
+[reproduction](GENERATIONS.md#how-to-verify-v263-through-v272).
+
+V272 recorded two linked diagnostics. The earlier CPU pause stays
+in force. The serving CPU uses a different Q8_K contract and the
+SM86 implementation already vectorizes weight metadata. No inference
+server, full model, accelerator or vLLM benchmark ran. No activation,
+new generation or GPU expense resulted.
+
+## 2026-12-27 · Sharing an expert across two tiles
+
+In the archived A6000 profile, twelve 55+55 windows account for
+588.798 ms. The Q4 matrix operations take 178.307 ms, or 30.28% of
+that time. This fraction bounds the effect of removing those operations
+entirely in the same windows. The trace provides no corresponding bound
+on time to first token. The expert assignments below come from separate
+CPU runs using the first three layers of a four-block excerpt.
+
+V259 derives a pairing rule without host sorting. The expert's terminal
+descriptor gives the upper column even when empty. Starting at the
+right edge, the worker takes the last group of up to eight columns
+and its full predecessor, if present. Two adjacent groups in logical
+order can be far apart in the physical table. The owner bit follows
+from the number of columns to the last live index and the memory limit.
+The generator preserves one output per destination.
+
+V260 emits one Q4_K Gate and Up kernel. It loads a weight tile once for
+two sets of eight accumulations. Each half step uses a masked asynchronous
+activation copy, a wait and a block barrier. The original grid stays
+fixed. Empty and relinquished owners return early. The number of matrix
+instructions for live work stays fixed. The kernel requires 41,280 bytes
+of dynamic shared memory and 163 registers per thread, up from 40,992
+and 140. The offline SM86 build retained all 128 existing machine code
+sections. The new path requires an explicit experimental build flag and
+a compatible layout. Production dispatch remains unchanged.
+
+| Archived assignments | Maps | Original weight groups | Groups avoided | Maps with no pairs |
+| --- | ---: | ---: | ---: | ---: |
+| 55+55 | 24 | 4,924 | 634 | 0 |
+| First 26+26 within 55+26 | 24 | 3,926 | 116 | 8 |
+
+Each group represents 1,179,648 logical weight bytes across eight row
+blocks. The table counts potential reuse. Neither DRAM traffic nor cache
+hits were measured. The seed pairing (1,1) and its replicas were held
+back from this derivation. They were already known to earlier studies.
+
+V261 embedded the emitted owner and address functions in a separate
+C++20 program with bounds and undefined-behavior checks. All 48 archive
+maps and 765 synthetic maps across lengths 2 to 256 matched an independent
+oracle in all 3,728,412 output bytes. V262 checked register metadata,
+transfer order, the two halves, the 12 isolated steps and 21 injected
+faults. The exercise supplies no CUDA arithmetic, timing, training label,
+service qualification or vLLM result. The previous pause still applies.
+
+V258 reconciled the two continuation debits with closed intervals and
+both reporting periods. The read-only account history supplied no
+binding cap on further adjustments. The financial checker kept the
+existing reserves. This study incurred zero GPU cost. See the [replay
+guide](GENERATIONS.md#how-to-verify-v258-through-v262).
+
+## 2026-12-27 · Loading the complete observer
+
+A successful translation unit can still use the wrong flags or end up
+in a library with a stale entry point. V254 rebuilt both observer units
+with all 72 definitions from the complete graph-free build. Both SM86
+device programs matched the earlier objects byte for byte. The other
+148 units stayed fixed. The verifier compared every input in order
+with the read-only 43,684,512-byte GPU section of the 70,130,592-byte
+library. It also checked the ELF program headers, eager relocation,
+non-executable stack, read-only relocations and Q4_K and Q5_K symbols.
+
+V255 loaded the image once in a disposable PID namespace without GPU
+device files or a network route. Five pinned dependencies including
+a driver stub mapped at the expected inodes. All seven entry points
+came from a single image. The test rejected a foreign address at
+each of the seven positions and ran 14 invalid opening calls on the
+host. Each call failed with the observer inactive. No valid transaction,
+registration, model load or GPU invocation was attempted.
+
+V256 independently replayed the link from private file contents
+and checked 29 failure cases. These included a corrupted byte in
+either device program, a changed host program, the previous observer,
+an overlapping load mapping, a lingering worker and a forged release
+flag. V257 records an advisory result with zero training labels. The
+21 supervised build, inspection and loader steps took 26.475 seconds
+in total. This duration includes process startup and isolation. It is
+unrelated to inference latency. The V115 pause remains in effect.
+
+The open issue for the [paired projections](#2026-12-27--one-route-through-both-projections)
+is a live capture with independent device evidence. A graph-free
+diagnostic changes the execution path. Its timings have no role in
+the service Watcher. This study incurred zero GPU cost and supplied
+no G2 decision or new vLLM result. See the [replay guide](GENERATIONS.md#how-to-verify-v254-through-v257).
+
+## 2026-12-27 · One route through both projections
+
+**Question.** Can a diagnostic capture detect that two consistent
+routing tables refer to the wrong data? V250–V253 extend the existing
+[producer and paired maps](#2026-12-27--paired-expert-maps). The
+[previous arithmetic study](#2026-12-27--following-an-expert-route)
+found a mixed case where the signed bytes and scales stayed equal but
+a single group sum changed. This determines what to record.
+
+**Scope.** Before the first pass, bind one physical row, rank and
+layer to the challenge, input, device and build. Only graph-free J8
+prefill and layers 0–3 are supported. The rest of the 39 full pairs
+retain the previous checks. Post-dispatch observations reuse the two
+selected map launches on the same stream. Check the producer, both
+consumer tables, both mapping directions and the stable compact index.
+A completion word for each of the 4,096 lanes on each page distinguishes
+a missing write from a payload that matches the buffer fill.
+
+The two pages add 1,956,864 bytes per instrumented pass. They contain
+the selected packed weights, FP32 inputs and outputs, signed Q8 data,
+half scales and half sums from both projections. Compare the Q4 output
+bitwise with the Q5 input. The original FP32 scale enters the sum before
+rounding it to half. Reconstructing the sum from a stored half scale
+would give a different test. Weight hashes are checked against 3,072
+slabs from the verified four-block excerpt. Keep private pages inside
+the disposable worker. Only digests and aggregate checks can be retained.
+
+**Offline build.** One attempt had a helper exit by signal 9. Another
+could not create a namespace. Both were rejected. A separate direct
+PID 1 build under the same limits produced an SM86 cubin. All 78
+snapshot entry points were present. Only slots 0–7 contain the new
+writer stamps. The host relocatable link resolved the original producer.
+No diagnostic image was loaded into a server or executed on a GPU.
+
+**Isolated host transport.** The same gather compiled as C++20 with
+bounds and undefined behavior checks. Its 7,827,456 output bytes agreed
+with a reference fixed before execution. Coordinates are zero-based.
+
+| Source | Rows | Layer | Row | Rank | Expert | Compact index |
+|---|---:|---:|---:|---:|---:|---:|
+| Equal CPU ranks and synthetic inputs | 110 | 1 | 13 | 2 | 205 | 627 |
+| Mixed CPU ranks and synthetic inputs | 52 | 1 | 7 | 1 | 205 | 295 |
+| CPU decode operands from 44021 | 2 | 0 | 1 | 7 | 95 | 4 |
+| CPU decode operands from 44117 | 2 | 3 | 1 | 7 | 137 | 5 |
+
+The first two positions are the known counterexamples from V249. They
+are deliberately selected regression cases. Decode operands exercise
+the buffer layout only. None of these cases measures device routing.
+
+**Session simulation.** A mock recorder exercised A B AA and B A AA
+with the 110-row shape from V77. Both B passes must agree. Neither
+control may carry an observer packet. All 20 fault checks rejected,
+including a crossed pass, one altered output bit and changes to either
+DS4 sum. Simulated events and logits receive no training or timing
+credit. An independent supervisor still has to pin the actual runtime,
+seal the data and confirm execution. A post-launch snapshot cannot
+establish which instructions produced an intermediate or whether
+an earlier write was overwritten. Never use instrumented timings to
+qualify a candidate. The signed performance pause remains in effect.
+
+See [replay instructions](GENERATIONS.md#how-to-verify-v250-through-v253).
+
+## 2026-12-27 · Following an expert route
+
+V246–V249 connect the [two-input check](#2026-12-27--observing-both-swiglu-inputs)
+to packed expert weights. Can arithmetic changes survive a second
+quantization? The operands come from two separate sources.
+
+* For the equal and mixed cases, V88 records CPU expert assignments.
+  For each placement and layer 0–2, take the first 16 or fewer routes
+  through the busiest expert, breaking ties by smaller ID. This selects
+  for reuse. The equal prompts have 55 tokens each. The mixed sample
+  covers the 26-token overlap of the 55 and 26 token prompts. Inputs
+  here are synthetic because V88 contains ranks only.
+* For two archived V84 forced decode frames from 2+14, use both real
+  post-normalization vectors and all eight routed experts per client.
+  Frame 44021 uses layer 0 and frame 44117 uses layer 3. Router weights
+  and assignments come from the original CPU frames. The arithmetic
+  below is a counterfactual on these inputs.
+
+Both groups use the same verified private four-block GGUF excerpt.
+Quantize 2,048 inputs, project Gate and Up in Q4_K, compute 512 SwiGLU
+values, repack to DS4 with separate signed codes, scales and sums,
+then project 2,048 Down outputs in Q5_K. Cross three interventions in
+all eight combinations. Bit 4 selects fused Q4 arithmetic, bit 2 adds
+one positive binary32 step to the rounded exponential, and bit 1 selects
+fused Q5 arithmetic. The exponential perturbation is artificial. Each
+count below compares bit patterns to arm 0 on the same inputs.
+
+| Inputs | Routes | Fused Q4 only, changed activations | Changed codes / scales / sums | Changed Down outputs | Fused Q5 only, changed Down outputs |
+|---|---:|---:|---:|---:|---:|
+| Equal | 96 | 35,098 | 1 / 0 / 1 | 2,048 | 117,527 |
+| Mixed | 80 | 32,180 | 0 / 0 / 1 | 2,048 | 97,588 |
+| Decode | 32 | 10,659 | 0 / 0 / 0 | 0 | 37,171 |
+
+The mixed case shows why a device observer needs the DS4 sums even
+when scales and signed bytes agree. The exponential intervention alone
+changed 36,102 activations without propagating to Down. Combined with
+fused Q4 on the equal inputs, two sums changed and 4,096 Down outputs
+differed. Looking only at isolated effects would miss this interaction.
+In a separate Python FP32 sum over ranks, fused Q5 changed 2,892 and
+3,154 of 4,096 weighted components in the two decode frames respectively.
+Bit differences alone establish neither token errors nor a speed gain.
+
+A Python reference fixed receipts before the single isolated C++20 run
+with bounds and undefined behavior checks. Two direct traversals and a
+shared-weight traversal matched each corresponding reference across
+34 packets, two orders (A B AA and B A AA) and 14 stage hashes per
+traversal. The 2,856 checks reuse inputs. These are arithmetic checks,
+not independent requests or a serving qualification. The signed pause
+stands. [Replay instructions](GENERATIONS.md#how-to-verify-v246-through-v249)
+distinguish portable checks from private recomputation.
+
+## 2026-12-27 · Observing both SwiGLU inputs
+
+V242–V245 address a blind spot in the [panel check](#2026-12-27--paired-packed-projections).
+An inverse change at output can hide a wrong accumulator order. Also,
+the Down projection consumes quantization metadata as well as signed
+bytes. Verify those observations separately before any device transfer.
+
+The GGUF descriptor directory contains 40 separate Gate, Up and Down
+sets. The pinned Qwen3.5 MoE path selects SiLU with the default zero
+clamp limit. In the split operation, Gate is input 0 and Up is input 1.
+The recorded enum for ordinary SwiGLU is 2. In the J8 writer each warp
+holds eight Up rows followed by the corresponding Gate rows. The
+operation multiplies Up by Gate divided by one plus exp of negative Gate,
+with the division performed before multiplication. The V77 profile
+supports the fused launch geometry. It lacks argument values and results.
+
+V243 reuses the upstream accumulator selection and destination expression,
+with a monitored sink. Two offline SM86 entries implement the fused
+writer and separate Down writer. The isolated C++20 lane simulation
+uses the host expf, undefined-behaviour and bounds instrumentation, store
+counts and guard regions. The compact accumulators are artificial.
+This tests the boundary in isolation. It does not execute the V239 matrix
+kernel or a continuous model graph.
+
+| Rank source | Cases | Routes | SwiGLU results | Down results |
+|---|---:|---:|---:|---:|
+| V88 CPU, 55+55 | 6 | 5,280 | 2,703,360 | 10,813,440 |
+| V88 CPU, 26+26 shared window | 6 | 2,496 | 1,277,952 | 5,111,808 |
+| All tail sizes 1 to 16 | 1 | 136 | 69,632 | 278,528 |
+| New 97-token synthetic routing | 1 | 776 | 397,312 | 1,589,248 |
+
+The paired writer, two single references and the destination-first NumPy
+replay agree on all 22,241,280 positions in both numeric orders. Every
+destination is written once. The artificial compensating swap changes
+all 4,448,256 input pairs with zero final differences. Changing only the
+register half in Down changes all 17,793,024 results. Counts are per
+order. These are deterministic checks, independent of HTTP qualification.
+
+All 256 host expf values on the dyadic gate grid agree with the rounded
+high-precision reference. Raising each positive exponential by one
+binary32 step changes 1,923,488 activation values in 139,008 groups.
+The V232 DS4 representation remains identical for those groups.
+
+V245 then constructs three separate rounding-boundary examples. The
+first moves an activation from 0.5 to 0.49999994 with a unit peak. Its
+Q8 code goes from 64 to 63 and its group sum also changes. Two other
+examples isolate the scale or sum with unchanged signed bytes. Only
+the first group is nonzero for the following arithmetic interventions,
+using the same 4,096 synthetic Q5 rows as V241.
+
+| Controlled field change | Changed rows |
+|---|---:|
+| First example, code only | 3,904 |
+| First example, sum only | 4,040 |
+| First example, both | 4,094 |
+| Second example, scale only | 3,902 |
+| Third example, sum only | 4,040 |
+
+These are constructed counterexamples discovered after the fixed study.
+They establish possible propagation, without estimating how often it
+occurs on a GPU. The PTX includes approximate exponent instructions.
+The hardware rounding path, actual activations, serving accuracy and
+speed remain unknown. The advisory memory keeps the performance pause.
+See [replay](GENERATIONS.md#how-to-verify-v242-through-v245).
+
+## 2026-12-27 · Paired packed projections
+
+V238–V241 examine the matrix work that occupied 268.851 of 588.798 ms
+in twelve archived A6000 prefill windows for two 55-token requests.
+That 45.66% share covers both projections. Only a fraction could benefit
+from sharing weights. The device trace lacks expert assignments and a
+breakdown of the weight traffic that could disappear. No speed estimate
+is justified by these data.
+
+V238 fixes one packed panel per expert. The 12 V88 CPU rank lists use
+both placements and three layers of the (1,1) subset, with 110 tokens
+or the shared 52-token window of the mixed case. Two constructed lists
+change tile parity. Synthetic weights and DS4 activations depend on the
+linked image. No original prompts, model weights or GPU routes are
+reconstructed.
+
+V239 generates a stand-alone SM86 kernel and checked host projection.
+Q4_K uses 64 groups of 32 values. Each expert panel interleaves eight Up
+and eight Gate rows and exposes both arguments before activation.
+Q5_K uses 16 groups of 32 for 16 Down rows with separate inputs per route.
+The CUDA probe was compiled with NVRTC 12.8 and assembled offline. Two
+static MMA instructions name the same four virtual weight registers with
+no intervening use. Actual cache reuse, lane execution, CUDA math mode
+and nonlinear output are unmeasured.
+
+V240 verifies the C++20 lane simulation with undefined-behaviour and
+bounds checks in the isolated worker. The direct host controls share
+the packed decoder. A separate NumPy calculation unpacks the bit planes
+and evaluates the original destinations without using the job list.
+The controls bracket the paired calculation in A B AA and B A AA order
+for each arithmetic path. These are numeric checks only. They are
+separate from the two required HTTP series.
+
+| Routing | Panels per format | Pairs per format | Q4 and Q5 positions | Different with FMA | Within-mode mismatches |
+|---|---:|---:|---:|---:|---:|
+| 55+55 CPU | 6 | 156 | 168,960 | 98,112 | 0 |
+| Mixed CPU shared window | 6 | 28 | 79,872 | 46,223 | 0 |
+| Constructed | 2 | 88 | 56,320 | 32,781 | 0 |
+
+Each position is checked in two orders under two explicit rounding
+contracts, giving 1,220,608 comparisons. Positions share data and do
+not represent independent samples. The half products of scale and
+minimum fields are rounded before conversion to float. The DS4 sum
+uses the original scale before half rounding. On each 32-value group
+the dot contribution precedes the minimum correction. Reversing the
+group order changes 255,499 results in the split path. Rounding the
+weight metadata late changes 305,100. Rebuilding DS4 sums with the
+rounded scale changes 300,751. Removing the minimum changes all 305,152.
+Swapping Gate and Up changes all 152,576 Q4 argument positions.
+A separate source check guards against compensating permutations at
+load and writeback. It does not observe live lanes.
+
+V241 rejects cross-contract claims in advisory memory. The signed pause
+continues with zero proposals. The next diagnostic must independently
+observe the inputs to GLU and check full output coverage. No candidate,
+activation, accuracy claim or device throughput is authorized here.
+See [replay](GENERATIONS.md#how-to-verify-v238-through-v241).
+
+## 2026-12-27 · Sharing a weight fragment
+
+V234–237 investigate a way to reuse weights without changing the model's
+expert choices. All serving, budget and performance gates remain closed
+for this diagnostic. The [archived A6000 measurements](#2026-12-27--ds4-zero-groups)
+locate work but contain no device-side expert histogram.
+
+**Conditional work.** For the stock J8 geometry on two 55-token prompts,
+each projection assigns 880 expert slots across 256 experts. Each expert
+gets one tile per started group of eight slots. Empty entries in the
+366-position launch table skip the matrix work. For a known active count
+T, the number of used columns divided by all active columns is 110/T.
+The V121 bounds allow 110 through 334 active tiles. The pinned Q4_K path
+uses eight fused row groups and K=2048. Q5_K has sixteen row groups and
+K=512 with no split fixup in this geometry. Each group uses eight warps,
+with one signed 16×8×32 operation per warp per 32 inner values. That gives
+4,096 and 2,048 warp MMA operations per active tile respectively. These
+are source-level counts conditional on this mapping. They do not measure
+occupancy, issue order, latency or DRAM traffic.
+
+**When pairing is possible.** An expert with t active tiles supplies
+floor(t/2) disjoint pairs. T minus twice the total pair count gives
+the number of experts with odd tile counts. For each possible parity
+split, the checker fills capacities below the last tile first, accounting
+for the short last tile of an expert with all tokens. It constructs
+witnesses by dealing the counts cyclically across tokens. Small instances
+are checked by independent enumeration. Each pair requires at least nine
+assignments, so at most 97 pairs fit 880 assignments. Both zero and 97
+are attainable. Two more constructed maps agree on 42 experts, 110 full
+tiles, peak 40, sum of squared counts 21,120 and disjoint clients, yet
+allow 34 and 54 pairs. One client uses five copies of either (1,3,3,3)
+or (2,2,2,4) plus one run of five, in units of eight slots.
+
+**Implementation.** Pair consecutive compact intervals of the same
+expert, checking the original per-token rank, destination permutation
+and inverse. A final short interval can reside far from its predecessor
+in the physical launch table. Grouping by adjacent grid index can miss it.
+The standalone SM86 kernel uses one warp for a 16-row, 32-value integer
+slice. Both MMA instructions in the PTX consume the same four virtual
+weight registers. The code targets predecoded Q4 and Q5 ranges with
+signed 8-bit activations. It does not implement full-K dequantization,
+scale and minimum terms, accumulation order, gate fusion or HTTP serving.
+
+| Input provenance | Maps | J8 tiles | Disjoint pairs | Nonadjacent pairs | Output positions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V88 CPU, 55 + 55 | 24 | 4,924 | 634 | 310 | 1,351,680 |
+| V88 CPU, 26 + 26 within 55 + 26 | 24 | 3,926 | 116 | 54 | 638,976 |
+| Constructed | 6 | 891 | 275 | 157 | 296,448 |
+
+The counts include repeated rank patterns, not independent samples.
+The weights and activations were generated after freezing the executable.
+The restricted C++20 lane simulation matched both scalar references in
+both orders and direct NumPy products at every tested integer position.
+A CPU job simulates the warp exchange and shares the CUDA index code.
+NVRTC and ptxas built the CUDA code offline. Only the CPU code ran.
+One weight-fragment visit per pair could be removed at this level. The
+number of MMA operations stays fixed. Additional scheduling work,
+reduced block parallelism and actual register pressure may erase any
+benefit. No GPU performance label or strategy selection follows.
+
+## 2026-12-27 · DS4 zero groups
+
+V230–233 separate an archived GPU measurement from a new compiler
+check and a CPU simulation. None changes runtime dispatch.
+
+**V77 evidence.** Each of the 76 prefill markers contains 39 Q4_K
+scatter and 39 Q5_K indexed Q8_1 DS4 conversions. Decode separately
+contains 240 DS4 scatter and 240 few-ID conversions. The archived
+launches show no operand values. A zero group in the 35B model has
+neither been observed nor ruled out.
+
+| Component in twelve 55 + 55 prefill windows | Total ms |
+| --- | ---: |
+| Q4_K and Q5_K matrix kernels | 268.850756 |
+| Q4_K and Q5_K DS4 conversions | 3.812233 |
+| Expert mapping | 4.052479 |
+| Other kernels | 251.667807 |
+| Gaps | 60.414843 |
+| Recorded span | 588.798118 |
+
+Every interval is counted once. Even removing both conversions for
+free with all other durations fixed saves only 0.6475% of that span.
+This is a local bound. No TTFT or throughput projection follows.
+The twelve windows are separate from eight 55-row windows and 56
+other prompt windows. The next performance question concerns actual
+matrix work and reuse. A launch grid alone does not establish either.
+
+**Numerical intervention.** CUDA DS4 writes scale and sum together.
+The [CPU metadata finding](#2026-12-27--quantization-and-output-placement)
+therefore does not transfer. The unguarded reciprocal 127 / amax
+overflows for binary32 maxima at or below 127 × 2⁻¹²⁸. Zero times an
+infinite reciprocal produces an invalid conversion input. The isolated
+generator preserves the original arithmetic above that boundary.
+It writes explicit zeros at zero and lifts tiny positive groups by
+2²⁸ before restoring the scale. All lanes participate in the exchanges.
+
+**Build and simulation.** Three standalone bodies use the pinned GGML
+source with a diagnostic prelude, no programmatic launch dependency and
+no inference graph. The few-row probe covers the eight-column store
+only. Offline NVRTC and ptxas produced SM86 code. A second PTX-only
+build added the source tree's fast math option after the CPU trial.
+The resulting approximate division and flush-to-zero instructions block
+transfer from the precise simulation. The historical binary's effective
+flags and the device results are unknown.
+
+The isolated C++20 lane simulator replayed all six exchanges per warp
+with checked bounds and arithmetic. It matched 18,688 ordered 144-byte
+block hashes and all 2,304 interleaved bytes against direct NumPy
+coordinates with a different normalization for tiny values. Inputs were
+synthetic, finite, bounded by 1,024 and included padded tails, subnormal
+values, signed zeros and rounding ties. The checks do not model hardware
+races or establish device accuracy. Dream retained no performance label.
+
+## 2026-12-27 · Quantization and output placement
+
+V226–229 check the frozen V222 CPU arithmetic on an AMD EPYC 9V74.
+One restricted worker used the existing GGML Q4_K and Q8_K reference
+quantizers and the original 8 by 8 repacker. A and AA used single-row
+GEMV in physical destination order. B grouped destinations stably by
+expert, computed both channel halves and scattered them back. Both
+A B AA and B A AA ran on every recorded mapping. These are arithmetic
+orders inside a diagnostic executable. HTTP qualification remains open.
+
+The V88 CPU archive supplied ranks for eight experts per row, three
+projections and both client placements. A digest of the linked program
+seeded the synthetic operands. The 256 expert matrices are rotations
+of 512 shared rows of width 2048. This exposes a wrong expert index but
+does not reproduce model weights, activations or cache pressure.
+
+| Joint window | Records including orders | B output positions | Different from controls | Full vs partial switches by projection |
+| --- | ---: | ---: | ---: | --- |
+| 55 + 55 | 12 | 5,406,720 | 0 | 256, 184, 178 of 880 |
+| 26 + 26 within 55 + 26 | 12 | 2,555,904 | 0 | 30, 48, 26 of 416 |
+| 149 + 149 | 12 | 14,647,296 | 0 | 260, 282, 440 of 2,384 |
+
+Counts include repeated work. Each switch counts a logical destination
+that moved between a panel of four active rows and a smaller panel when
+the two clients exchanged physical slots. No timing was taken for these
+panels. The [older timing study](#2026-12-27--four-rows-per-expert)
+used different arithmetic.
+
+The verifier derives the 256 packed matrix digests from original Q4
+quantizer output. It independently derives Q8 codes, scales and sums from
+the synthetic input, computes direct logical products with binary32
+rounding, and checks position, order and output hashes. It does not
+independently reproduce the Q4 choice of scales from floating input.
+
+A separate intervention seeded all sixteen sums per zero block with
+0x3131. GGML left all 832 sentinel values unchanged across 52 injected
+blocks. The zero scale masked them in both arithmetic checks. The main
+experiment always used clean buffers. The verifier rejects stale sums
+even if all output bits agree. A CUDA DS4 activation has different
+metadata. These CPU results establish no CUDA effect, 35B accuracy,
+first-token latency, throughput or new training label.
+
+## 2026-12-27 · Repairing four-row rounding
+
+V222–225 are offline numerical work on an AMD EPYC 9V74.
+The original x86 GGML Q4_K × Q8_K single-row operation is the
+reference. We kept both reference calls per output, one after
+the trial and one before or after it according to the fixed
+case order. A scalar calculation on logical, unpacked operands
+used exact rational arithmetic with explicit binary32 rounding.
+
+**What was generated?** We supplied the arithmetic grammar,
+four directed examples, the SIMD primitives and a C++20 driver.
+The lab synthesizer used the V221 cancellation witness and those
+examples to check 64 orders of reduction, conversion, fusion,
+subtraction and block traversal. One satisfied the five constraints.
+The emitter generated a bounded AVX2 reduction tree, combining
+eight channels per group with shared weight loads for up to four
+rows. It retains separate integer dot and minimum sums over 256
+elements. For each sum it rounds the conversion and scale product,
+then uses a fused multiply-add into its own float accumulator.
+It subtracts the two totals only after all blocks. The worst-case
+absolute bounds for the dot and minimum sums are 30,965,760 and
+2,064,384. The dot conversion can round even before multiplication.
+The grammar is limited and the emitter supports only this proven
+instruction form. This experiment measured no learning advantage
+or time improvement.
+
+**What ran?** The generated code and the driver were compiled with
+bounds and undefined-behavior checks. An initial assembler directory
+mount was refused. Binding just the assembly file produced the
+same assembly bytes on the clean build. Compiler, assembler, linker
+and worker each ran in a separate restricted process. No changes
+were made to either GGML library. The verifier retains the exact
+source, assembly, dependency hashes and all words. Held values
+were generated deterministically from the frozen executable hash.
+One numerical execution used these cases, without retiming or
+selecting a second repair.
+
+| Constructed inputs | Positions | New differences | Original four-row differences |
+|---|---:|---:|---:|
+| V221 regression | 4,096 | 0 | 1,024 from the previous archive |
+| Directed boundaries | 256 | 0 | 0 |
+| New panels with four active rows | 608 | 0 | 321 |
+| New panels with one to three active rows | 912 | 0 | No comparison |
+
+The 20 new panels cover 256 to 2,048 inputs, eight to 64 output
+channels, variable half and float scales, six-bit subscales and
+minima, signed bytes including −128, and one to four active rows.
+Inactive lanes and surrounding guard words were preserved.
+The two execution orders cover different sets of new cases.
+V221 and the directed cases repeat channels by design. Neither
+the counts nor the constructed inputs estimate disagreement
+frequency in deployed models.
+
+**Why change both terms?** After seeing the result, we simulated
+rounding at 64 or 256 elements separately for each term on the
+recorded inputs. On 608 new four-row outputs the predicted old
+and repaired endpoints matched the recorded words exactly.
+Changing only the dot term left 164 differences. Changing only
+the minimum term left 252. The two intermediate results are
+arithmetic simulations. There were no additional native runs.
+
+This resolves the constructed numerical regression on one CPU.
+It does not establish a general bitwise guarantee, performance
+on the repaired path, real token equality, CUDA behavior or G2.
+The older 11.78% median time reduction cannot be transferred.
+
+## 2026-12-27 · A rounding counterexample
+
+V221 is a single isolated correctness experiment on the same x86
+GGML CPU library as V216. The C++20 driver uses the actual V213
+packing routine and the original Q4_K × Q8_K entry points. No
+inference request, timing score, device execution or deployment.
+
+With 2,048 inputs, four activation rows and 256 equal output
+channels, set the weight to one and the activation scale to
+binary32 −0.1. Put −127, −3 and 127 in different 64-entry groups
+in one block. The scalar oracle considers two evaluation orders.
+GEMV sums integer contributions across 256 entries before scaling.
+GEMM rounds after each 64-entry group in this four-row path.
+A rational simulation of the fused multiply-adds reproduces all
+three bit patterns across every output, including both GEMV calls.
+
+| Inputs | GEMV and repeat | Four-row GEMM | Differing outputs |
+|---|---|---|---:|
+| Split groups at −0.1 | 3e99999a | 3e999993 | 1,024 |
+| Exact scale −0.125 | 3ec00000 | 3ec00000 | 0 |
+| Only −3 | 3e99999a | 3e99999a | 0 |
+| Three terms within one group | 3e99999a | 3e99999a | 0 |
+
+Each case includes both row placements, both sign conventions
+and the first or last active block. The sign and block position
+change together. Placement and order change together too.
+The seven-step disagreement disproves universal bit identity for
+this library. The repeated weights cannot estimate mismatch rates
+or token effects in actual inference. These results do not describe
+CUDA or vLLM. The driver used bounds and undefined-behavior checks.
+The pinned GGML libraries were unchanged. Two unsuccessful linker
+supervision attempts were discarded before the first execution.
+The successful link and sole probe ran as directly supervised
+namespace processes. The archive retains the exact output words.
+
+## 2026-12-27 · Timing the same operation
+
+V217–220 revisit V216's two-thread CPU observations. All three
+valid streams were already known before this retrospective study.
+There are no new inference timings. The aborted 00 calibration
+stream remains excluded. Both original orders and client placements
+are still required. None of these diagnostics modify a score.
+
+**Where did the extra time go?** Across the 216 triples, each of
+the three operations had one immediately preceding warmup.
+Reconstruct each thread's CPU clock inside its wall-time brackets.
+The difference between wall time and thread time cannot decrease
+along a thread. Propagate bounds forwards and backwards over the
+whole stream. Account for the overlap of the two worker windows
+once, plus exclusive time, gaps and the coordinator's margins.
+Thread charges are separate views of this same interval.
+They cannot be added to wall time. These bounds assume the clocks
+obey that model. A charge includes work other than arithmetic.
+
+Of the 648 warmup-to-score pairs, both charges rose in 240,
+one rose in 168, neither in 230 and ten were unresolved.
+In 607 pairs no single exact multiplier fits the two charges
+within their brackets. This is a feasibility check, without
+a statistical noise model. It cannot rule out a common cause.
+
+For the held 55+55 B arm, eight of 24 triples lost to at least
+one control. In the nine individual losses the lower bound on
+the longer CPU charge exceeded the control's upper bound.
+Both workers used more CPU in six losses, only one in three.
+No exact common multiplier fit any of these nine comparisons.
+This leaves the mechanism unresolved.
+
+**Can the control itself drift?** With the experimental operation
+first, the two identical controls and their warmups form a run
+of four adjacent executions. Check for alternating changes and
+agreement of the third difference on ordinal positions with a
+third divided difference on measured starts. Each contrast removes
+quadratic trends on its own coordinates. Of 108 runs, 22 alternated
+with the first change positive and 19 with it negative. The outer
+and both thread charges agreed in only 12 and six, respectively.
+This does not establish a periodic cause. With both B and P included,
+median absolute symmetric A to AA score differences for held 55+55
+were 1.12% in 24 contiguous sequences and 5.54% in 24 interrupted
+ones. The elapsed gap, order and intervening work change together.
+
+**Can the next AA duration be predicted?** Fit one ridge regression
+on 72 triples in 01. Use row count, durations per row and unsigned
+worker wall-time differences per row of the previous three control
+calls. Only A warmup, A score and AA warmup are visible. Freeze
+before replay. The target is the final AA outer time. Score all
+arms and both orders using the mean of twice the absolute error
+divided by the sum of prediction and target, weighting cases equally.
+
+| Replay | Cases | Predictions | Ridge | Without imbalance | Last A score | AA warmup | Training median | Scaled warmup |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 9 | 72 | 19.18% | 14.20% | 15.18% | 8.99% | 24.02% | 8.98% |
+| 11 | 9 | 72 | 14.98% | 13.23% | 13.70% | 9.95% | 26.83% | 9.94% |
+| V172 | 8 | 32 | 13.73% | 12.01% | 14.14% | 8.52% | 19.94% | 8.54% |
+
+Group 10 changes both choices from 01. Group 11 shares one choice.
+The separate V172 operation uses the same CPU platform. Require a
+strict advantage over every comparator in each set and after any
+one whole case is omitted. The ridge model failed in all three
+sets before omission. Retire this model. No substitute was selected.
+This measures conditional prediction error only. Search efficiency,
+transfer to another device and inference gains remain unverified.
+
+## 2026-12-27 · Four rows per expert
+
+**V213–V216.** The V110 CPU trace attributes 135.276321 ms of
+618.048260 ms of prefill to matrix windows including overlapping
+barriers. This bounds their removable share at 21.89% with all
+other work unchanged. The V88 CPU archive separately records the
+actual eight expert choices per row at the first three complete
+projections. A stable expert traversal is already grouped. V213
+asks whether the grouped rows benefit from joint calculation after
+including data movement. It does not repeat the V115 model trials.
+
+**Design.** The generated C++20 harness uses the original GGML
+Q4_K 8x8 by Q8_K functions. Each of two pinned workers covers 256
+of 512 channels, with 2,048 inputs, 256 experts and one activation
+per logical row. Weights are permutations of one constructed
+matrix. Each activation combines three signed basis rows. The
+absolute integer dot bound is 2,048 × 225 × 24, below 2^24.
+The driver checks every output byte against scalar values, and
+Python independently checks the ordered output checksum, expert
+plan, call counts, team and timing limits. These checks cover
+bounded inputs. Arbitrary floating-point inputs require separate
+numerical tests.
+
+- A and AA call GEMV once per row in the same expert order.
+- B packs four rows of one expert, calls GEMM once and scatters
+  the resulting four outputs. The tail uses individual GEMVs.
+- P materializes the same packs but uses four GEMVs from the
+  original rows and scatters their temporary outputs. P includes
+  extra memory accesses. It cannot identify a pure packing cost.
+
+One warmup precedes every scored pass. Use A–B–AA and B–A–AA
+and the same two orders for P. The outer wall includes OpenMP entry
+and exit, a plan checksum, packing, matrix work, tails and scatter.
+Input creation, quantization, sorting, poisoning and result checks
+are outside. The inner span runs from the first worker start to
+the last worker finish. It partitions outer time with the two
+surrounding intervals. Never sum overlapping workers. Their CPU
+clocks are bracketed, with alignment used only for diagnosis.
+
+**Failed transport.** The initial compiler could not spawn its
+helper. Direct isolated compilation, assembly and linking succeeded.
+One initial calibration (00) ended with a SIGKILL on an adopted
+process despite a completion marker. The entire group was excluded
+before analysis and never repeated. The cause is unknown. A separate
+success and failure probe checked direct process supervision.
+The two original images then ran under the same permissions,
+resource limits and private namespaces as PID 1 with Bubblewrap
+monitoring their exit directly. The reader also requires a clean
+kernel wait, namespace report, empty stderr, no orphan and orderly
+worker shutdown. Both technical preflights are excluded from timing.
+
+**Calibration and held data.** The amendment was frozen before
+the remaining runs. Combination 01 calibrated both diagnostic
+forecasts, 10 used two different prompt choices, and 11 shared
+one choice with calibration. These are dependent measurements
+from existing recordings on the same host. Client placement
+changes which intervention runs first. No causal effect of client
+order can be inferred. No label updates or serving trials.
+
+| Shared rows in held data | Median A / B / AA, ms | Median B vs control mean | B beats both | Strict triples | Complete cases |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 55+55 | 22.483 / 19.680 / 22.370 | −11.78% | 16/24 | 14/24 | 0/6 |
+| First 26+26 of 55+26 | 7.823 / 7.889 / 8.339 | −4.35% | 13/24 | 7/24 | 0/6 |
+| 149+149 | 38.147 / 33.962 / 36.216 | −9.81% | 15/24 | 8/24 | 0/6 |
+
+Take the median of the per-triple ratios 2B/(A+AA). The separate
+column medians can give a different result. A strict triple must
+beat both controls by more than their absolute difference for
+both outer and inner spans. The upper aligned worker CPU bound
+must also be below both lower control bounds. Complete cases
+require both orders at both physical placements. B cleared 29/72
+held triples, P cleared 3/72. Neither passed a complete held case.
+All three complete B cases in the full archive were calibration
+cases. At 55+55 the ratio ranged from 0.536 to 1.164. In all
+eight losses to at least one control, the aligned CPU lower bound
+also exceeded the upper bound of a control it lost to. Wall
+waiting alone cannot explain this. Cache misses, frequency and
+virtual CPU contention remain unmeasured.
+
+**Forecast.** In each arm use the median calibration change per
+fraction of rows in groups of four. Freeze it and the calibration
+median before 10 and 11. For B, mean absolute errors on those
+groups combined were 0.13798 for the fraction forecast, 0.14336
+for a constant and 0.15959 for no change. It won in each group
+separately. For P the fraction forecast failed the same rule.
+The difference for B is small and the study has no independent
+hardware validation. This is a timing estimate, not evidence that
+Dream beats random search. All original acceptance rules remain.
+
+## 2026-12-27 · Checking the source of launch events
+
+V209–V212 investigate whether the host trace alone can prove where a
+kernel originated. It cannot. Adding the same 64-bit offset to all
+timestamps yields identical relative events. A missing external tag,
+an unsuccessful synchronization or a lost record can also leave a
+kernel-only export unchanged. The retained V77 timings have no
+complete set of these fields. They cannot be backfilled.
+
+**Scope of the experiment.** The installed CUPTI 12.8.90 CPU library
+reported API 26, parsed four constructed record types and returned
+`CUPTI_ERROR_NOT_INITIALIZED` on subscription in the device-free
+sandbox. No profiler ran on a GPU. The SDK read real in-process ABI
+objects with synthetic contents. The timestamp sequence, thread IDs,
+callbacks, symbols, loss counters, control outputs and synchronization
+were constructed. V77 supplies the launch layout for the 110-row
+case. V88 observations remain separate.
+
+**Native collection.** A trusted single owner must supply the buffer
+pool, launch callbacks, exclusive reset-on-read counter and lifecycle
+boundaries. V210 operates on these inputs in one pass through the
+official record iterator and the V154 ledger. It copies bounded names
+before buffer reuse. It checks disjoint buffer ranges, byte coverage,
+per-API external tags, callback context, launch symbols, graph flags,
+track, drops, synchronization, closure and optional nested driver calls.
+Limits include 128 distinct buffers and 3,072 launches in the harness.
+No raw pointers cross the boundary. Never supply serialized SDK
+structures or a second subscriber beside another profiler.
+
+**Independent checks.** V211 compares the full receipt to the external
+digest, joins callbacks in thread order, verifies a shared clock-offset
+interval and subtracts the integer timestamp origin before conversion
+to microseconds. The final synchronization, counter reads and external
+IDs stay in the receipt. Adding their duration to GPU work would
+double-count elapsed time. The projected events must match the
+independent V207 input byte for byte. All original layout, packet,
+logit and timing checks still apply.
+
+| Constructed 55+55 series | Count across six passes |
+| --- | ---: |
+| Kernel records | 13,602 |
+| Runtime records including final synchronization | 13,608 |
+| Callback entries and exits | 27,216 |
+| Counter reads including empty completions | 134 |
+| Paired diagnostic comparisons | 4 |
+
+The separate one-kernel check includes a nested driver call. The six
+passes have runtime records only. Twenty-five native faults are
+rejected before export. The first build exposed a C++ name collision.
+The first positive fixture put a tag after its API and failed as
+required. Correcting the fixture retained the preceding-tag rule.
+An incomplete sandbox rebuild was discarded. After improving error
+reporting the clean rebuild reproduced both executables and both
+outputs byte for byte.
+
+**Limits.** Real callback threading, symbol mangling, differently
+numbered nested driver calls, padding, graph-enabled paths and
+unrelated traffic may prevent capture. The collector deliberately
+rejects unrecognized layouts. A trusted graph-free backend, real
+exclusive subscription, thread binding, bounded buffer delivery,
+ordered shutdown and externally sealed raw evidence are still
+needed. The diagnostic has no route to service activation or training.
+Neither G1 nor G2 was measured.
+
+## 2026-12-27 · Expert selection and matrix time
+
+V205–V208 answer two different questions. How much time went into
+choosing the experts? Could both later consumers agree on a different
+set of experts? The V77 trace answers the first question. The new
+private diagnostic targets the second. It has no production entry point.
+
+**Recorded device time.** Across 76 complete V77 prompt markers in
+11 shapes, each of 39 full top-eight launches immediately precedes
+one Q4 and one Q5 chain. Each chain contains mapping, quantization
+and the matrix kernel. Match launch names, grid, block and order
+before reading durations. Keep the final pruned selection separate.
+Its single grid block alone cannot establish the exact row count.
+Deduct selection time once from the previous residual. Keep the
+other kernels, dense controls and gaps in the partition. No addition
+of overlapping host intervals.
+
+| Stage in the first 39 projections | Total ms over twelve 55+55 windows | Share of 588.798118 ms | Windows with higher early mean, all shapes |
+| --- | ---: | ---: | ---: |
+| Expert selection | 2.112077 | 0.359% | 50/76 |
+| Q4 mapping | 1.680050 | 0.285% | 51/76 |
+| Q4 quantization | 1.461573 | 0.248% | 59/76 |
+| Q4 matrix | 178.307176 | 30.283% | 76/76 |
+| Q5 mapping | 2.372429 | 0.403% | 30/76 |
+| Q5 quantization | 2.350660 | 0.399% | 40/76 |
+| Q5 matrix | 90.543580 | 15.378% | 76/76 |
+
+Compare the first four values with the sum of four later means
+matched on position modulo four. Across all markers the ratio
+ranges from 1.262 to 1.463 for Q4 and 1.304 to 1.542 for Q5.
+Windows share prompts and the ordering was previously examined.
+These observations do not identify a cause. Time spent selecting
+experts and the effect of *which* experts were selected are distinct.
+
+**Fixed-time scenario.** For the twelve 55+55 windows only, replacing
+each of the eight early matrix durations by its later matched mean
+removes 10.430 ms in aggregate (0.869 ms per marker, 1.771%).
+Everything else is held fixed. Eliminating the 39 selection calls
+entirely would directly remove just 0.359% under the same assumption.
+Neither scenario predicts HTTP latency or a qualified throughput gain.
+
+**Isolated diagnostic.** The V206 generator verifies the pinned
+`topk-moe.cu` and `mmq.cu` before inserting instrumentation. The
+winning lane mirrors its selection beside the original store. A
+32-bit stamp encodes the layer, physical row, rank and expert. Tie
+each block to an independent pass challenge, the same CUDA stream,
+the original ID buffer and both V181 post-matrix snapshots. Reject
+misordered calls, changed layouts, pointer or stream drift, repeated
+open, incomplete capture and an unexpected final short selection.
+The host sees the final call before launch. The verifier separately
+requires its activity in the trace. There is no final-layer rank
+witness. A common-mode rank swap can preserve both consumer maps
+and all frequencies. The producer check rejects it.
+
+Both units compiled offline for sm_86. The relocatable host link
+resolved the producer function. PTX includes the two marker constants
+in the unbiased 256-expert specialization. The Q4/Q5 cubin matches
+V181. The changed top-k argument layout requires a common graph-free
+diagnostic build for all controls. The original executable is untouched.
+A stale header field in preparation, a child-process limit, a symbol
+check without enough status detail and one killed helper were recorded.
+The rejected host assembly was rebuilt with direct, individually
+supervised stages under the same limits. No timing trial was repeated.
+
+To reproduce the offline build in a disposable lab, use
+`dream_observe206.sources(tree)` with the pinned llama.cpp tree.
+The two units use the V125 CUDA 12.8 toolchain and V181 header set.
+Check the digests in `compiling.json` before running the eight stages
+per translation unit in `commands206.json`. Keep the toolchain and
+sources read-only. Copy prior stage outputs into a fresh private
+directory before each stage. The relocatable link is `ld -r` with
+the MMQ object first. Keep generated binaries outside the service.
+The portable bundle checks the command and compiler receipts. It
+does not include the toolchain or GPU executable.
+
+The separate C++20 scalar driver exercised the writer and ordering
+checks with undefined-behavior and bounds sanitizers. Three sets of
+39 slots each combine 24 actual CPU-derived maps from V88 and 15
+artificial fillers. All 581,568 bytes matched the independent encoder.
+These assignments are unrelated to the device times above.
+
+**Acquisition and limitations.** V207 exposes callbacks for a
+disposable worker. The caller supplies the pinned loaded backend,
+the checked input batch, an independent oracle with all finite F32
+logits, synchronization, a marker recorder and the restricted V193
+event export. Each failed session closes. Finish device work within
+the marker and release the armed buffer on errors. Require all six
+passes in both orders, external commitment, unchanged logit bytes,
+kernel order, API correlations, track and exact ranks at both consumers.
+Snapshot kernel times are charged separately. Inline mirror costs
+stay inside the armed selection time. Controls have no observed ranks.
+
+Simulated 110- and 298-row series and a simulated end-to-end session
+exercise the joins and failure paths. A complete graph-free device
+build, authenticated loss-free profiler export, independent deployment
+identity, actual device stores and overhead measurement are outstanding.
+The V115 pause remains. No training label, qualification or G2 follows.
+
+## 2026-12-27 · Recorded expert choices
+
+V201–V204 test whether the [controlled assignments](#2026-12-27--crossed-routing-controls)
+reflect archived model behavior. The result changes the diagnostic.
+The V115 pause, independent Watcher and original serving path remain intact.
+
+**Where the data come from.** V88 retained actual ordered top-eight
+expert IDs on a four-block CPU excerpt of Qwen3.5-35B-A3B Q4_K_M.
+Replay checks 192 instrumented and 84 uninstrumented records. Take the
+first joint stock call, the first three complete projections and four
+crossed input pairs that share prompts. Keep one slot order as primary.
+The reversed order and a repeat check consistency. Decode and the final
+pruned projection add no full observations. For 55+26 only the first
+26+26 rows share this operation. The V77 A6000 profile lacks these
+selections. V110 supplies separate CPU clocks and histograms but lacks
+rank order. Joining these three sources by prompt length would invent
+a relationship. None of the three is a blind holdout here.
+
+**How far the old controls extrapolated.** Use conditional tile widths
+J=8 for 52 and 110 rows and J=16 for 298. T counts occupied expert tiles.
+C counts unordered pairs of choices sharing an expert. Widths model
+the hypothesized path and carry no measured execution time.
+
+| First joint rows | Used experts | Peak | Full tiles | T | C | V197 T |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 55+55 | 156–190 | 19–81 | 28–51 | 200–211 | 2561–6823 | 163–164 |
+| 26+26 | 142–184 | 8–35 | 1–15 | 154–184 | 474–1343 | 76–77 |
+| 149+149 | 180–213 | 80–230 | 69–92 | 254–281 | 28664–65238 | 250–251 |
+
+For each shape, zero of 66 map pairs even match on used expert count,
+peak and full tiles. This includes 18 comparisons within projections.
+A comparison across unmatched observations cannot isolate either factor.
+The separate V110 110-row prefill spans 618,048,260 ns. Exclusive
+routing accounts for 69,745 ns (0.0113%). Matrix work windows span
+135,276,321 ns (21.89%, including dot/barrier overlap). Even eliminating
+routing entirely saves at most 69,745 ns on this fixed timeline. The
+matrix window is an exposure bound. Concurrent work may mask savings.
+
+**What can be reused.** Split each stable expert list at the client
+boundary, rotate its two parts and adjust row offsets. The resulting
+maps match independently sorted reversed observations in all 24
+directions per shape. Carrying the old permutation over unchanged
+fails in every direction, including 9,272 of 21,120 positions at
+55+55. These directions share inputs. Under the router-only arm
+all four primary 55+55 pairs retain the recorded first-call ranks
+and selected final IDs relative to joint stock. Every pair still has
+a differing logit fingerprint among its six endpoints with no argmax
+change. The separate serial comparison concerns endpoints only.
+For mixed pairs these include a 29-row remainder and continuation.
+No numerical equivalence follows from equal routing.
+
+**What cannot be crossed directly.** With fixed stable permutation
+and occupied IDs, a disjoint move can only transfer a boundary pick
+to an adjacent occupied expert. Any intervening occupied expert keeps
+an unmoved pick. Crossing it would change the permutation. Check
+distinct experts per token, disjoint rows and experts, one edit per
+client per factor, and all joint controls. The literal +1 rule and
+the broader bidirectional search both return zero complete quartets
+in either slot order on every shape. The broader search found a
+single T-only witness on the primary 55+55 maps. This is a bounded
+negative result. Other edit families remain unexplored.
+
+**Synthetic controls.** After the direct test failed, V203 constructed
+new diagnostic maps matching the occupied IDs and sorted multiset of
+all 256 expert counts at baseline. Within each quartet preserve stable
+scatter, occupied IDs, peak, full tiles, shared experts and mixed slots.
+T adds one tile at fixed C. C adds 2J pairs with the same active tiles
+and tile length multiset. The combined cell must meet both changes.
+Four small projections with peak J cannot gain a tile at fixed peak
+and occupied IDs. They remain visible as failures.
+
+| Joint rows | Quartets | Different rank positions before | After repair | Positions |
+| --- | ---: | ---: | ---: | ---: |
+| 55+55 | 12/12 | 10,510 | 1,161 | 10,560 |
+| 26+26 | 8/12 | 3,290 | 689 | 3,328 |
+| 149+149 | 12/12 | 28,445 | 3,183 | 28,608 |
+
+Alignment optimizes a fixed label sequence after relabeling, followed
+by local count-preserving swaps. All 32 feasible baselines improved
+on rank distance versus cyclic placement. There is no global optimum
+claim. At 55+55, 9–13 per-ID loads still differ per baseline and
+77–122 of 880 positions change. Neither client partition nor output
+identity is preserved. These maps must stay out of inference, training
+targets, timing attribution and qualification.
+
+## 2026-12-27 · Crossed routing controls
+
+V197–V200 address an ambiguity in [the three archived fixtures](#2026-12-27--routing-and-timing).
+All three predictors ranked every pair of inputs alike. The new
+diagnostic constructs a counterexample. These assignments must never
+replace choices made by the model. The V115 pause stays in force.
+
+### Two disjoint interventions
+
+Split the rows into two contiguous halves. Each row picks eight distinct
+experts. Add one assignment to a neighboring expert by moving the last
+occurrence of its predecessor. For counts a and b the change in the sum
+of within-expert pair counts is b − a + 1. Zero change with one move
+would just swap the two counts and could never change the tile count.
+
+For tile width J, move a choice from J − 3 to J and a second from 7 to 2
+on a disjoint pair. The pair changes of +4 and −4 cancel and one tile
+becomes active. Separately, two moves from 2 to J + 1 each add J pairs
+and preserve the tile-length multiset. Each intervention changes one
+choice per half. Check the stable permutation, active expert identities,
+peak load, full tiles and shared and mixed positions within each quartet.
+Run two extra quartets with rows permuted and expert IDs exchanged.
+An initial half reversal changed the stable permutation. Cutting at
+every expert range then left the smallest control unchanged. Reversing
+between the transferred rows within each half passed both checks.
+
+| Synthetic shape 55 + 55 | Active tiles | Same-expert pairs | Q4 block visits | Q5 block visits |
+| --- | ---: | ---: | ---: | ---: |
+| Base | 163 | 4,296 | 1,335,296 | 667,648 |
+| More pairs | 163 | 4,312 | 1,335,296 | 667,648 |
+| More tiles | 164 | 4,296 | 1,343,488 | 671,744 |
+| Both | 164 | 4,312 | 1,343,488 | 671,744 |
+
+The diagonal pits fewer tiles against more same-expert pairs. Under
+the archived V173 geometry, changing only the pair count leaves every
+active CTA's expert assignment intact. One extra tile contributes
+eight Q4 and sixteen Q5 active CTAs. Count logical visits to blocks of
+256 weights. The launch grid stays fixed. Padding and tile count remain
+coupled. No cache hit, issue order, bandwidth, actual weight traffic or
+elapsed time follows from this calculation.
+
+### Native verification
+
+The Python generator covered every size in 26–298 rows for J8 and
+58–298 for J16. This is construction coverage. The separate C++20
+worker received only dimensions and ranks for the eleven archived
+prompt shapes plus five other synthetic sizes. It rebuilt maps using
+prefix counts, a reverse traversal and seam owners. It checked all
+768 directed transitions among the four assignments, including 192
+identities. The bounded updater rewrites 6, 7 or 13 of 366 tile records
+at width 110. It still validates the inputs and copies test state.
+No wall-time saving is claimed.
+
+The first driver could not spawn the compiler under the worker's
+process limit. The isolated compiler, assembler and linker then ran in
+separate steps with the same limits. The first transport did not pass
+the clean-worker check. An independently recorded transport verified
+the initial count-only output. The stronger build records the exact
+indices written and catches a valid-looking transfer from the wrong
+token. Both use bounds and undefined-behavior checks. The stronger
+worker and the Python oracles agreed on 2,064,864 bytes. All 576 fault
+checks refused the change before writing. A test for mislabeled factors
+initially expected the later coupling check. The earlier guard caught
+the lost active slot. The assertion now requires that specific error.
+
+### Timing design only
+
+Each simulated pass uses 16 rows of a primer and four observations,
+80 slots total. Repeating the four Williams sequences with the first
+cell as its own primer balances order and predecessor marginally but
+covers only 16 of 64 joint triples. A synthetic first-position effect
+then produces a false diagonal difference of 12 arbitrary units. Using
+all four starts and all four increments modulo four covers each triple
+of period, previous cell and current cell once. Any additive function
+of the first two therefore cancels. The same artificial disturbance
+yields zero contrast. The design also recovers a known sign reversal
+in all four comparisons of B with A and AA. A row-specific shift can
+still introduce bias. Longer histories and real device timing remain
+open. These artificial values produce no training labels or approvals.
+
+## 2026-12-27 · Routing and timing
+
+V193–V196 test how far the [early excess](#2026-12-27--early-expert-cost)
+generalizes. This is a retrospective diagnosis. V115 remains paused.
+
+### Can ordinary warmed replay alone reproduce a large early excess?
+
+V122 recorded ten A6000 panels of isolated Q4 J8 CUDA graphs with
+controlled inputs. Each node used a fixed synthetic routing pattern.
+After eight warmups the original harness timed 41 repeats with CUDA
+events. The first provenance lookup used the wrong digest table and
+stopped before opening any panel. Using the input digest, re-extraction
+from the ten panels with the three build manifests matched all 805,896
+uncompressed bytes. The archive has 4,914 series and 201,474 durations.
+
+The protocol in pre193.md specified a large early excess of at least
+30% in both controls per device and width. This hypothesis is narrower
+than the question of why successive layers cost different amounts.
+Before scoring, a schedule check found that three older devices used
+two modes per order. Keep the 71 cells with 18 series per arm as the
+primary set. Report all 30 earlier cells with 12 series per arm as well.
+The same rule applies to each. No measurements were discarded.
+
+For each series divide the first four durations summed by the sum of
+the four later phase means. Those means use 10, 9, 9 and 9 samples.
+Compare each stock arm's median with 1.30 using exact fractions before
+rounding. B stays separate by kernel mode. Neither the primary set nor
+the earlier set had any cell reaching the threshold on both controls.
+Across all widths the largest device-width median was 1.017451.
+For 110 rows the ranges for A and AA were 1.000621–1.008174 and
+1.001571–1.007075. These are ratios within the same warmed node.
+They give no estimate of savings on a new request.
+
+### What these controls cannot separate
+
+The three inputs at width 110 used 112, 156 and 161 active tiles.
+Their within-expert pair counts were 47,960, 6,895 and 4,380. Across
+all widths, each pair of input medians was strictly ordered even across
+the two stock controls. Fewer active tiles, more same-expert pairs and
+earlier fixture order all predict the same ranking in all 1,638 pair
+comparisons. The data cannot tell those explanations apart. The B arm
+matched this ordering in 1,634 cases. These comparisons share inputs.
+They are neither independent trials nor evidence of causal transfer.
+In particular, V77 recorded different layers without their full routes.
+
+### Testing a future same-pass observation
+
+The offline V193 reader requires one narrowly defined trace per pass.
+The V183 checks cover launch edges, projection shapes, thread layout,
+map and scatter agreement. V194 adds a fixed schema and a chain of
+external commitments over scope, input fingerprints, pass order, wall
+bounds, trace and packet bytes. Controls keep only their timings. Each
+B pass binds 39 pairs of up and down projections to its own route data.
+Compute active tiles, distinct experts, maximum occupancy, unused
+columns and within-expert pairs. Compare every rank across B passes.
+Retain timing for each observer call on its original timeline. Charge
+the gap left after accounting for the observer once. Separate host
+intervals can overlap device activity and are never added to it.
+The six passes run A B AA then B A AA. Each B is compared with both
+controls in its own order. Observer perturbation remains possible.
+
+Two CPU simulations use nonuniform clocks, reversed exports and known
+answers for 110 rows with J8 and 298 with J16. Each checks 2,808 stage
+durations plus the suffix, gaps and 78 observed pairs. The fault harness
+initially compared an unwrapped error label against a wrapped exception.
+After correcting that diagnostic, it rejected changed trace bytes, a
+replayed marker from the other order and a swap of two valid layers in
+one packet. Replacing both packets and the supervisor digest can produce
+a consistent replay. That replay grants no permission or training label.
+Wall bounds check order and duration only. Absolute cross-clock alignment,
+complete device capture and authenticity require independent evidence.
+A raw profiler export with other fields fails this narrow contract.
+No GPU was used to test the observer here.
+
+## 2026-12-27 · Early expert cost
+
+V189–V192 ask whether the early matrix calls simply share a general
+startup delay. This retrospective diagnostic keeps both the V115 pause
+and the [writeback evidence boundary](#2026-12-27--expert-writeback).
+
+### Compare like positions in each marker
+
+V77 contains 76 prompt markers, 11 widths and 2,964 pairs of expert
+projections. Each chain has two triples of mapper, quantizer and matrix.
+The adjacent dense controls each have a converter, a Q8 matrix and its
+Stream-K reduction. Match the launch geometry and converter padding
+before reading durations. Padding 8 identifies the preceding control,
+padding 1 the following one. Each chain must be bracketed exactly once.
+A final padding-8 triple after the last pair belongs to the suffix.
+Every other kernel and every gap is charged once. The proof concerns
+start positions and compatible shapes. It cannot identify a weight.
+
+Compare positions 1–4 with all later positions in the same four-step
+cycle. Compute four later means using 9, 9, 9 and 8 observations.
+Divide the sum of the four early durations by the sum of those means.
+Pool like terms across markers for the displayed ratios. The primary
+comparison uses matrix time. The secondary comparison uses all three
+stages on each side. Those two views overlap and must stay separate.
+
+| Twelve 55+55 markers | Q4 | Q5 | Q8 before | Q8 after |
+| --- | ---: | ---: | ---: | ---: |
+| Matrix only | 1.3731 | 1.4334 | 0.9978 | 0.9987 |
+| Full triple | 1.3662 | 1.4103 | 0.9986 | 0.9988 |
+
+Both expert ratios exceeded both controls within each of the four
+phases in every 55+55 marker and all 64 remaining prompt markers, under
+both views. A shared multiplier alone cannot explain this result if
+phase-matched work is comparable. It does not isolate a causal factor.
+The twelve markers span 588.798118 ms. Replacing only the early Q4 and
+Q5 matrix durations with the later phase means would remove 10.430 ms
+or 1.77% under fixed other times. This thought experiment provides
+neither an HTTP estimate nor a measured speedup.
+
+### Which tile properties survive the old capture
+
+A separate J16 archive holds six 149+149 runs of 39 label maps each.
+The early positions had 9.01% to 10.26% fewer active column tiles than
+the matched later positions. This old run has no corresponding V77
+timestamps. An expert label of zero counts as active. Only null marks
+an inactive slot. The original token counts are absent.
+
+For an expert with s observed seams, let a and b be the padding to
+the next boundary before and after the expert. Its count is 16s+a−b
+and the extra tail is active exactly when a exceeds b. Dynamic
+programming over the 16 padding states gives tight extrema of the sum
+of c(c−1)/2 over expert counts c. Every witness reproduces the original
+map. All 234 counts of feasible histograms agree with V158. Either sign
+of the early concentration difference is possible in all six runs.
+The number of active tiles cannot determine this effect or cache traffic.
+
+### Does an online update change what to inspect?
+
+Fit six profiles using only Q4 matrix times at 110 rows for seed 44021.
+Reweight the examples by inverse squared prediction error with a unit
+offset, using time fractions of already inspected positions. Give each
+policy four distinct positions per vector. The target is to cover as
+much archived matrix time as possible. The score is the duration missed
+relative to the four most expensive positions, summed in milliseconds.
+A smaller score covers more of the recorded work.
+
+| Four inspections each | Other seed, 110 Q4 (6) | Other Q4 (64) | All Q5 (76) |
+| --- | ---: | ---: | ---: |
+| Adaptive mixture | 0 | 0.372 | 0.156 |
+| Fixed training mean | 0 | 0.372 | 0.156 |
+| Flat prior, earliest tie first | 0 | 0.372 | 0.156 |
+| Grid | 2.485 | 15.563 | 12.013 |
+| Coordinate search | 1.318 | 8.718 | 6.476 |
+| Uniform sample, exact expectation | 2.981 | 22.127 | 16.372 |
+
+This measures equally many diagnostic reads. The same historical
+markers have been examined in prior research. This is separate from
+a time-matched search for qualifying kernels on unseen hardware.
+No general learning advantage is established.
+
+For this mixture, every possible positive response gives the same
+four choices in order, 1, 3, 2, 4. To check a prefix, compare each
+remaining choice with the leader under a bound on the ratio of
+mixture weights. For d equal to ten times the L1 distance between
+two restricted predictions, the ratio and its reciprocal are at most
+1+d+d². The implementation uses exact rational margins and falls back
+to the original predictor at the first unproven step. The 146 replayed
+traces retained all 584 reads while avoiding 584 online forecasts
+after one compile-time mean and the proof. This applies only to
+diagnostic priorities. No validation, control or watcher decision
+can be skipped. No service code or training label changed.
+
+## 2026-12-27 · Expert writeback
+
+V185–V188 check what happens after both [expert maps](#2026-12-27--paired-expert-maps)
+agree. The diagnostic uses twelve clean 55+55 CPU rank lists, a synthetic
+298-row layout and a second 298-row layout with partial, full and empty
+tiles. Every token has eight distinct expert choices. The two projections
+share a dense slot for each token and rank. The first writes 512 channels
+after combining gate and up, the second writes 2,048 channels.
+
+### Where a value came from
+
+The generator verifies the GGML header inventory before extracting
+ggml_cuda_mmq_write_back_mma from mmq.cuh lines 511–583. It preserves
+both index expressions. A checked destination counts each attempted
+write, retains the first value and quarantines invalid addresses. Gate
+and up use asymmetric tags in place of the activation function. No
+matrix multiply, numerical accuracy or model prediction is evaluated.
+
+The CPU shim extracts the Ampere tile lane functions from mma.cuh lines
+227–271. With eight warps per block, 32 lanes per warp and J of 8 or 16,
+a warp processes 16 rows before fusion. The synthetic registers encode
+the block, lane and operand. A separate inverse calculation starts at
+the original unsorted picks, counts each expert occurrence and reconstructs
+the expected owner of each dense cell. This assumes complete K tiles,
+no fixup, no fallback and the pinned Ampere layout. Each projection
+runs independently and the experiment does not propagate model activations.
+
+### Predictions and deliberate changes
+
+The expected 172 frames were saved before execution. An initial host
+compile failed because the CPU tile shim omitted two static dimensions.
+The fix restored those fields. No data had run. One isolated C++20 sweep
+with undefined behavior and bounds checks returned all 6,192 bytes as
+predicted. The 28 unchanged projections covered 7,847,936 Q4 cells and
+31,391,744 Q5 cells with intact guards and one correct value each.
+
+| Mutation after mapping | Cases | Every address still written once |
+| --- | ---: | ---: |
+| Exchange two active destinations within an expert | 28 | 28 |
+| Duplicate an active destination | 28 | 0 |
+| Extend a short tile into the next valid ID | 28 | 0 |
+| Exchange gate partners or Q5 register halves | 28 | 28 |
+| Alias the second group of eight in J16 | 4 | 4 |
+| Substitute the first invalid dense slot | 28 | 0 |
+
+All 144 faults were detected. Counting total writes alone missed 116.
+Per-address counts alone missed 60. The two endpoints of every swap on
+the 55+55 inputs belonged to different requests. This shows a limitation
+of the check, without implying any real device corruption.
+
+Four standalone sm_86 entries compiled offline. They use the shared
+instrumented writer with no fault injection. The separate buffer reader
+checks every output tag, every count and the overflow counter. Its tests
+use synthetic buffers. Bytes alone cannot attest GPU execution or
+freshness. Device launch, synchronization, actual model stores,
+pre-routing identity and any service benefit remain unverified. Keep
+the V115 pause, zero performance labels and strict qualification.
+
+## 2026-12-27 · Paired expert maps
+
+V181–V184 extend the [tagged CPU experiment](#2026-12-27--following-expert-rows)
+to an offline CUDA diagnostic. Dream has no permission to install this
+image, restart the paused trials or change a performance gate.
+
+### Offline build and packet contract
+
+The generator inserts an observation after each indexed matrix launch in
+a pinned copy of mmq.cu. On the expected graph-free Qwen3.5-35B-A3B Q4_K_M
+path, a 55+55 prompt section has 39 full pairs. Each Q4 gate/up call and
+Q5 down call receives its own ordinal and shares the marker challenge.
+The hook requires the same stream, the selected ID buffer and the Q4
+output address as the input to Q5. It checks the layer names, dimensions,
+precision, contiguous strides, ID pitch and projection order. This is a
+deliberately narrow layout. A pointer match cannot prove buffer contents.
+
+The device module and object compiled in an isolated offline build for
+sm_86. The symbol check found 78 specializations. No live backend loaded
+the object. No device profiler or model was run. The shared writer ran
+on a CPU in a separate C++20 harness with bounds and undefined-behavior
+checks. An initial execution failed the process cleanup or stderr check
+before it retained output. The cause is unresolved. A separate transport
+check pinned the exact same binary and input bytes, retained the child
+status and stderr and verified all 5,316,480 output bytes. It recorded one
+zero child status and empty stderr. No timing comparison uses either run.
+
+For a compact row c holding token t at rank k, both destinations are
+8t+k. The Q4 source array stores the inverse at 8t+k. The Q5 source
+array stores t times the token stride plus k at c. Dense Q5 has stride
+eight, so its two local arrays coincide. The decoder independently
+regenerates stable order from the original strided picks, then checks
+both expert boundary tables and all paired ranks. Counts alone never pass.
+
+### What the controlled changes establish
+
+Two 110-row frames contain all 72 recorded CPU cases plus six synthetic
+coverage cases. A third, 298-row frame covers the wider configuration.
+These are packet fixtures, not observations of GPU routing. The CPU rows
+are assigned to packet slots for testing, not as evidence of actual layers.
+
+| Check on 60 deliberate changes | Detected | Missed |
+| --- | ---: | ---: |
+| Compare the first picks with the original | 48 | 12 |
+| Compare the two projections to each other | 12 | 48 |
+| Compare both with the independent original | 60 | 0 |
+
+All twelve unchanged CPU cases passed. Jointly altered maps need an
+independent reference. The scripted origin for this experiment is not
+available on the archived GPU. Neither packet proves that a kernel wrote
+its output to the intended destination.
+
+### Archived launches and simulated trace
+
+All 76 prompt markers of the V77 archive cover 11 shapes, 169,796 kernels
+and 2,964 pairs. In each pair the layout checker verifies the exact
+helper, quantization variant and matrix geometry twice. The single-marker
+simulation uses the first 55+55 marker in the 44021 2+14 wave with artificial
+launch times. It keeps all original launch signatures. Only the two B
+passes carry additional snapshots in A B AA and B A AA. The reader
+checks the raw API edges, context, stream, ordering, marker challenge,
+observer costs and each payload before comparing the two passes.
+The first simulation exposed a runtime-category spelling error. The
+reader now matches the producer's cuda_runtime category. The six-pass
+simulation passed after correction. The result gives no end-to-end
+transfer, observer overhead on hardware or device row identity.
+
+## 2026-12-27 · Following expert rows
+
+V177–V180 check whether expert counts or even the first two matrix
+projections can reveal every row mismatch. The motivation is the
+[archived A6000 breakdown](#2026-12-27--shared-expert-tiles). The CPU
+experiment uses no Qwen weights, attention, inference service or GPU.
+
+### Boundary and native graph
+
+The applied V145 metadata and V142 ordered submissions describe 847
+segments from 704 calls. Replay verifies each segment, output flag and
+position before assigning a unique nine-bit test tag per row within
+each segment. An odd stride modulo 512 prevents duplicate tags even
+for the longest input. None of the tags is a real token ID.
+
+The isolated C++20 worker runs the pinned CPU GGML libraries. It gathers
+a synthetic embedding, optionally selects the requested outputs, applies
+RMS normalization, runs a dense router, softmax and ggml_argsort_top_k,
+then performs three indexed matrix products. Both first projections
+share the selected IDs. A linear sum replaces the model activation so
+an independent reader can check every value exactly. The last projection
+consumes the combined activations and its own ID input. The program checks
+GGML data types and the 256-integer pitch of the eight selected IDs.
+The driver has undefined-behavior and bounds checks. The upstream shared
+libraries retain their stock build. Compilation, linking and execution
+use separate restricted workers with no model, live journal or network.
+
+For a tag t, the only nonzero embedding entry is 7.5. Epsilon 287/2048
+makes the RMS denominator exactly one half. The router assigns (256-r)/256
+to expert (37t + sr) mod 256 for rank r. The stride s is one below tag
+256 and three otherwise. Scores are distinct. The independent oracle
+checks picks and matrix outputs exactly, and the worker checks finite
+positive softmax probabilities and their sum within 1e-5. A first expert
+e produces (15(t+1), 15(e+1)) and (15(e+1), 15). The last expert d must
+produce (15(t+e+2), 15(e+2)(d+1)). These equations test the reduced graph.
+
+| Host geometry | Full segments | Input rows | Output subsets | Selected rows |
+| --- | ---: | ---: | ---: | ---: |
+| 12 historical shapes | 636 | 7,292 | 76 | 112 |
+| Five additional arrivals | 211 | 3,683 | 43 | 59 |
+
+All 966 unmodified cases matched. Every strict subset also matched the
+corresponding complete rows byte for byte. The five additional arrivals
+are historical fixtures. They are no longer unseen evaluation data.
+
+### Why checking only the gate fails
+
+For all twelve 55+55 segments, each intervention preserved the complete
+expert histogram. The reader compared every rank before classifying the
+earliest inconsistent value. All 60 changed frames failed the unmodified
+contract and matched the predeclared intervention. Only the 36 coherent
+reorderings could be recovered with the independently supplied row map.
+
+| Deliberate intervention | Cases | First inconsistent field | Recoverable by reordering |
+| --- | ---: | --- | ---: |
+| Swap first two rows | 12 | Activation tag | 12 |
+| Swap rows 54 and 55 | 12 | Activation tag | 12 |
+| Swap the last projection IDs only | 12 | Down ID | 0 |
+| Swap both ID views only | 12 | First expert ID | 0 |
+| Interleave the requests | 12 | Activation tag | 12 |
+
+The V174 stable J8 projection was evaluated on the measured CPU picks.
+In seven seam swaps a naive contiguous-owner assumption changed the
+number of mixed tiles. In four more the count matched while the tile
+positions differed. Interleaving changed the count in all twelve.
+These are conditional address projections. They do not measure CUDA
+execution, cache traffic or latency.
+
+### What remains unknown
+
+The source audit in origin179.json pins ten upstream files. The ordinary
+uncached graph in llama-graph.cpp passes the selected IDs to the expert
+projections. Random routing can replace them and cached execution can
+introduce slot-specific or miss-specific IDs. The CUDA backend may fuse
+up and gate and launches a distinct mapping helper for down. A V125
+observation of the first mapper cannot certify the second. A device
+claim requires independent row provenance through attention, actual
+routing mode, both mapper inputs and final scatter. Dream retains this
+restriction with zero new performance labels. V115 stays paused.
+
+## 2026-12-27 · Shared expert tiles
+
+V173 reads the pinned V77 profile of Qwen3.5-35B-A3B Q4_K_M on RTX A6000.
+Both seeds contain two 55+55 prompt sections per mixed16, 7+9 and 2+14
+wave. The reference gives the pairing plan. The archive contains no
+per-token device owner or expert picks. Sorted event intervals must be
+disjoint. Each of 468 groups contains two consecutive chains of helper,
+activation quantization and matrix kernel with matching geometry.
+
+| Mutually exclusive interval | Total over 12 sections (ms) |
+| --- | ---: |
+| Q4 mapping / preparation / matrix | 1.680050 / 1.461573 / 178.307176 |
+| Q5 mapping / preparation / matrix | 2.372429 / 2.350660 / 90.543580 |
+| Other captured kernels | 251.667807 |
+| Unattributed in the marker | 60.414843 |
+| Total | 588.798118 |
+
+Holding everything else constant, eliminating all second helper intervals
+could save at most 0.403% of this observed span (rounded). The Q4 and Q5
+paths use different input strides and map direction in mmq.cu. No proof
+supports dropping a launch. These sums exclude unmarked time, do not
+separate cache stalls and give no HTTP latency or throughput forecast.
+
+Under the pinned Ampere source mapping, each active eight-column tile
+addresses 8 × 128 × 8 logical Q4_K blocks across gate/up row groups.
+Q5_K has 16 × 128 × 2 in a separate launch. See mmid.cu for stable
+expert packing and mmq.cuh for fused and Stream-K indexing. These counts
+say nothing about actual cache transactions or block issue order.
+
+V174 distinguishes common experts, common tiles and repeated logical
+weights. With contiguous owners, a shared expert with a visits from the
+first request mixes requests in one tile iff a is not divisible by eight.
+For each expert with c visits, enumerate a from max(0,c-right) through
+min(c,left). The reachability calculation enforces exactly 8 × left
+visits. Round-robin assignment within each request realizes every allowed
+split with distinct experts per token. The ranges are marginal. Applying
+this calculation to the six V110 CPU histograms for 55+55 gives minima
+of zero and maxima from 123 to 135. The 49 and 61 pairs are retained
+separately. These are projections on a four-layer CPU excerpt.
+
+For 22 experts with 40 visits each, 16+24 and 24+16 balanced across
+experts yield zero mixed tiles. With 20+20 each, 22 tiles mix requests.
+Both cases have the same expert table, 110 active tiles, 22 common experts
+and identical logical weight ranges. Over all feasible route choices
+the conditional range is 0 to 256 mixed tiles per 110-row Q4 call.
+
+V175 joins the V125 destination permutation to V143 host submissions
+after V126 wire and marker checks within V155. The private supervisor
+must seal all six projections. Controls carry no route payload. Both
+armed passes must agree. Interleaving rows inside the backend invalidates
+the contiguous-owner assumption. The result remains conditional until an
+independent backend witness verifies the actual row order. The Q5 helper
+has no V125 observation. The simulated 2+14 series uses the CPU scheduler
+with artificial traces and expert IDs. It exercises no model or GPU.
+
+V176 binds these distinctions to the V172 lesson. Dream retains the
+earlier forecast miss and vetoes inferring shared tiles from launch sizes.
+No training example, promotion, performance candidate, search or restart
+of the paused trials follows. The existing independent gates stay intact.
+
+## 2026-12-27 · Expert reuse distance
+
+### Fixed work
+
+V169 calls the original GGML Q4_K 8x8 by Q8_K GEMV in a private Linux
+sandbox. Two persistent OpenMP workers on virtual CPUs 0 and 1 each
+compute 256 of 512 output channels with 2,048 input elements. For n
+rows, prepare 2n separate copies of the packed matrix and make 8n
+calls per worker. At n=110 there are 220 copies, each 576 KiB. No
+model, HTTP handler, GPU, scheduler change or candidate kernel runs.
+
+The two cyclic controls visit each matrix once per pass in four
+passes. B groups four visits per copy. D shifts the cyclic origin by n
+copies. H visits one copy throughout. Values, GEMV path and calls
+stay fixed. H changes the number of addresses used and is only a
+control. X uses distinct matrices built by permuting eight-channel
+groups and visits the same expert and activation jobs in different
+orders. Output validation uses the expected logical order in each arm.
+Access order can affect caches, address translation, prefetch and
+contention. There is no hardware bandwidth counter in this experiment.
+
+### Verification and timing
+
+Each output byte must match a scalar calculation from the original
+integers before packing. Inputs are bounded so the integer intermediates
+are exact in float32. V170 separately reconstructs the logical matrices,
+checks the access path and output checksum and verifies lane identity,
+CPU affinity, call counts, time bounds and explicit shutdown. Bounds
+and undefined behavior checks cover the preflight coordinator. The
+shared libraries retain their original builds. All six preflight, 144
+calibration and 192 blind panels passed these technical checks.
+
+Each A B AA and B A AA assignment has its own prime and counted panel.
+All panels are retained. The elapsed interval starts with the first
+worker and ends with the last. Track the maximum thread CPU charge
+with aligned starts and with actual start offsets. The difference
+between elapsed time and the latter envelope remains unexplained.
+No thread times are added together. The 168 counted panels sum to
+3.335389 s of elapsed computation, excluding 58.024 ms of setup
+and 3.702 ms of surrounding parallel region time. This does not
+include allocation, generation, primes or verification. Timings
+are diagnostic and never alter a Watcher clock.
+
+### Frozen forecast
+
+V171 fits the median of twice the maximum aligned worker CPU charge
+divided by the sum of the corresponding controls on four calibration
+seeds per contrast. Freeze the three estimates before blind execution.
+X inherits B. The table shows blind results. Each row has eight
+contrasts from four fresh inputs. The error columns give conservative
+upper bounds on mean absolute ratio error. The null predicts one.
+
+| Arm | Predicted ratio | Error | Null error | Faster than both by order | Strict in both orders |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| B grouped | 0.819 | 0.156 | 0.270 | 7/8 | 2/4 |
+| H one copy | 0.846 | 0.152 | 0.305 | 8/8 | 4/4 |
+| D shifted origin | 1.043 | 0.134 | 0.126 | 2/8 | 0/4 |
+| X distinct matrices | 0.819 | 0.469 | 0.605 | 7/8 | 2/4 |
+
+Strict evidence requires elapsed time to beat both controls beyond
+their own difference and the upper CPU bound below both lower bounds
+in both orders. Calibration met this rule for one of four grouped cases
+and one of four H cases. No timing change generalized across all seeds.
+The measured ratio predictions for B, H and X beat the null even at
+the worst clock bounds. D was worse. This tests a small timing model,
+without comparing search policies or granting hardware transfer.
+
+The 103-row X case took 73.224 ms in one order against 18.175 and
+18.351 ms. Its aligned charged path was at least 68.615 ms. It stays
+in the result. No arm decreased variation relative to both controls
+on every held-out seed. The reason for the spikes remains unresolved.
+
+### Applicability to the archived pair
+
+V172 checks the exact source of the older four-block CPU trace. The
+outer loop iterates over experts, the inner loop over all routed rows.
+For the 55+55 case the six large operations contain 5,280 visits in
+792 occupied groups. All 4,488 possible adjacent repeats within these
+groups are already present. Only 872 visits belong to runs of exactly
+four. The synthetic cyclic baseline does not describe the real loop.
+The diagnostic selector records an exclusion for a duplicate grouping
+change and keeps the V115 pause. No CUDA, serving or model speedup
+has been established.
+
+## 2026-12-27 · Worker placement
+
+### Where the earlier time went
+
+V165 replays the six primary V163 contrasts from the previous study.
+At each thread-clock read the true wall instant lies between the
+adjacent wall reads. Assuming nondecreasing wall time minus charged
+thread time, propagate lower bounds forwards and upper bounds backwards.
+To allocate x nanoseconds of thread time to an inner wall window of
+width w, the change in this difference must be at least w minus x.
+The maximum possible charge is bounded by the surrounding CPU reads
+and w. The solver checks the constraints across the entire worker.
+Trying the largest common feasible charge for each window suffices
+for testing equality because smaller charges only tighten constraints.
+
+For each of the six full nodes, combine lanes by the maximum, then
+sum the disjoint nodes. Use both actual and aligned starts. The
+identity of the last worker can change. Some per-node lower limits
+cannot occur together. The resulting summed interval is conservative.
+Neither lane admits constant per-node charge across the two unchanged
+controls in any of the six comparisons. At width 110 their wall
+differences were −10.005 and −31.237 ms. The corresponding bounds on
+the change in the aligned charged path were [−10.020, −10.009] and
+[−34.733, −34.719] ms rounded outwards. Time without thread charge
+alone is insufficient under these assumptions. The clocks cannot
+identify a physical cause or correct an acceptance measurement.
+
+### Experiment
+
+V166 uses the same repacked synthetic Q4_K graph as V161, with compact
+telemetry and ordinary single-lane input conversion throughout. The
+guest reports shared L2 groups {0,1} and {2,3}. The host mapping is
+unknown. Keep the lead CPU fixed and move only the helper. Reported
+pairs 01, 10, 23 and 32 are compared with 02, 13, 21 and 30 respectively.
+Bind and verify each thread outside graph time, preserving its identity.
+Rotate lead order across four fresh inputs. Execute A B AA and B A AA.
+Every assignment includes a priming graph followed by one measured
+graph. Keep every result. The four cases have widths 110, 110, 93 and
+121 and addressable expert counts 256, 32, 256 and 32. The routes vary
+between cases, so the results cannot isolate the effect of working set
+size. All comparisons within a case use the same tensors and routes.
+
+One preflight returned all 32 rows of graph headers but an adopted
+child exited with SIGKILL. All of its data are excluded. The reason is
+unknown. Before the primary run a separate lifecycle check reversed
+the order of placements and added a hard OpenMP shutdown with an
+explicit receipt. Both the new preflight and the primary run required
+clean process exits. There was one primary run. All 32 new preflight
+and 192 study graphs matched the four independent reference outputs
+byte for byte. Bounds and undefined behavior checks applied to the
+new coordinator and the checked repack unit. The original shared
+library and the measured repack object retained their original builds.
+
+### Outcome
+
+| Width | Addressable experts | Faster than both controls by order | Also beyond control spread |
+| ---: | ---: | ---: | ---: |
+| 110 | 256 | 2/8 | 1/8 |
+| 110 | 32 | 2/8 | 1/8 |
+| 93 | 256 | 3/8 | 1/8 |
+| 121 | 32 | 0/8 | 0/8 |
+
+V167 counts 33 of 64 individual wall differences in favor of moving
+the helper. Seven of 32 orders beat both controls and only three
+also cleared their absolute difference. **Zero of 16 input and lead
+combinations passed both orders.** The 96 measured graphs took
+10.658782 s in total. The six full evaluation windows accounted for
+10.364926 s (97.24%). Preparation took 192.338 ms, synchronization
+4.815 ms and post-evaluation 7.361 ms. The remaining 89.342 ms include
+the short tail operations. Placement added a separate 2.634 ms.
+Even eliminating preparation entirely at fixed other costs would
+save at most 1.81% of elapsed graph time across this panel. That is a
+theoretical bound for these graphs. No GPU or HTTP gain follows.
+
+The first two cases determine the sign prediction. The per-lead rule
+required agreement in all eight training comparisons for a lead and
+abstained for every lead. Training majority and the fixed cross-group
+rule each got 16 of 32 held-out differences right and three of 16
+held-out orders right against both controls. These comparisons share
+measurements. They are descriptive and give no evidence of a learned
+advantage. V168 stores the observations, numerical errors, veto and
+failure. It emits no training label, ranking, adoption or launch.
+The V115 diagnostic pause remains active.
+
+## 2026-12-27 · Inside the GGML worker pair
+
+### Isolated CPU boundary
+
+V161 puts the V160 counter bracket inside the original two-worker
+Q4_K repack function. A synthetic graph executes six full-width
+ggml_mul_mat_id operations and two final two-row operations using
+a real GGML thread pool with OpenMP. The eight nodes share one
+synthetic weight tensor. They do not execute the rest of the model.
+The scheduler, HTTP path, model files and GPU remain outside the test.
+
+The original 2,048 by 512 shape has 256 experts, eight distinct
+expert choices per row and one activation column. In the baseline
+the inner conversion loop starts at the worker index. With one
+column only worker 0 quantizes. It also builds the routing table.
+Worker 1 reaches the first barrier without converting any input.
+
+Stock objects and the archived V115 arithmetic control used widths
+110, 97 and 123. A separate build with undefined behavior and bounds
+checks on the new driver and repack unit reproduced every output
+byte. The immutable objects were reused as built. A compiler warning
+led to separate synthetic source and destination buffers. The sandbox
+process limit stayed fixed. The checked 110-row preparation trace
+placed 1.688 and 2.202 ms in the conversion envelopes for six calls.
+At unchanged remaining times, eliminating those envelopes would save at
+most 1.60% and 1.58% of those instrumented graphs.
+
+### One unusable panel
+
+The original V162 release panel failed a combined post-execution
+check. Its streams were unavailable for diagnosis. The entire panel
+is excluded. A distinct two-pulse transport check confirmed the expected
+debug message on that invocation only. The new collector retains
+the worker output, message digest and child status before analysis.
+The failure has no performance label. No V115 model trial was repeated.
+
+### Fresh diagnostic ablation
+
+V163 used fresh inputs at widths 110, 101 and 119. A test-only change
+assigns alternating activation rows to the two workers. Grouping and
+expert math stay fixed. Three stock graphs supply the reference bytes.
+Twelve checked graphs precede the fixed 63-graph panel. Each graph
+poisons output memory first and compares every finite float bitwise
+after execution. The measured repack unit is optimized. The harness
+still has sanitizers. These times are specific to this lab setup.
+
+| Rows | Order | Control A | Striped | Control AA | Striped worker 1 barrier |
+|---:|---|---:|---:|---:|---:|
+| 110 | A B AA | 1.953 | 1.220 | 1.903 | 0.238 |
+| 110 | B A AA | 2.116 | 1.003 | 1.754 | 0.041 |
+| 101 | A B AA | 14.265 | 1.705 | 1.524 | 0.237 |
+| 101 | B A AA | 1.875 | 1.279 | 2.242 | 0.204 |
+| 119 | A B AA | 2.335 | 1.098 | 1.745 | 0.075 |
+| 119 | B A AA | 2.504 | 1.835 | 2.436 | 0.755 |
+
+The three middle columns measure the preparation envelope in ms
+over the six full nodes. It runs from the first entry bracket to
+the later worker's pre-barrier bracket. The last column is a
+separate overlapping barrier interval. Never add it to the envelope.
+The second worker's barrier shortened against both controls in all
+six comparisons. Preparation and graph time each passed five. The
+first 101-row contrast failed. The large slow control was retained.
+Neither observer depth showed a stable overhead across both orders.
+
+Of 1,950.141 ms across the 18 primary graphs, 1,885.744 ms belonged
+to the six expert evaluation envelopes. The remaining time comprises
+44.794 ms of preparation, 0.497 ms before evaluation after both workers
+were ready, 1.417 ms after evaluation to both post-barrier stamps and
+17.688 ms outside the six instrumented intervals. Under the clock
+assumptions the simultaneous CPU lower bound inside evaluation was
+at least 77.60% of each graph. This includes CPU cycles spent by the
+threads inside the interval regardless of their purpose.
+
+Eleven individual pairwise graph differences exceeded even the
+entire control preparation envelope of those six calls. Other time
+changed too. No isolated effect on whole-graph speed can be assigned
+to conversion alone. The extra pulses were detected on both workers.
+At the second node the delayed worker had at least 12.077 and 12.085 ms
+of elapsed time without matching CPU time in the two interventions.
+The other worker's post-evaluation barrier grew against both controls.
+The 10 ms diagnostic threshold flagged no window among 372 baseline
+worker intervals in this panel. That observation does not calibrate
+an alert threshold for live traffic.
+
+V164 binds all 93 accepted graph records, the technical failure and
+the forecast miss to the V160 lesson. It rejected 14 separate
+structural changes before the outer digest check was applied.
+The diagnostic selector chooses fixed-input expert CPU cost next.
+No new model training, performance approval, adoption or GPU claim.
+
+## 2026-12-27 · Worker time and tile work
+
+V157 through V160 investigate the leading measured kernel class and
+the V115 timing veto. All conclusions remain diagnostic. The original
+generation, all predecessors, the Watcher and the admission rules are
+unchanged.
+
+### What the profiler brackets
+
+The original V77 observer timed a native batch inside a host annotation
+ending after synchronization. It discarded the separate host timer.
+The annotations include prompt preparation inside the call. For twelve
+55+55 windows the union comprises 528.383275 ms of recorded kernels,
+38.057015 ms before them, 20.388222 ms between them and 1.969606 ms
+after them. Those four parts sum to 588.798118 ms. A constant device
+clock offset per wave consistent with all 152 annotations permits a
+leading sum from 22.676241 to 39.300807 ms. Trailing time moves in the
+opposite direction. Neither edge measures idle time.
+
+Q4_K accounts for 178.307176 ms. Giving every internal gap to Q8_0
+including its reduction still leaves Q4_K ahead by 29.579655 ms.
+The sign holds individually in every window. Ideal nearest-nanosecond
+rounding alone could reduce that aggregate margin by at most 0.017370 ms.
+Unknown overlap, missing edge work, clock drift and upstream conversion
+errors are outside that calculation. The extreme assumption of eliminating
+all Q4_K time caps the reduction of this particular interval at 30.28%.
+No fraction of HTTP latency was inferred.
+
+### When fewer columns require more reads
+
+The separate historical 149+149 trace saved anonymized expert labels at
+J16. Each of the 234 layer maps names the owner of every sixteenth
+position plus one optional tail per expert. The number of seams after a
+prefix p is ceil(p/16). This leaves at most sixteen possible prefix
+positions per expert. Dynamic programming counts full histograms and
+finds both extrema of the live J8 tile count. Each expert can occupy at
+most 298 slots. Distributing consecutive slots cyclically to 298 tokens
+proves eight distinct experts per token are possible. No original token
+order can be recovered. The older fixture gives one completion.
+
+A scalar C++20 reproduction of the pinned mmid.cu loop checked both
+widths on three assignments per map under undefined behavior and bounds
+sanitizers. All 1,404 label tables and work counts matched the independent
+Python checker. This is a mapping check on CPU.
+
+For one fused Q4_K stage in the pinned Ampere source, 128 rows times
+32 lanes read 4,096 quantized weight words. Two padded Y loops add
+1,024 words at J8 or 1,536 at J16. Eight row blocks and eight K iterations
+repeat these counts per live tile. With T live J16 tiles and S experts
+having 1 through 8 entries modulo 16, J8 has exactly 2T − S live tiles.
+Its partial word count exceeds J16 when 10 times the J8 count exceeds
+11T. A future diagnostic can record T and S without storing expert IDs.
+
+| Archived split | Layers | Fewer nominal columns at J8 | Ambiguous Y direction | Range of extra X payload plus Y words at J8 |
+|---|---:|---:|---:|---:|
+| Training half | 117 | 117 | 116 | 27.68% to 60.60% |
+| Historical holdout | 117 | 117 | 117 | 27.53% to 60.30% |
+
+This exploratory count omits scale metadata, stores, instructions and
+cache behavior. It cannot predict physical memory traffic or speed.
+At width 110, V77 confirms 468 J8 launches. Only a separate four-block
+CPU excerpt provides three distinct histograms at this width. Their
+projections cannot establish the GPU routes for a 55-token pair.
+
+### Revisit the unchanged prefix
+
+V115 stored the wall intervals around each expert invocation on two
+workers. Splitting all 648 envelopes into both workers, one or neither
+reproduces all 108 runs without double counting. The head-only arm
+performs the same operations as the controls before the head. In five
+of twelve comparisons this prefix trailed both controls. Giving that
+arm all the solo intervals for free leaves all five behind. At seed
+11501 the remaining deficits to the slower control are 61.516 and
+93.688 ms in the two orders. Other seeds include reversals. These
+counterfactuals never change a recorded time.
+
+The new Linux worker hook brackets each thread CPU reading on both
+sides with the monotonic wall clock. Thread resource counters and optional
+scheduler statistics surround the bracket. They are auxiliary signals.
+On one core the scopes overlapped by 75.811 ms although the workers
+could only run serially. Separate pinned cores yielded a conditional
+CPU overlap lower bound of 39.952 ms. The sleeping worker used 0.043 ms
+of CPU time. These isolated positive controls verify the distinction
+on this host. V115 cannot retrospectively supply the counters.
+The first harness could not create a second additional thread. The
+successful harness used its main thread and one peer under the original
+process limit. The V115 veto remains in force.
+
+## 2026-12-27 · Profiler loss and launch identity
+
+V153–V156 investigate whether matching totals can hide missing activity.
+The results describe a cross-check of existing A6000 measurements, an
+isolated native CPU test and simulated trace interventions. There was
+no new inference or GPU run. The V115 pause remains in effect.
+
+### Independent older summaries
+
+Two earlier CUPTI reports for four warmed pairs of 149-token requests
+each contain 8,964 kernels and report zero lost records. One groups by
+30 shortened names, the other by six matrix launch signatures and a
+remainder. V153 applies those grouping rules separately to each of the
+six 298-row windows in V77. Four times the 2,241 calls in each window
+match every count in both older reports. The archived reports have
+different times and different grouping. No durations are transferred.
+
+The older totals contain no per-buffer inventory, synchronization
+receipt or final counter sample. The V77 archive contains intervals
+and symbols from a separate session. Its Torch version is
+2.8.0.dev20250319+cu128. A matching census cannot fill those gaps.
+
+### One reader per global queue
+
+In the CUDA 12.8.90 CUPTI activity header, lines 7302–7326 document
+that reading the dropped-record count resets the queue counter.
+Lines 7404–7425 describe global completed buffers and deprecated
+context and stream arguments. The activity records themselves carry
+the device, context and stream. Lines 7490–7516 explain why flushing
+does not implicitly synchronize the GPU.
+
+V154 builds a C++20 accounting component for a dedicated owner. It
+registers no subscriber and makes no competing reads in Kineto.
+An isolated process linked the official library, queried API version
+26 and received success from the global counter call without an
+active subscriber. This library status provides no measurement of lost
+records. A second build from the exact wheel members reproduced the
+binary and the fixture output. Checks for undefined behavior, bounds
+and C++ library assertions were enabled.
+
+The separate fixtures supply synthetic records through the SDK types.
+An initial sample, one sample on every return including empty buffers
+and a final sample after synchronization, disable and flush are required.
+The ledger rejects earlier loss even if later reads are zero. Two
+intervals with counts three and five retained a total of eight. The
+clean case passed and 27 negative cases failed, including missing,
+duplicate, late and unowned completions, foreign device records and
+failed cleanup. This component assumes one external owner who can
+attest exclusivity and quiescence. It uses a bounded set of unique
+buffer addresses for one session. It cannot certify Kineto or detect
+a second reader silently consuming its counter.
+
+### Same counts, different launches
+
+V155 extends the private V143 collector. It fingerprints the Runtime
+and Driver API names, host process and thread identity when present,
+device context, stream, kernel signature and ordinal within each
+marker. Correlation numbers are local join keys. The two armed B
+passes also have to agree on their additional snapshot launches.
+The supervisor binds the raw export, prior proof and new descriptor.
+The compact descriptors omit raw names and host IDs. An incomplete series
+or rejected pass cannot be resumed to select a favorable subset.
+
+The isolated 2+14 simulation uses the real CPU request scheduler,
+archived geometry and artificial inputs, tokens and clocks. Each
+series includes an unprofiled control and six passes in A B AA then
+B A AA order. Each run has 17 host calls. The perturbed V143 series
+moves one nested Driver event to its neighbor in prefill and another
+in decode on zero-based passes 1, 3 and 5. All six earlier compact
+records are byte-identical to their clean counterparts and all
+counts agree. The previous comparison completes. The new collector
+completes the clean series. Replaying each changed descriptor against
+the five untouched ones refuses all three substitutions. Consistent
+loss across every pass remains possible. No synthetic evidence or
+uncertain gap is used as a training label.
+
+### Sensitivity of the 55-token pair
+
+V156 reconciles 76 prefill markers and asks how much unidentified
+serial work would have to belong to a competing operator to erase
+the recorded lead. With unchanged timestamps and disjoint missing
+work, the k longest uncovered intervals have the largest possible
+capacity for k gaps. Both edges of each marker count. This is a
+conditional bound. Unobserved parallel kernels or clock errors
+invalidate that model.
+
+Across the twelve 55+55 markers, Q4_K occupies 178.307 ms and
+Q8_0 including fixup 128.339 ms. The difference is 49,967,877 ns.
+The 11,686 longest gaps cover only 49,967,328 ns. Adding one more
+gives 49,968,064 ns. At least 11,687 of 26,904 gaps would be needed
+to close the difference with Q8_0 alone. The corresponding bounds
+for seeds 44021 and 44117 separately are 6,076 and 5,612. No number
+of lost records is inferred. Even adding all 60.415 ms of gaps to
+Q5_K leaves that class 27.349 ms below Q4_K. This result identifies
+an area for further measurement. It conveys no model latency gain,
+hardware ceiling or permission to resume trials. See
+[reproduction](GENERATIONS.md#how-to-verify-v153-through-v156).
+
+## 2026-12-27 · Dense Stream-K reductions
+
+V149–V152 test a possible shortcut in the Qwen3.5-35B-A3B Q4_K_M
+prefill path. V119 already counted the dense matrix and reduction
+pairs. V147 reconciled those intervals with the remaining kernels.
+The new question is whether any entire reduction can return without
+contributing to a valid output. This is a retrospective diagnostic
+during the V115 pause. No optimization was selected or enabled.
+
+### Input contract
+
+The pinned GGUF descriptor prefix ends at byte 10,989,695. Re-reading
+all 733 records gives 311 Q8_0 tensors. Exclude one embedding lookup.
+Under the stock graph the last three shared expert projections run
+after cropping to the one or two requested logits. The proposed full
+width census is 30 recurrent layers with five projections each, ten
+attention layers with four, plus 39 shared groups with three. See
+src/models/qwen35moe.cpp lines 194–211 and src/llama-graph.h line 1159
+in the pinned llama-cpp-python 0.3.38 source.
+
+The V77 archive provides symbols, grids, blocks, order and time. The
+parser requires an adjacent activation converter, matrix and matching
+fixup, in order, and checks their complete multiplicities. With K padded
+to multiples of 512, converter grid Y disambiguates two cases where
+the matrix grid X is 32. Several shapes still share the same launch
+signature. All 23,332 triples in 76 prefill markers at 11 widths
+agree with the predicted census. The 76 decode or mixed markers stay
+out. No launch duration enters the geometry inference.
+
+### CPU witness
+
+For SM86, single sample and channel, no fusion and aligned K, let T be
+the product of ceiling M/128 and ceiling N/J. J is the first supported
+tile width minimizing the number of column tiles. The source chooses
+T blocks at 90% or higher wave efficiency, otherwise the smaller of
+84 and T times K/256. The fixup requires a nonzero remainder of T
+modulo block count G. For chunk c starting at zero, its owner is
+
+    ((c + 1) * G - 1) // (T * (K // 256))
+
+The last owner writes the destination. For a split tile this owner must
+collect earlier owners in reverse order. Independently, the sandboxed
+C++20 harness extracts the dense consumer body from the digest-checked
+mmq.cuh, removes two unroll hints and supplies CPU integer division,
+coordinates and checked synthetic float contributions. It runs each lane
+and verifies the output stores. The native trace matches all 66 shape
+and width combinations and six branch controls. Two controls do no work.
+The others cover empty producers, padding, multi-tile intervals and a
+case with more blocks than tiles but only half the tiles split. Undefined
+behavior and bounds checks were active. The harness does no inference.
+
+### Two prompts of 55 tokens
+
+The following counts are conditional on the reconstructed graph and
+geometry. Each partial is one earlier block's contribution to a tile.
+
+| K × M | Calls | Grid X | Split tiles per call | Partials per call |
+| --- | ---: | ---: | ---: | ---: |
+| 2048 × 32 | 60 | 8 | 1 | 7 |
+| 2048 × 512 | 98 | 32 | 4 | 28 |
+| 512 × 2048 | 39 | 32 | 16 | 16 |
+| 2048 × 4096 | 30 | 84 | 32 | 72 |
+| 2048 × 8192 | 40 | 84 | 64 | 72 |
+| 4096 × 2048 | 40 | 84 | 16 | 76 |
+
+Per 110-row marker, all 5,236 tiles split. Their 11,868 partials
+require 20,944 of 56,416 blocks to enter the reduction branch. Of
+those, 20,764 write valid elements. The 180 remaining blocks are
+three padded row stripes on each of 60 narrow projections. Those
+projections still require all seven earlier results on the valid stripe.
+At width 298 only 9,720 of 15,708 tiles split. Every whole launch
+retains a valid contribution across all eleven observed widths.
+
+For the twelve 55+55 markers, the measured reduction time was
+41,776,656 ns of 588,798,118 ns. The narrow class totals 6,442,468 ns.
+Even eliminating that entire class's reduction time with all else fixed
+would save only 1.09% of marked time, 0.537 ms per pair. Its valid
+outputs are required. No proportional saving for the inactive stripes
+can be inferred. Times for the 2048 × 4096 and 2048 × 8192 cases remain
+grouped. No CPU work or queue time was added to the GPU clocks.
+
+### Retrospective error check
+
+Fit a constant cost per launch or per source-level partial-buffer
+element on all 32 other-width markers of one seed. Evaluate all six
+110-row markers of the other seed and swap. Both seeds were already
+known. The launch model underestimates aggregate fixup time by 41.73%
+and 41.96%. Element counts overestimate it by 11.94% and 11.51%.
+Neither meets the predeclared rejection condition of fully disjoint
+per-unit ranges. Each error is saved. This comparison does not establish
+generalization or identify the cause of the residual.
+
+The count of 170,999,808 source-level float references per pair is
+conditional on execution before output guards. Compiler behavior,
+cache hits, device instructions, bandwidth, actual tensor identities,
+profiler losses and HTTP timing remain unknown. No training label,
+service forecast, adoption, deployment, budget release or Watcher
+change follows. A fresh local G1 and both G2 orders are still required.
+See [reproduction](GENERATIONS.md#how-to-verify-v149-through-v152).
+
+## 2026-12-27 · Hybrid cache restoration
+
+V145–V148 distinguish a correctness problem in a pinned CPU library
+from the actual cost of kernels in an older 35B trace. The correction
+ran in a temporary private library. No product files, serving libraries,
+quality gates, budget settings or release decisions were replaced.
+
+### Which identities survive an applied batch?
+
+The C++20 harness creates an empty Qwen3.5 MoE architecture descriptor.
+It has zero layers and no weights. It uses the stock llama.cpp hybrid
+memory manager, four text position sections, 16 separate streams,
+1,024 K/V slots per stream, 512 rows per microbatch, no recurrent
+snapshots and no inference graph. The original CPU backend supplies
+real buffers for both index vectors. The wrapper has bounds and undefined
+behavior checks. The upstream objects use their release configuration.
+
+The 17 V142 schedules contain 704 host calls and 10,975 rows. All 847
+segments matched the submitted IDs, both applied K/V vectors, stored
+positions and the two independent position maxima. For each segment the
+reader follows the source of each recurrent state, the zero row on a
+new prompt and ownership of the destination. It releases a request after
+its last input. These checks cover metadata. No state tensors were computed.
+
+| Input geometry | Segments | Existing recurrent states moved | Changes on first decode |
+| --- | ---: | ---: | ---: |
+| 12 historical shapes | 636 | 90 | 50 |
+| 5 other arrivals | 211 | 42 | 34 |
+
+Across twelve paired prefills of length 55, all 24 initial recurrent
+tail numbers differed from the sequence IDs. The source mapping still
+preserved ownership. Comparing a recurrent tail directly to an ID
+would reject valid behavior. Across both groups every observed recurrent
+copy span equaled the number of active sequences in its segment.
+
+### Three independent changes to the cache history
+
+First, remove positions 0 and 1 before or after adding 4 and 5. Both
+histories retain positions 2 through 5. The next three token positions
+use local cells 4, 5, 6 after early removal and 0, 1, 6 after late
+removal. All four tested IDs in both orders agreed. Changing prefix
+history does not imply identical state values or answers.
+
+Second, prepare and discard a valid batch. Third, force a real
+FAILED_PREPARE from the metadata API. Leave one free cell in stream 15
+and request two rows there after a target on a separate stream.
+No HTTP service or device is involved. Both experiments compare a
+fresh uninterrupted call, the interruption and an interruption with
+full reset and refill. Each uses 40 settings in both execution orders.
+
+The pinned source saves an entire vector of stream heads. Its reverse
+loop restores the selected stream using the local position in the
+current segment to read that saved vector. For one nonzero stream this
+can take the old head of stream zero. A private copy changes only the
+read index to the absolute stream ID. The installed library and an
+unchanged relink produced byte-identical receipts. Both relinks used
+the same other 44 objects, inputs, build flags and probe. Only the
+original and corrected cache objects differed.
+
+| Intervention | Comparisons | Original changed cell | Original increased padded width | Remaining differences after correction |
+| --- | ---: | ---: | ---: | ---: |
+| Discarded plan | 80 | 24 | 12 | 0 |
+| Failed preparation | 80 | 24 | 12 | 0 |
+
+All resets and all ordinary cold schedules matched. With 255 prior
+positions and the other head one or two cells ahead, the next position
+could require a padded width of 512 instead of 256. At 55 positions
+the destination changed in the same conditions, with width still 256.
+This establishes a local cause in the metadata experiment only.
+It does not establish that the real 35B run interrupted preparation.
+
+### Measured 55-token pair exposure
+
+The V77 archive contains 152 marked windows across two seeds, with
+192 segments from the schedule reconstruction. A first rule assuming
+vector gathers only at width 16 failed at width seven. In this capture
+the relevant 24-block gather uses the vector shape starting at six
+rows, consistent with the source threshold of 128 blocks and compatible
+alignment. All windows were retained. This is post-hoc geometry analysis.
+
+| Kernel family or interval | Total ms in 12 marked pair windows |
+| --- | ---: |
+| Q4_K mul_mat_q | 178.307 |
+| Q5_K mul_mat_q | 90.544 |
+| Q8_0 mul_mat_q | 86.563 |
+| Q8_0 stream-K fixup | 41.777 |
+| Tracked floating row gathers, row stores and scalar copies | 6.729 |
+| Other kernels | 124.465 |
+| No recorded kernel | 60.415 |
+| Total before rounding | 588.798 |
+
+Each wall interval counts once, with cross-family overlap isolated.
+There was no cross-family overlap in these twelve markers. The first
+four rows together cover 67.46% of the marked time. The fifth row covers
+1.14%, below Q4_K alone in every case. Deleting those particular row
+and copy events on a fixed timeline could remove at most 0.561 ms per
+marker on average. These families omit other data movement. The result
+does not estimate a change to first-token latency or throughput.
+The device's cache pointers, profiler loss and HTTP timing remain unknown.
+
+## 2026-12-27 · Sequence identity through the last token
+
+V141–V144 close a diagnostic gap in the V140 reconstruction. Agreement
+on kernel order alone cannot identify the requests that reached the
+host batch boundary. This follow-up uses an unchanged Python scheduler,
+simulated tokens and a separate CPU allocator. It changes no serving code.
+
+### Coverage
+
+| Input shapes | Waves | Host calls | In marker window | Submitted rows | Output rows | CPU segments | Split calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| V77 request lengths and response counts | 12 | 596 | 152 | 7,292 | 1,830 | 636 | 16 |
+| Other lengths and arrivals | 5 | 108 | 83 | 3,683 | 487 | 211 | 48 |
+
+The other inputs use 3+5, 10+6, 4+7, eight together and 13+3. These
+are deterministic tests outside the archive. They are unsuitable for
+estimating model performance or generalization. The reference cases
+match the 76 previously inferred decode layouts. Physical IDs and device
+KV placement were never recorded in the historical measurements.
+
+The cold probe uses split streams, 16 slots, stable length order within
+each arrival and rectangular pairs. The late group starts decoding one
+step later. Check positions and final logit flags before dispatch and
+again on return, along with the original V127 fingerprint. Track each
+reply token into the next input. Reassemble prompts and compare answers
+and termination reasons in request order. Keep tokens in memory only.
+The two disjoint prompt batches of 110 rows each remain distinct.
+Reject reuse, fallback, missing outputs, ambiguous rows and extra calls.
+
+The isolated C++20 witness replays all 704 ordered batches with synthetic
+row numbers through the stock llama.cpp batch allocator. The caller has
+undefined-behavior and bounds checks. The upstream library was already
+built. Every submitted ID, position, output flag, output index and segment
+boundary must match. A first harness used a mock vocabulary of 64, which
+could not encode long row numbers. It aborted and produced no receipt.
+The corrected harness uses 1,024 entries for at most 512 rows.
+
+### A failure that survives repetition
+
+At decode four of 44021-2+14 the simulated host submitted IDs
+1, 7, 9, 12, 13, 14 and 15. Substituting retired ID 0 for ID 1 kept the
+widths 1+1+1+4. The stand-in token selector deliberately ignores IDs.
+The earlier diagnostic accepted all six artificial exports when the
+unprofiled reference also had the fault. The new host observer rejected
+the first corrupted call before profiling. Six clean passes completed
+in A B AA and B A AA order. The profiler data used artificial clocks
+and expert choices with archived kernel geometry. The original signed
+reference remains separate from the synthetic response checks.
+
+The new adapter attaches inside the private engine run, outside the
+native timing markers. It checks nesting and includes all unmarked tail
+calls in each receipt. It may change timing even outside those markers.
+Only a complete comparison can return a diagnostic. Hashes bind the
+bytes supplied to a trusted supervisor. They cannot establish that the
+device executed the reported sequence or that CUPTI delivered every
+event. Applied KV mappings, loss counters and fresh funded controls
+remain open. Dream is paused. No new training labels, candidate or G2.
+
+## 2026-12-27 · Decode groups and empty slots
+
+V137–V140 examine the older direct Qwen3.5-35B-A3B Q4_K_M
+RTX A6000 capture retained in V77. Both seeds were already inspected.
+This is a post-hoc check. There was no GPU, model or HTTP run, no
+candidate, no training update and no change to dispatch or the Watcher.
+
+### Does the allocator split a sparse batch?
+
+The historical engine admits shortest prompts first, takes free IDs and
+decodes live IDs in sorted order. The suffix of the wave starts decoding
+one step later in the staggered probe. The recurrent path cannot use the
+non-recurrent filler scheme. With separate KV streams the hybrid allocator
+requires consecutive sequence IDs in split_equal. The deployment source
+hashes in origins137.json distinguish that version from today's tree.
+
+A C++20 harness called the stock CPU allocator for every non-empty subset
+of 16 slots, with one token and one output per live ID. It checked the
+order, positions, tokens and output flags. Toggling only the sequential
+requirement changed grouping in 65,399 of 65,535 subsets. The 136
+contiguous subsets were unchanged. UBSan and bounds instrumentation
+covered the harness. The linked upstream library was prebuilt. The first
+compiler driver hit the process limit during linking. Separate compile
+and link stages completed under the original limits. No model or KV cache
+was instantiated. This test establishes an allocator mechanism only.
+
+### Do the archived device traces agree?
+
+Given observed output lengths, reconstruct the surviving IDs using
+arrival order and stable prompt-length ordering within each arrival.
+Independently read the AM1 partial/finish grids at each output boundary.
+For each marker, allow only a unique concatenation of the other seed's
+unfragmented symbol, grid and block sequences that sums to its width.
+Both directions matched all 38 markers per seed, covering 199,603 events
+and 116 segments. Widths 5, 7, 9 and 12 each had multiple decompositions.
+The original slot IDs were never captured. Output lengths are known
+after completion. These matches cannot predict an unseen answer length.
+
+| Seed | 7+9, decode 1, seven together | 2+14, decode 4, groups 1+1+1+4 |
+|---|---:|---:|
+| 44021 | 20.566 ms | 50.890 ms |
+| 44117 | 20.477 ms | 51.954 ms |
+
+These are synchronized decode windows at different steps of different
+arrival histories. No causal speed comparison follows. The remaining
+seven-row example in mixed16 took 40.467 ms for groups 1+1+5.
+
+Of 1,599.705 ms in the 76 decode windows, 1,223.393 ms had exactly one
+recorded kernel active, 1.752 ms had multiple kernels active and 374.561 ms
+had no recorded kernel. Rounding is independent. Concurrent work in
+42 windows counts once. The 16 fragmented windows totalled 761.107 ms.
+The 100.312 ms between their segments are a subset of uncovered time.
+Eliminating only those gaps with everything else fixed could save at most
+6.27% of marked decode time or 2.20% of combined marked prefill and decode
+time. These figures exclude work outside the markers. They imply neither
+free GPU time nor HTTP latency savings.
+
+### Is a missing ordinary decode kernel detected?
+
+For wave 44021-2+14 a simulation used the archived geometry with
+synthetic clocks, routes and launch records. All six full passes agreed.
+Removing the same ordinary launch pair at decode step four in every arm
+passed the previous compact comparison. The new decode-order check
+rejected all six omissions independently. The simulation establishes no
+device timings. Independent loss counters and observed physical IDs are
+still required. The learning pause remains active.
+
+## 2026-12-27 · Missing launches in the 55-token pair
+
+V133–V136 investigate a way to mistake missing work for a faster
+execution. No GPU or model ran. No candidate, training target, new
+ranking or qualification was created. Dream kept the existing pause.
+
+**Which library receives the call?** The phase-02 AM1 v2 and GGML
+consumers request a versioned CUDA library. Their old lookup paths could
+resolve an earlier build. In an isolated Linux x86-64 process, only the
+pinned dependencies were visible under the required names. With a driver
+stub, the loader eagerly resolved all 17 checked exports and the seven
+inspected call targets. These include the AM1 reduction and the CPU and
+CUDA registry entries. Changing each destination in a copy of the
+observations failed validation. The registry was never invoked. The
+optional AM1 token callback was absent. This supplies no evidence for
+streaming, CUDA execution or service latency.
+
+**What did the archive contain?** Across both V77 seeds on RTX A6000
+with Qwen3.5-35B-A3B Q4_K_M, 76 prompt markers contained 169,796 kernel
+events. The ordered kernel names, grids and blocks agreed across seeds
+for ten shapes covering 73 markers. Only seed 44021 used the remaining
+shape, 60 prompt rows with two logits, three times. All twelve 110-row
+markers shared the same 2,241-event order. No expert IDs or timing
+estimates were inferred. Decode has a different execution path.
+
+**Can both controls miss the same event?** In synthetic wave
+44021-mixed16, deleting the first ordinary launch and kernel of the
+first 110-row marker from *every* arm left the six compact sequences
+equal. Comparing against the archived order rejected all six.
+Separately, removing just the device event initially produced a generic
+sequence mismatch. The checker now reports the leftover launch first.
+A one-nanosecond marker shift in an exact synthetic clock also failed.
+Real clock precision and drift still need validation.
+
+**What remains unproven?** The replay used recorded prompt geometry
+with artificial launches, expert routes, times and a minimal decode
+fixture. The 72 simulated passes checked 1,018,776 prompt signatures
+and preserved the 304 paired copy-delay contrasts. The old and new
+binaries differ. A mismatch makes a comparison inconclusive. A match
+cannot exclude simultaneous loss in the archive and the new capture,
+or establish completeness during decode. Hardware-level loss counters
+and an independent capture are still required. No historical timing is
+credited to the new library. No matching 35B vLLM result is available.
+
+## 2026-12-27 · Checking the observer itself
+
+For the 55+55 case, recording the expert choices could disturb the
+timings we want to explain. V129 through V132 separate three questions.
+
+### Does the diagnostic code link?
+
+Yes, offline on Linux x86-64. The available older binaries were built
+with CUDA Graphs. That feature adds fields to the GGML context before
+the memory pool. Mixing objects across those layouts would make the
+probe unsafe. The [build verifier](../lab/portable_gpu/dream_backend129.py)
+pins 150 CUDA translation units, headers, 72 definitions, the compiler
+kit and the original source for the route and reduction hooks. All
+150 units were rebuilt in isolation for SM86 with graphs disabled.
+The first attempt preserved a shell escape in the flash attention
+configuration. Parsing the original quoted option fixed the build.
+Only the complete, consistently configured rebuild enters the result.
+
+The resulting objects totaled 192,487,584 bytes. CUDA size compression
+on the 57 objects of at least 1 MiB reduced the total to 81,475,520
+bytes. This kept the same 128 MiB limit per sandbox file. The
+[image check](../lab/portable_gpu/dream_image129.py) compares decoded
+device code with the original CUBIN bytes. It also checks host text,
+symbols, relocation data, section names and alignment. The first
+packaging attempt failed because GNU objcopy reordered the names.
+The verified path checks each name and index, restores the exact
+original name table and repeats the whole comparison.
+
+The 69,694,936-byte shared library linked with undefined references
+forbidden. The static check found the 39 snapshot specializations,
+J8 and J16 fused Q4_K paths and no graph launch dependency. An
+isolated loader resolved seven functions to the same mapped file
+and rejected a function from another library. It used the CUDA
+driver stub. No GGML registry call, model or GPU kernel ran.
+The original uninstrumented server remains unchanged.
+
+### Do the packets match this model's memory layout?
+
+The pinned source keeps all 256 positions of the sorted index row
+when it exposes the first eight experts. The top-k kernel advances
+by the full expert count. The [new route check](../lab/portable_gpu/dream_route130.py)
+requires that pitch on all captured layers. It also refuses routing
+overrides and cache tracing. At 110 and 298 rows we changed the 248
+unused integers per row between positive and negative sentinels.
+The isolated C++20 writer produced all 4,027,296 expected bytes for
+156 synthetic layer packets. The actual GPU layout remains to be
+verified. The earlier compact fixtures are retained as transport tests.
+
+### Could a hidden copy change the conclusion?
+
+The [paired diagnostic](../lab/portable_gpu/dream_bias131.py) profiles
+the same library with capture disabled in A and AA and enabled in B.
+It requires A/B/AA followed by B/A/AA, a separate external digest
+for each pass, identical inputs and responses, matching non-observer
+kernel sequences and stable expert choices across the two B passes.
+It measures setup, the inner host interval and teardown separately.
+The CUPTI partition is a second view of the same interval. Never add
+the two clocks or estimate an uninstrumented speed by subtracting
+the snapshot durations.
+
+The [CPU simulation](../lab/portable_gpu/dream_sim131.py) injected
+5 ms only in the final copy of each B prompt marker. Across 12 waves,
+72 passes and 304 comparisons, the outer host clock caught the entire
+delay while the kernel and marker durations were unchanged. These
+are artificial clocks. The real observer cost is unknown. The
+historical V77 data still cannot supply linked expert timings.
+
+A future supervised worker needs verified device and model identities,
+the exact library in the live GGML registry, a reduction oracle, intact
+profiler output and an independent external record of every pass.
+The diagnostic covers a subset of the serving workloads. It leaves
+the full G1 and G2 checks in force, including both HTTP orders, 10+6,
+held-out loads, token identity and first-token and end-to-end tails.
+
+## 2026-12-27 · Matching expert choices to matrix calls
+
+Two consecutive pairs of 55-token requests can have identical dimensions
+and different expert selections. Matching on dimensions alone could train
+Dream on a cost from another request. V125 through V128 investigate
+whether the identity of a matrix call can survive capture and replay.
+
+### What the original GPU trace supports
+
+The [structural check](../lab/portable_gpu/dream_sim127.py) compares
+all 152 markers in V77 with the pinned reference for two seeds. The
+12 waves include two and four copies, mixed 16, 2+14, 7+9 and tail pairs.
+The reference has 112 response records. Among 76 prompt markers there
+are 70 J8 and six J16 shapes, with 39 routed Q4_K launches each. Twelve
+markers have 110 prompt rows. Six **decode** markers of width 16 have
+40 calls each with the same J8 symbol. Counting by symbol across phases
+would incorrectly include 240 decode calls.
+
+The original compact events contain start, length and symbol index.
+They lack runtime correlation IDs, stream identity and original expert
+selections. The importer refuses to join them to a separate routing
+archive. The 30.28% Q4_K share at 110 rows remains an archived fraction
+of instrumented prompt time. Even halving those operations with all
+other work unchanged would remove at most 15.14% of that interval.
+This arithmetic gives no HTTP latency or throughput forecast.
+
+### How to check a future diagnostic
+
+1. A separate supervisor would have to attest a complete instrumented
+   library, an isolated launch, software, device and fresh challenge.
+   The [generator](../lab/portable_gpu/dream_capture125.py) checks five
+   upstream sources and inserts the observer in a private copy of
+   mmq.cu. It rejects a graph-enabled build. The original source and
+   serving paths remain unchanged.
+2. The [collector](../lab/portable_gpu/dream_device127.py) checks two
+   passes against the reference. The second pass must repeat the same
+   token, position, sequence and output flags in every native batch.
+   Both passes must match answer digests, stop reasons and grades.
+   Each prompt ticket includes the challenge, batch sequence, label
+   and ordinal. Decode markers never own routing packets.
+3. After the fused launch, the [observer](../lab/portable_gpu/dream_capture125.cuh)
+   submits a uniquely numbered snapshot in the same stream before scratch
+   reuse. The host checks layer names, tensor shapes and actual dispatch.
+   The snapshot saves eight expert choices per row, tile boundaries,
+   destination and inverse. It excludes weights and padded destinations.
+   One copy per prompt marker occurs after synchronization. Keep raw maps
+   private. They can disclose information about the input.
+4. The [decoder](../lab/portable_gpu/dream_bind126.py) reconstructs the
+   maps independently. The [trace check](../lab/portable_gpu/dream_trace126.py)
+   requires ordered launch pairs on a single device, context and stream.
+   It rejects missing launches, graph replay, interleaved pairs and
+   overlapping prompt kernels. It separates matrix, observer, other
+   kernel and unassigned time within each prompt marker. CPU launch
+   intervals supply ordering only. The remainder can include copies,
+   synchronization or host work. It does not establish GPU idle time.
+5. The [reader](../lab/portable_gpu/dream_join127.py) verifies the whole
+   archive against an external digest and scope and repeats the checks.
+   That digest must come from the supervisor. An archive alone cannot
+   authenticate its own origin or prove absence of dropped events.
+
+### What ran locally
+
+| Evidence | Result | Boundary |
+|---|---|---|
+| Offline compiler | Host object and SM86 device image, 39 snapshot symbols | No linked backend, device launch or graph serving |
+| Isolated C++20 with bounds and undefined behaviour checks | All 5,337,072 bytes across 312 packets matched Python | Synthetic inputs, scalar execution |
+| Simulated trace replay | 36,119,616 bytes, 2,964 slots, 76 prompt markers | Synthetic routes and clocks, archived responses as fixtures |
+| Failure injection | Rejects swapped 110-row frames, damaged maps, changed device, graph replay, timing overlap and response drift | Verifies rejection logic only |
+
+The standard compiler driver hit a process limit. The isolated build
+executed the pinned compilation steps individually under the same limit
+of 128. No local inference ran. Device symbol spelling, layer order,
+the stream assumptions and profiler overhead still need real validation.
+Snapshots and synchronization can change the very timings under study.
+Before drawing conclusions, use an independently approved, paired
+observer-on and observer-off experiment with balanced orders. Keep
+the mapping diagnostic separate from any graph-enabled HTTP comparison.
+The [memory entry](../lab/portable_gpu/dream_capture128_memory.py)
+retains the earlier veto. There is no new training label or authorization.
+
+## 2026-12-27 · Expert routing and synthetic control times
+
+### V121 · How much work can one J8 launch represent?
+
+The pinned routed mapper emits one descriptor for every full or partial
+group of eight selections of the same expert. The number of active
+descriptors is the sum of rounded-up group counts. For 110 tokens with
+eight distinct selections and 256 available experts, this sum can be
+anywhere between 110 and 334 within a grid of 366 descriptors. Empty
+blocks also perform setup. Block counts alone do not measure latency.
+
+The [fixture audit](../lab/portable_gpu/dream_shape121.py) reads all
+six full routed operations in each V110 CPU trace on the four-block
+Qwen3.5-35B-A3B Q4_K_M subset. Each of the following three histograms
+per input occurred twice. Treat duplicates as repeated descriptions.
+The tile counts are projections onto J8. No live GPU route was observed.
+
+| Rows | Busy experts | Projected active tiles |
+|---:|---|---|
+| 98 | 119, 132, 120 | 150, 164, 162 |
+| 110 | 126, 138, 132 | 161, 175, 178 |
+| 122 | 128, 138, 137 | 180, 187, 195 |
+| Isolated J8 fixtures at 110 | 8, 55, 84 | 112, 156, 161 |
+
+The old panel lacks widths 98 and 122. The first 110-row projection
+matches a synthetic tile count, yet differs in both expert count and
+number of full tiles. The model cannot infer timing support from this
+coincidence. With 126 busy experts the attainable range is 126 to 220
+tiles. The generator constructs the two extremes and a relabelling that
+preserves the token and rank of every selection.
+
+### V122 · Transfer across earlier A6000 panels
+
+The [reader](../lab/portable_gpu/dream_panel122.py) matched ten pinned
+archives and three builds, verified every original fixture, rechecked
+outputs with the independent arithmetic oracle and rejected repeated
+41-clock series. The private NVIDIA UUID digests were all distinct.
+There were nine driver 595.112.07 panels and one 595.112.13 panel.
+All used SM86 RTX A6000. This retrospective test cannot establish
+transfer to another architecture. Some summaries were already known.
+
+Each stock arm supplied three graph medians with one kernel per graph.
+For patterns 1 and 2, divide by the pattern 0 time in the same arm,
+size, block and order and subtract one. Train on A and AA in the first
+three panels, excluding 110. Nine widths yielded 432 ratios. Freeze
+predictions before scoring the seven other panels. Score all 852
+ratios per arm, equally weighting panels and then widths within a
+panel. Only 110 and 29 were new widths. There were 84 ratios per
+arm at 110, and 12 at 29 from one panel. Record B separately. Never
+select a candidate from these ratios.
+
+Mean absolute errors in percentage points follow. The learned two-input
+rule uses changes in active tiles and busy experts, both normalized by
+the baseline tile count. Both fits use least squares through the origin.
+
+| Input to the forecast | Overall A | Overall AA | 110 A | 110 AA |
+|---|---:|---:|---:|---:|
+| Assume no change | 35.872 | 35.842 | 60.987 | 61.076 |
+| Training average by pattern | 11.742 | 11.735 | 28.930 | 29.020 |
+| Raw relative tile count | 7.549 | 7.560 | 19.469 | 19.559 |
+| Fitted relative tile count | 7.622 | 7.622 | 21.069 | 21.158 |
+| Fitted tiles and experts | 7.537 | 7.535 | 21.072 | 21.161 |
+
+The [two-input rule](../lab/portable_gpu/dream_estimate122.py) failed
+the target check and lost to the single-input fit on six widths. In
+all 852 comparisons between adjacent patterns the lower of the two
+slower control medians exceeded the higher of the two faster medians.
+The patterns always ran in the same sequence even when A and B changed
+places. Ordering, expert reuse and tile count remain confounded. This
+is a forecast study on archived observations. An equal-time comparison
+of optimization methods on fresh hardware remains open.
+
+### V123 · Are the original clocks in the same range?
+
+The [range check](../lab/portable_gpu/dream_domain123.py) compared each
+V77 Q4_K marker median over 39 fused kernel durations with the range of
+all isolated A and AA graph medians at the same width. It checked the
+typed kernel and launch dimensions. The V77 A6000 used driver 595.112.07
+and a distinct GPU fingerprint. Of 70 pure J8 calls from both seeds, 59
+medians were above the respective ranges. Eleven lay inside. Six J16
+calls at 298 rows and the synthetic 29-row suffix had no counterpart.
+
+| Rows | Range of graph medians, µs | Median of marker medians, µs | Individual CUPTI times above range |
+|---:|---:|---:|---:|
+| 26 | 67.168–87.808 | 196.482 | 234/234 |
+| 55 | 107.488–184.352 | 307.969 | 312/312 |
+| 110 | 189.024–378.752 | 374.015 | 213/468 |
+
+CUDA events around graph replay and CUPTI durations inside a model
+trace have different boundaries. Routing, inputs and cache conditions
+also differ. The discrepancy does not quantify a recoverable loss.
+
+### V124 · A physically consistent test input
+
+The old modular destination permutation was bijective in all 33 J8
+width and pattern combinations. Only 16 respected distinct selections
+per token. None matched ascending token order within every expert.
+This limits the scope of the historical arithmetic tests. It provides
+no evidence of an invalid production mapping.
+
+The [new input generator](../lab/portable_gpu/dream_broadcast124.py)
+builds diagnostic fixtures from anonymized CPU histograms. Synthetic
+expert assignments reproduce the counts. They cannot reconstruct
+original token choices. For each of nine distinct histograms it checks
+a canonical map, an expert permutation with the same logical weights,
+and minimum and maximum tile counts at fixed fanout. It checked 506,880
+compact Q8_1 blocks by both forward and inverse addressing. Integer
+projection tags checked every destination and each of 16 K positions.
+The tags represent a CPU indexing oracle. No new CUDA execution or
+model timing occurred. Next obtain matched device routes, balance
+pattern order and use a common timer before interpreting causes.
+
+## 2026-12-27 · Archived CPU and GPU costs
+
+### V117 · What is actually known about waiting?
+
+Use all 30 earlier V113 traces. Time between the six full Q4_K expert
+operations yields five gaps per prefill. Only gaps two and four enclose
+whole graph nodes. Each contains 57. On each thread every CPU clock
+sample sits inside a pair of monotonic timestamps. Subtract the CPU
+sample from both bounds, then check whether the resulting intervals
+admit a nondecreasing trajectory. A change of this trajectory estimates
+wall time outside that thread's CPU charge. The calculation assumes
+compatible clocks, and includes no additional allowance for clock drift.
+Use the first and last samples with all intervening constraints. Keep
+the three smaller gaps and both edges explicit. Never subtract the sum
+of two overlapping thread charges from elapsed time.
+
+For grouped experts, the largest upper bound on uncharged time within a
+complete worker span was 37.277 µs across 40 spans. For unchanged
+arithmetic the maximum was 1.790 ms across 80. Counting all five gaps,
+including uncovered edges, the largest conservative upper fraction was
+1.13% per grouped worker. Across ten grouped traces the median joint
+wall fraction with both threads inside nodes was 94.63%. In another
+4.37% one was at an explicit boundary while its peer was still inside a
+node. These are separate medians. Active spinning, internal barriers and
+stalled execution can consume CPU time. The accounting cannot separate
+them. The direction versus both controls reversed between orders for two
+of five pairs. No timing is transferred to the later V115 observations.
+
+### V118 · Checking a CPU hypothesis on the A6000 archive
+
+The V113 CPU windows ranked dense Q8_0 above Q5_K. To check that direction
+on another platform, use the V77 CUPTI recording for Qwen3.5-35B-A3B
+Q4_K_M on one RTX A6000. The archive has eight decode steps and no
+10+6 wave. Each of the twelve 110-row, two-logit prompts contains 39
+Q4_K MMQ launches. Partition the full marker into prefix, anchors,
+38 intervening gaps and suffix. Keep activation conversions, type-8
+matrix kernels, their separate reductions, other events, overlap and
+uncovered time distinct. Reconcile all 456 gaps, including the last
+Q5_K call in the suffix outside those gaps. CPU and GPU boundaries
+differ. A kernel name cannot establish tensor identity.
+
+| Wave | Markers | All markers (ms) | Gaps (ms) | Q8_0 in gaps (ms) | Q5_K in gaps (ms) |
+|---|---:|---:|---:|---:|---:|
+| Mixed 16 | 4 | 196.698 | 115.913 | 27.613 | 29.388 |
+| 7+9 | 4 | 195.139 | 115.663 | 27.575 | 29.368 |
+| 2+14 | 4 | 196.961 | 116.084 | 27.670 | 29.393 |
+
+The CPU direction held in 0/12. Both seeds disagreed with it on all
+six of their markers. Within the GPU gaps Q8_0 used 82.858 ms, Q5_K
+88.149 ms and the Q8_0 Stream-K reduction a separate 40.052 ms.
+The primary comparison counts matrix kernels alone.
+
+### V119 · Does the accounting boundary change the diagnosis?
+
+For all 76 pure prefills in the same archive, exclude 76 decode calls.
+Require the correct type, tile width, launch dimensions and one matching
+Stream-K reduction after each of 307 dense MMQ kernels per prefill.
+The denominator below is full marked time, including uncovered intervals.
+The average per call is an internal timer. It cannot establish request
+latency. A row count alone cannot identify a request or a tensor.
+
+| Rows | Calls | Mean ms | Q4_K | Q5_K | Q8_0 | Q8_0 reduction |
+|---:|---:|---:|---:|---:|---:|---:|
+| 26 | 6 | 28.439 | 27.64% | 14.39% | 16.98% | 5.06% |
+| 27 | 6 | 29.174 | 28.53% | 14.87% | 16.57% | 4.97% |
+| 30 | 6 | 30.072 | 28.44% | 14.73% | 16.09% | 4.97% |
+| 31 | 8 | 29.748 | 28.94% | 15.02% | 16.23% | 5.02% |
+| 35 | 6 | 31.431 | 29.36% | 15.15% | 16.22% | 5.14% |
+| 52 | 4 | 35.335 | 28.38% | 14.13% | 16.23% | 5.75% |
+| 55 | 8 | 38.479 | 31.29% | 15.83% | 14.93% | 5.44% |
+| 60 | 3 | 37.590 | 30.10% | 14.96% | 15.32% | 5.78% |
+| 62 | 11 | 36.589 | 28.64% | 14.11% | 15.76% | 6.11% |
+| 110 | 12 | 49.067 | 30.28% | 15.38% | 14.70% | 7.10% |
+| 298 | 6 | 74.513 | 27.43% | 14.27% | 18.89% | 5.74% |
+
+For 55 and 110 rows the matrix-only ranking reverses when charging the
+reduction to the dense operation. Those 20 calls account for every reversal.
+The full dense operation exceeded Q5_K on all 76. The same counts hold
+in the gaps alone. Across the 110-row markers, halving only Q4_K time
+would save 15.14% of marker duration if every other interval stayed fixed.
+Halving only the Q8_0 reduction would save 3.55% on that assumption.
+Neither number is a measured improvement. Removing a reduction may
+require different work in the main kernel.
+
+### V120 · A held-out timing forecast
+
+Post-hoc research on the same archive. The aggregate outcomes were
+already visible. Use the first four complete gaps to predict the sign
+and magnitude of (Q8_0 − Q5_K) / (Q8_0 + Q5_K) over the remaining 34.
+Use matrix times alone and charge no reduction to the primary target.
+Fit linear calibration on the opposite seed while excluding the held
+width and wave category. Each fit used 21–35 other calls, weighted
+equally by training width. The cutoff at the fifth anchor consumed
+19.67% of total marked time across calls. No future timestamp was an
+input to the fitted predictor. This is diagnostic work on one device.
+
+| Forecast | Wrong direction by width | Mean squared error |
+|---|---:|---:|
+| Calibrated prefix | 9.09% | 0.000263 |
+| Fixed training mean | 18.18% | 0.002241 |
+| Log width only | 27.27% | 0.005397 |
+| Uncalibrated prefix | 81.82% | 0.031035 |
+| Equal chance with zero point estimate | 50.00% | 0.005026 |
+
+The calibrated predictor met the retrospective research rule. It
+failed all twelve target calls at 110 rows and got the other 64 calls
+right. Keep the veto on the target. No decision rights, retuning,
+hardware qualification or inference speedup follow. A new validation
+set must be independent of this archive before revisiting the model.
+
+## 2026-12-27 · Two optimizations on the same pair
+
+### V115 · Do the expert and head changes help together?
+
+Run two threads on AMD EPYC 9V74, four Qwen3.5-35B-A3B Q4_K_M blocks and
+the full 248,320-row output layer, cold KV, two greedy tokens per input.
+Use the V111 grouped Q4_K expert implementation and the V107 Q6_K head
+only for the prefill. Both prefill and decode have two output rows.
+Close the head hook before decode. In a common binary test unchanged
+arithmetic against each intervention and both together, with separate
+controls per arm and order. Rotate all six arm permutations across pairs
+and reverse the order for the second pass. These are engine clocks from
+prepared IDs, including observer overhead. They omit HTTP and network time.
+
+Six stock pairs, six bounds and UB checks, and 24 consuming pairs on
+the plain build passed before 108 timed pairs. Require prompt receipts,
+logit digests, output tokens and execution events to agree. Check each
+intervened element in the sanitizer phase. Validate actual mode, width,
+both workers, six full expert calls, one head execution, clock nesting
+and both clients. The table shows time saved until the later first token
+against the faster control. Negative numbers are regressions.
+
+| Seed · tokens each | Order | Experts | Head | Both |
+|---|---|---:|---:|---:|
+| 11501 · 55 | A B AA | +10.43% | -13.47% | +5.24% |
+| 11501 · 55 | B A AA | +13.56% | -41.28% | +9.24% |
+| 11507 · 47 | A B AA | -21.58% | +8.68% | +8.40% |
+| 11507 · 47 | B A AA | +22.30% | -5.12% | +29.21% |
+| 11513 · 64 | A B AA | +16.52% | +6.02% | -25.50% |
+| 11513 · 64 | B A AA | -2.56% | +4.80% | +11.98% |
+| 11519 · 42 | A B AA | +13.30% | -8.84% | -8.91% |
+| 11519 · 42 | B A AA | +9.20% | +30.48% | -17.20% |
+| 11527 · 53 | A B AA | -40.67% | -11.81% | +29.13% |
+| 11527 · 53 | B A AA | -9.44% | -4.24% | -11.12% |
+| 11533 · 55 | A B AA | +7.88% | -8.02% | -22.16% |
+| 11533 · 55 | B A AA | +20.90% | -2.02% | +5.93% |
+
+For a local success require strictly lower prefill, later first token,
+later completion, whole engine time and each client's first and finish
+times against both controls. Experts passed 8/12, head 4/12 and both
+7/12. Median savings on the later first token were 9.82%, −4.68% and
+5.59%, respectively. All interventions failed at least one comparison.
+
+For each arm enclose both signed changes B − A and B − AA. Subtract
+the two single-arm intervals from the joint interval. All eight choices
+of controls were checked. No clock showed a consistent strict direction
+for this interaction across all pairs and orders. These ranges are
+descriptive. Before the head-only change on seed 11501, both lower
+bounds of excess time (66.992 and 96.022 ms) exceeded the largest
+corresponding control gap (66.885 ms). The first excess is close to
+the boundary. The predeclared rule paused the search. No trial repeated.
+
+The coordinator hit process exhaustion during the initial plain link.
+In an isolated build it passed the same compiled objects directly to
+the linker. A dedicated Linux coordinator collects detached sandbox
+children. The original process, time, network and filesystem limits
+remain in force. No model timing had begun when the build failed.
+
+### V116 · Where did the lost time go?
+
+Post-hoc accounting partitions each first-token path into launch,
+prefix, six expert spans, intervening work, time to the head, head,
+post-head prefill and observed delivery. The two workers overlap.
+Use each joint wall span once. These spans can include waiting.
+On seed 11533, joint arm first order, the later first token regressed
+84.84 ms against the faster control. Expert plus head time fell by
+45.47 ms. The prefix grew by 41.38 ms and the intervals between
+expert calls grew by 90.84 ms. Even if both targeted operations took
+zero time with everything else fixed, the observed gap would still be
+25.18 ms. This is a sensitivity calculation. It cannot identify the
+underlying cause. In 11 of the 36 comparisons, eliminating the targeted
+work alone could not close the gap under this assumption.
+
+### Looking back at V113
+
+The stored diagnostic points to the intervals between the six full
+expert operations. Revisit all 30 earlier V113 traces. Clip each
+two-worker graph span to the five windows per trace. Reconcile all
+150 interval sums and keep uncovered time separate. Across the ten
+grouped traces these windows consumed a median 47.93% of instrumented
+prefill. Dense Q8_0 nodes accounted for a median 56.35% within the
+windows and 27.86% of prefill. The two 2048 × 8192 calls accounted for
+12.36% of prefill and the two Q5_K expert outputs 11.28%. Medians
+were computed separately. These are different runs and different
+inputs. They do not identify the cause of the V115 delay. The earlier
+panel implementations remain rejected.
+
+### Held-out length replay
+
+One training row per pair and arm uses the minimum signed relative
+saving across both orders and eight clocks. Exclude all pairs matching
+the target length before fitting a kernel ridge model. Compare a
+training-only mean ranking, all six uniform permutations, a fixed grid,
+a one-bit local walk from experts only and a combined-first order
+without history. A query reveals both orders with four controls. All
+methods have one and then two fixed 30-second replay slots with no early
+stop or repeat. The historical wall sums differ. This is a retrospective
+comparison with equal reserved slots, not a simultaneous hardware race.
+
+A hit requires all eight clocks to improve in both orders on a pair.
+Regret is the gap in percentage points to the best of the three tested
+arms using the minimum margin. Average within length before averaging
+the five lengths. Last column is the historical mean cost of two probes.
+
+| Method | Hit at 1 | Hit at 2 | Regret at 1 | Regret at 2 | Seconds |
+|---|---:|---:|---:|---:|---:|
+| Kernel ridge | 0.00% | 30.00% | 25.47 | 6.60 | 5.742 |
+| Training mean | 0.00% | 30.00% | 30.06 | 6.48 | 5.645 |
+| Uniform search | 30.00% | 56.67% | 13.53 | 3.14 | 5.744 |
+| Grid | 20.00% | 60.00% | 12.61 | 2.83 | 5.864 |
+| Local walk | 40.00% | 60.00% | 13.44 | 1.48 | 5.697 |
+| No prior | 30.00% | 50.00% | 14.55 | 5.12 | 5.671 |
+
+Length-only prediction missed all first choices. Its mean squared
+error was 0.03659 versus 0.03393 for the training mean. Keep this policy
+disabled. The five lengths came from one CPU. There is no independent
+hardware transfer result or estimate of time or cost to a qualified G2.
+
+## 2026-12-27 · Smaller activation panels
+
+### V113 · Where does the remaining time go?
+
+On two AMD EPYC 9V74 CPU threads, start with token IDs and cold KV for
+each pair. Run four original Qwen3.5-35B-A3B Q4_K_M blocks and the full
+output layer, with two greedy tokens per request. Follow both workers
+through all 227 executed graph groups during prefill. Begin the residual
+interval at the later finish of the sixth full routed Q4_K operation.
+Reconcile the remaining exit time, subsequent disjoint node intervals
+and gaps to the end of prefill. Count the span of overlapping workers once.
+Record per-thread CPU charges and stamp brackets separately. An operation
+can include internal waits. The data cannot distinguish stalls, spin or
+cache contention. The trace excludes network, tokenization and GPU time.
+
+For the grouped 55/55 pair the residual was 89.03 and 117.55 ms of
+493.10 and 501.12 ms. Across five pairs and both orders the largest
+median residual family share of **whole instrumented prefill** was dense
+Q8_0 (9.72%). The predicted output head ranked second (7.77%), followed
+by routed Q5_K (5.42%). The last 2048 × 8192 dense projection alone
+accounted for 5.09%. Halving just that span would save 2.55% of prefill
+if everything else remained constant. The observer comparison on unchanged
+arithmetic showed a median 12.56% increase over the faster control. Grouped
+arithmetic improved every tracked clock in only three of ten instrumented
+comparisons. The V112 rejection stands.
+
+### V114 · Can smaller panels help?
+
+Keep the grouped expert path fixed. Generate an interleaved C++20 AVX-512
+VNNI layout, selecting eight rows and two pairs from 17 feasible shapes
+under an estimated L1 and register budget. Pack signed activations using an
+unsigned offset and subtract its contribution to the dot products. The
+prepared data occupies 72 instead of 192 bytes per pair and depth block.
+Both buffers exist in the experimental binary. No reduction in process
+memory or bandwidth was measured.
+
+Check an independent stock image, an instrumented bounds and UB build
+and all three consuming paths. Require identical prompt identities,
+logit digests, greedy outputs and complete execution events. Compare
+every isolated result against the native reference outside the timer.
+Use the same operands for twelve calls per pair. Alternate the order of
+the two treatments by pair. Measure first active worker to last finish,
+including support scans and packing. Each treatment has its own controls.
+Savings equal 1 − B / min(A, AA). All rows display A / B / AA even when
+B ran first. Two orders on a given pair share inputs.
+
+| Seed · tokens each | Run order | B | A / B / AA (ms) | Time saved |
+|---|---|---|---|---:|
+| 11401 · 55 | A B AA | V106 | 18.741 / 17.459 / 19.520 | +6.842% |
+| 11401 · 55 | B A AA | V106 | 18.767 / 14.242 / 18.769 | +24.110% |
+| 11401 · 55 | A B AA | V114 | 41.433 / 32.777 / 35.856 | +8.587% |
+| 11401 · 55 | B A AA | V114 | 38.095 / 31.296 / 38.044 | +17.736% |
+| 11411 · 48 | A B AA | V106 | 15.821 / 12.796 / 15.839 | +19.118% |
+| 11411 · 48 | B A AA | V106 | 16.682 / 12.462 / 15.666 | +20.452% |
+| 11411 · 48 | A B AA | V114 | 32.494 / 27.335 / 31.377 | +12.883% |
+| 11411 · 48 | B A AA | V114 | 31.395 / 27.027 / 27.648 | +2.249% |
+| 11413 · 61 | A B AA | V106 | 43.790 / 30.712 / 42.129 | +27.099% |
+| 11413 · 61 | B A AA | V106 | 19.308 / 26.047 / 20.639 | -34.898% |
+| 11413 · 61 | A B AA | V114 | 20.890 / 20.928 / 21.220 | -0.183% |
+| 11413 · 61 | B A AA | V114 | 23.002 / 19.308 / 24.314 | +16.059% |
+| 11419 · 39 | A B AA | V106 | 26.335 / 19.490 / 27.444 | +25.989% |
+| 11419 · 39 | B A AA | V106 | 27.608 / 19.535 / 27.633 | +29.240% |
+| 11419 · 39 | A B AA | V114 | 15.717 / 12.723 / 14.241 | +10.656% |
+| 11419 · 39 | B A AA | V114 | 15.407 / 12.438 / 21.556 | +19.271% |
+| 11423 · 64 | A B AA | V106 | 21.050 / 16.018 / 37.314 | +23.906% |
+| 11423 · 64 | B A AA | V106 | 41.699 / 31.777 / 42.375 | +23.795% |
+| 11423 · 64 | A B AA | V114 | 43.118 / 36.198 / 43.225 | +16.049% |
+| 11423 · 64 | B A AA | V114 | 21.596 / 20.723 / 20.704 | -0.088% |
+
+V114 improved 8/10 comparisons, median 11.77%, worst −0.183%.
+V106 improved 9/10, median 23.85%, worst −34.90%. The smaller layout had
+the larger relative margin in 2/10. Independent control times varied
+sharply. This rejects the prediction without identifying a causal effect of
+layout size. Neither arm qualifies. Peak worker RSS across V114 phases
+was 4,664,688 KiB. Both builds together took 22.43 seconds. No GPU rental,
+service run, vLLM comparison, promotion or watcher change.
+
+## 2026-12-27 · Sharing expert weights
+
+### V110 · What consumes the time in the pair?
+
+The last linked CPU experiment proposed isolating the Q4_K expert path.
+These tests use an AMD EPYC 9V74, two CPU workers, four real transformer
+blocks and the 248,320-way output layer from Qwen3.5-35B-A3B Q4_K_M.
+The engine starts with token IDs. It clears KV state before each pair and
+generates two greedy tokens per request. There is no external queue, HTTP,
+tokenization time or GPU in these measurements.
+
+The first profiler expected eight full projections and stopped without
+a usable trace. A diagnostic reproduced a layout assertion. The archived
+operator census and a new probe show six full projections and two pruned
+operations at two output positions. The original stop is recorded. A new
+claim with fresh inputs requires exactly that order. Segment boundaries
+are the union of both workers' monotonic clocks. Each interval contributes
+once. A worker stalled inside a measured interval is still included.
+
+| Prompt length per client | Prefill ms | Six matrix calls ms | Share | Paired slots / total |
+| --- | ---: | ---: | ---: | ---: |
+| 55 | 618.048 | 135.276 | 21.89% | 5172 / 5280 |
+| 49 | 436.434 | 77.893 | 17.85% | 4604 / 4704 |
+| 61 | 579.287 | 129.112 | 22.29% | 5724 / 5856 |
+
+At 55 tokens, 135.133 ms had both workers in matrix arithmetic. Exclusive
+activation quantization took 2.240 ms and routing alone took 0.070 ms.
+With every other interval held fixed, even eliminating the six matrix
+windows saves at most 21.89% of this observed prefill. Doubling matrix
+speed would save 10.94%. This is a local bound for one trace.
+
+### V111 · Isolated intervention and ablation
+
+The CPU planner reads the three routing histograms. It scores packet widths
+one through three under an AVX-512 register estimate. The 55 case would
+require 5,280, 2,694 or 2,080 packet visits. For a remainder of four the
+generator emits two pairs. Its bounded C++20 SIMD program uses VNNI and
+leaves quantization, expert IDs and the two pruned calls unchanged. This
+is a generated specialization of a defined search space. No outside model
+or policy update was used. A disposable process compiled the checked and
+release versions in 17.69 and 8.35 seconds. The stock path remains intact.
+
+Five new pairs used lengths 55, 41, 62, 51 and 55. Each treatment had its
+own two control triples per projection with the treatment order reversed
+on alternating projections. Time spans from the first active worker to the
+last finish, summed over six disjoint calls. The candidate must beat both
+controls in each order. The median time saving was 37.00% for SIMD alone
+and 61.31% for SIMD with sharing. Worst savings were 27.76% and 55.60%.
+Each passed ten of ten aggregate comparisons. SIMD alone lost or tied two
+of sixty individual node comparisons and sharing lost or tied one, with a
+worst node slowdown of 32.15%. The larger relative margin for sharing
+matched all ten predictions. Different control measurements limit causal
+interpretation of the margins.
+
+UBSan and bounds checks covered both implementations. Poisoned buffers,
+finite checks and exact output comparisons ran outside the operator clocks.
+Separate consuming runs checked all logit hashes, token sequences and engine
+events against the original library. The timed operator replay also checks
+the entire result on every execution. These are isolated measurements.
+
+### V112 · Does the gain reach the pair?
+
+The learner selected the grouped variant before the holdout panel. The
+forecast for 55 tokens was 13.42% less prefill time, obtained from the V110
+share and V111 median. The four measured prefill savings were 0.94%, 3.76%,
+18.93% and 22.22%. Mean absolute forecast error was 9.11 percentage points.
+Both 55-token seeds passed in both orders. Their wide spread limits precision.
+
+Each row below displays A / B / A′ in ms, regardless of execution order.
+A and A′ use the original arithmetic in the same instrumented library.
+B uses the grouped implementation. A separate unmodified library establishes
+the output reference. Both requests and both output steps matched exactly.
+The first-token column uses the later of two engine timestamps. Wall time
+includes result verification and the next decode. Values are cold-KV
+observations in one process. The ten contrasts are paired and dependent.
+
+| Seed · length | Order | Prefill ms | Later first ms | Wall ms | First saving |
+| --- | --- | --- | --- | --- | ---: |
+| 11201 · 55 | ABA′ | 372.66 / 365.68 / 369.14 | 374.91 / 368.25 / 370.93 | 431.46 / 420.35 / 421.21 | +0.72% |
+| 11201 · 55 | BAA′ | 358.65 / 344.52 / 357.97 | 360.38 / 346.27 / 359.95 | 406.86 / 393.08 / 409.38 | +3.80% |
+| 11209 · 37 | ABA′ | 263.23 / 235.42 / 269.38 | 264.95 / 237.29 / 271.29 | 312.51 / 286.14 / 318.59 | +10.44% |
+| 11209 · 37 | BAA′ | 380.44 / 230.37 / 282.03 | 382.16 / 232.43 / 283.72 | 444.49 / 280.11 / 330.41 | +18.08% |
+| 11213 · 64 | ABA′ | 404.54 / 407.75 / 440.55 | 406.27 / 409.52 / 445.29 | 453.80 / 467.12 / 498.03 | -0.80% |
+| 11213 · 64 | BAA′ | 420.70 / 388.40 / 417.72 | 422.46 / 390.58 / 419.85 | 469.83 / 437.64 / 470.83 | +6.97% |
+| 11219 · 47 | ABA′ | 325.15 / 351.41 / 362.91 | 327.06 / 353.09 / 364.65 | 375.83 / 398.71 / 410.80 | -7.96% |
+| 11219 · 47 | BAA′ | 313.94 / 273.71 / 314.96 | 315.87 / 275.39 / 316.80 | 374.97 / 321.37 / 364.67 | +12.81% |
+| 11227 · 55 | ABA′ | 419.92 / 340.41 / 534.30 | 421.68 / 342.56 / 536.01 | 471.41 / 401.14 / 590.43 | +18.76% |
+| 11227 · 55 | BAA′ | 648.73 / 367.10 / 471.97 | 650.51 / 368.93 / 473.87 | 700.52 / 437.57 / 544.33 | +22.14% |
+
+All metrics must improve over both controls for each order, including both
+individual first and completion clocks. Eight of ten comparisons passed.
+Median savings were 8.79% for prefill, 8.70% for later first, 7.66% for
+later completion and 7.64% for wall time. The two failures veto the
+candidate. No selective retries.
+
+For each failure the following breakdown uses the *same* lower-prefill
+control for every component. Positive times are extra elapsed time.
+The last column is a subset of the remainder.
+
+| Length | Matrix delta ms | Other prefill delta ms | Net ms | After sixth matrix ms |
+| --- | ---: | ---: | ---: | ---: |
+| 64 | −60.451 | +63.661 | +3.211 | +45.648 |
+| 47 | −30.550 | +56.808 | +26.258 | +22.334 |
+
+The next diagnostic should split the interval after the sixth projection
+into remaining expert work, output work, synchronization and scheduling
+delays. Elapsed time alone cannot identify a cache or scheduling cause.
+The recorded lesson requests one fresh observation. It conveys no approval.
+
+### Offline CUDA branch
+
+In the archived 7+9 RTX A6000 trace the four 110-row markers include
+59.407 ms exclusive Q4_K and 30.167 ms exclusive Q5_K out of 195.139 ms.
+These are family clocks. A match to the CPU tensor has not been established.
+A guarded generator emits synchronous masked reads and asynchronous copies
+for a fused J8 tile. Two separate 288-word slabs use 41,248 shared bytes
+including the rest of the tile. The first compilation exposed the distinction
+between 128 input and 64 fused output rows. The corrected builds target SM86.
+A relative compiler path reproduced the stock image byte for byte. That
+verified control image was reused for the final comparisons. Both images
+preserve 128 native control functions and contain one distinct addition.
+
+Compilation and static bounds checks do not establish device correctness.
+Before timing, verify actual launches and graph replay, full outputs, edge
+tiles, guard regions and synchronization on a device. No GPU was leased.
+A matched vLLM result is unavailable. No G2 or serving change follows.
+See [offline verification](GENERATIONS.md#how-to-verify-v110-through-v112).
+
+## 2026-12-27 · Output projection by width
+
+### V107 isolated CPU experiment
+
+The authenticated V106 trace identified the output Q6_K matrix on the
+decode path. On three mixed waves, widths 2–7 covered only 3.24%, 3.81%
+and 3.24% of wall time while widths 8–16 covered 27.1%, 26.6% and 25.1%.
+The 55/55 or 59/59 call itself spent 7.70%, 6.10% and 7.16% of its time
+in that matrix. Halving the time of both regimes with everything else
+fixed would save a median 15.17% per wave. This budget of time belongs
+to the four-block excerpt. Its full vocabulary projection is overrepresented.
+
+Given these widths, the ISA and a register budget, a bounded generator
+emitted C++20 SIMD implementations. In the narrow case multiple output
+positions reuse one unpack of six-bit weights. Integer offset corrections
+use the signed scales and Q8_K input sums. A separate wide implementation
+stages transposed activations, reuses weights across eight columns and
+preserves the tiled reduction order. The algorithm choices and the
+permitted operations were supplied by the developers. Dream selected
+the regime, generated source within those bounds, checked the forecasts
+and chose the follow-up based on the verified result.
+
+The AMD EPYC 9V74 worker used two threads, the first four original
+Qwen3.5-35B-A3B Q4_K_M blocks and the complete 248,320-way output layer.
+Compilation and execution used isolated processes with read-only inputs,
+no network, private output, resource caps and deadlines. A separate stock
+library and an instrumented UBSan/bounds build preceded the native
+measurement. All 24,087,040 values matched in the instrumented check.
+Full logit digests and token picks also matched on the consuming path.
+The isolated clock includes quantization, packing, barriers and output.
+An untimed reference preceded the six timed executions on the same
+operands in each operation. Each result was checked. The first call
+was the 55/55 prefill, the others were first decode calls after prompts
+of 24 to 34 tokens. The 97 prompts were new.
+
+Times below are milliseconds in execution order. Savings are percentages
+against the faster control of each triple. Negative savings indicate a loss.
+
+| Outputs | A / B / AA | B / A / AA | Savings per order |
+|---:|---|---|---|
+| 2 | 35.62 / 17.65 / 33.62 | 16.44 / 42.25 / 42.99 | 47.52 / 61.08 |
+| 16 | 112.80 / 131.31 / 127.68 | 150.95 / 114.42 / 116.09 | -16.42 / -31.93 |
+| 3 | 31.53 / 15.54 / 38.33 | 17.18 / 30.45 / 31.22 | 50.71 / 43.58 |
+| 14 | 131.63 / 153.67 / 148.93 | 163.05 / 127.47 / 113.19 | -16.74 / -44.05 |
+| 4 | 39.82 / 18.29 / 36.64 | 17.72 / 36.66 / 36.93 | 50.08 / 51.65 |
+| 13 | 113.38 / 109.94 / 135.38 | 142.97 / 114.78 / 132.58 | 3.03 / -24.56 |
+| 5 | 49.76 / 40.37 / 52.85 | 22.58 / 55.42 / 62.83 | 18.88 / 59.26 |
+| 10 | 113.45 / 116.35 / 163.23 | 152.13 / 120.98 / 166.81 | -2.56 / -25.75 |
+| 6 | 54.19 / 27.25 / 56.60 | 27.27 / 58.03 / 57.14 | 49.71 / 52.28 |
+| 9 | 111.51 / 113.99 / 110.73 | 102.64 / 109.71 / 154.11 | -2.95 / 6.44 |
+| 7 | 60.81 / 33.77 / 61.38 | 32.65 / 83.83 / 107.58 | 44.47 / 61.05 |
+| 8 | 162.04 / 160.73 / 160.92 | 155.10 / 144.30 / 160.13 | 0.12 / -7.49 |
+
+Narrow widths beat both controls twice at all six tested widths. The
+median saving over twelve contrasts was 50.40%. The wide implementation
+lost a median 11.95% and passed at none of six sampled widths. Widths
+11, 12 and 15 were untested. No wide route was enabled downstream.
+A subsequent review found an empty reference could bypass an equality
+check. The archived run had a complete stock panel. The hardened reader
+requires it, and replay with the independent reader preserved the result.
+
+### V108 engine transfer
+
+Six fresh panels used 62 prompts. Clear the KV state before each wave,
+generate 12 greedy tokens per job and admit delayed jobs after the
+initial first tokens. A and AA used stock computation in the same
+release binary. B changed all eligible calls at widths 2–7. The checked
+pass compared 29,550,080 values and the consuming run compared the full
+logit digests and tokens for all 744 positions to stock. The timed run
+verified actual routing, events and tokens. It omitted logit hashing.
+No HTTP service, full-depth quality test or GPU was involved.
+
+For both engine tables times are milliseconds in **fixed A / B / AA
+columns** regardless of execution order. Losses count distinct clocks
+where B was later than either control. Check every individual first
+and final token relative to release, median, nearest-rank p95 and max,
+plus the pair call and the full wave. The latter two must also be
+strictly faster for a clock pass. These are isolated study gates.
+
+| Jobs | Length | Route | Order | Pair | Wave | Losses |
+|---|---:|---|---|---|---|---:|
+| 2 | 55 | 2–7 | A B AA | 399.82 / 344.45 / 370.43 | 908.10 / 699.89 / 935.93 | 0 |
+| 2 | 55 | 2–7 | B A AA | 386.92 / 364.82 / 360.02 | 903.39 / 818.40 / 892.80 | 6 |
+| 4 | 49 | 2–7 | A B AA | 326.79 / 309.11 / 336.84 | 1410.28 / 1119.07 / 1386.60 | 0 |
+| 4 | 49 | 2–7 | B A AA | 347.71 / 348.47 / 332.78 | 1528.61 / 1189.04 / 1467.59 | 3 |
+| 8 | 51 | 2–7 | A B AA | 332.20 / 380.18 / 411.84 | 3187.93 / 3381.63 / 3311.96 | 24 |
+| 8 | 51 | 2–7 | B A AA | 341.48 / 385.17 / 397.18 | 3224.00 / 3365.36 / 3579.92 | 24 |
+| 10+6 | 55 | 2–7 | A B AA | 399.28 / 385.34 / 519.57 | 5666.99 / 5849.72 / 6034.91 | 32 |
+| 10+6 | 55 | 2–7 | B A AA | 559.22 / 474.92 / 383.89 | 5882.18 / 5784.68 / 5642.30 | 34 |
+| 7+9 | 55 | 2–7 | A B AA | 356.07 / 517.34 / 394.77 | 5102.61 / 5685.35 / 5452.75 | 31 |
+| 7+9 | 55 | 2–7 | B A AA | 388.74 / 492.72 / 406.77 | 4961.07 / 5282.33 / 5422.87 | 36 |
+| 2+14 | 58 | 2–7 | A B AA | 405.46 / 371.92 / 580.57 | 4765.74 / 5165.02 / 6167.41 | 22 |
+| 2+14 | 58 | 2–7 | B A AA | 390.81 / 621.50 / 554.36 | 5037.41 / 6405.54 / 5918.77 | 38 |
+
+In all 12 triples the sum of selected projections beat both controls.
+The wave passed both orders for two and four clients, the target pair
+for none. In the reversed two-client trial the target projection saved
+15.80 ms against AA while the rest of the same pair required 20.60 ms
+more. In 7+9 the pair remainder grew by 165.95 and 117.32 ms against
+A. More time also elapsed in unchanged calls. This does not isolate a
+cause. Worker process time can overlap across threads. It is separate
+from the serial wall clock.
+
+The post-hoc V108 reader divides the wave for each target separately
+into pre-release, earlier work since release, target, remaining prefill,
+decode and residual intervals. Native projections are subtracted from
+the containing calls. Both target requests share a computation. Never
+sum their budgets. Under fixed other costs only 7+9 would still miss
+both controls on both target TTFTs and the pair clock in both orders
+if every changed head from release through the pair took zero time.
+
+### Learning check
+
+The projection-only prediction missed pair savings by a mean absolute
+19.05 percentage points versus 17.69 for zero change. The mixed wave
+errors were 11.71 and 9.86 points. An auxiliary ridge model was frozen
+before timing on six V107 widths, with both directions kept together
+in validation. Its equal-load projection error was 8.61 points versus
+8.76 for a pooled constant, 10.50 for per-width measurements and 44.83
+for zero. It failed to beat the simpler predictors across loads and was
+retired. This is a forecast check, not a budget-matched search win or
+evidence of transfer to unseen hardware.
+
+### V109 earlier calls crossed with the target pair
+
+The conditional experiment used two new sets of 16 prompts in 7+9.
+Mask 10 changes only the three earlier eligible prefill calls, 01 only
+the target, 11 both. All later calls use stock, including the seven-row
+decode. Independent stock, sanitizer and full logits on all four
+configurations precede the timed comparisons. Reverse mask order as
+well as execution order and swap the outer masks on the second seed.
+
+| Jobs | Length | Mask | Order | Pair | Wave | Losses |
+|---|---:|---|---|---|---|---:|
+| 7+9 | 55 | 10 | A B AA | 617.70 / 367.77 / 510.73 | 6155.02 / 5036.58 / 5701.16 | 7 |
+| 7+9 | 55 | 01 | A B AA | 364.43 / 343.05 / 495.54 | 4875.35 / 4992.52 / 5480.97 | 27 |
+| 7+9 | 55 | 11 | A B AA | 354.15 / 639.08 / 383.94 | 4983.97 / 6155.69 / 6143.74 | 40 |
+| 7+9 | 55 | 11 | B A AA | 368.55 / 634.83 / 651.94 | 5807.78 / 6507.32 / 7406.54 | 40 |
+| 7+9 | 55 | 01 | B A AA | 497.09 / 606.36 / 435.85 | 5598.75 / 7206.45 / 5449.53 | 40 |
+| 7+9 | 55 | 10 | B A AA | 400.32 / 363.67 / 361.82 | 4971.36 / 5084.17 / 4809.16 | 30 |
+| 7+9 | 57 | 11 | A B AA | 418.12 / 450.76 / 463.22 | 5261.25 / 4936.59 / 5809.47 | 18 |
+| 7+9 | 57 | 01 | A B AA | 627.47 / 388.48 / 377.19 | 7256.51 / 5378.39 / 5058.68 | 30 |
+| 7+9 | 57 | 10 | A B AA | 401.36 / 468.93 / 603.80 | 5515.09 / 5274.99 / 6501.24 | 3 |
+| 7+9 | 57 | 10 | B A AA | 474.19 / 387.47 / 657.06 | 5440.26 / 5377.78 / 6976.35 | 6 |
+| 7+9 | 57 | 01 | B A AA | 664.16 / 576.05 / 630.61 | 6581.85 / 6665.15 / 6984.02 | 30 |
+| 7+9 | 57 | 11 | B A AA | 694.73 / 655.78 / 479.23 | 6826.51 / 7228.68 / 5655.98 | 40 |
+
+With only the preceding projections changed, both target jobs got
+their first token earlier than both controls in all four comparisons
+(47.32 to 455.67 ms earlier). At least one other job regressed in
+every triple for this mask. For 55 tokens in the reverse order, the
+wave took 112.81 and 275.01 ms longer. None of the masks passed.
+The changes to the target projection itself saved time on that operation
+in all blocks for 01 and 11. The forecast that earlier work would slow
+the pair remainder under 10 had no supporting block. Two were opposite
+and two inconclusive.
+
+The ranges below cover all four blocks and both candidate-minus-control
+deltas in ms. For interaction take 11 minus 10 minus 01 across all eight
+control combinations per block. Negative values mean earlier completion.
+These are descriptive ranges, not confidence intervals. The measures
+are nested and must not be added together.
+
+| Metric | Earlier | Target | Both | Interaction |
+|---|---|---|---|---|
+| head | -21.33 … +13.69 | -28.79 … -5.33 | -20.23 … -4.32 | -16.22 … +37.51 |
+| pair_rest | -248.26 … +53.88 | -210.21 … +175.83 | -27.90 … +289.25 | -173.24 … +663.37 |
+| prior | -573.88 … +158.00 | -642.65 … +556.65 | -170.74 … +545.48 | -752.16 … +1031.07 |
+| prior_head | -86.97 … -41.85 | -28.17 … +21.75 | -70.85 … -17.40 | -43.97 … +69.21 |
+| queue | -185.92 … -18.86 | -138.62 … +114.16 | -34.73 … +137.84 | -119.36 … +348.89 |
+| pair | -269.59 … +67.57 | -238.99 … +170.51 | -38.95 … +284.93 | -189.47 … +687.34 |
+| first_13 | -455.66 … -47.32 | -377.88 … +235.46 | -74.00 … +404.15 | -229.38 … +849.92 |
+| first_15 | -455.67 … -47.32 | -377.88 … +235.48 | -74.00 … +404.15 | -229.40 … +849.92 |
+| wave | -1598.57 … +275.01 | -1878.12 … +1756.93 | -899.22 … +1572.70 | -2931.16 … +3490.14 |
+| untouched | -775.42 … +359.18 | -995.32 … +1244.32 | -877.08 … +849.89 | -2314.89 … +1968.72 |
+
+Here head is the target output operation, pair_rest the remainder
+of that call, prior the calls before it, prior_head their selected
+operations and queue the earlier call after release. First times are
+relative to release. Untouched refers to subsequent calls. A post-hoc
+warning comes from the unchanged prior work with target-only routing.
+It was earlier in both A-first blocks and later in both B-first blocks.
+This pattern is compatible with order effects and makes the mechanism
+uncertain. The protocol drew no causal conclusion. Retire this panel.
+
+The next advisory probe is Q4_K expert multiplication. In the earlier
+V106 CPU profiles Q4_K and Q5_K expert kernels together occupied
+35.93%, 37.14% and 33.25% of the respective target calls. Across all
+prefills they occupied 18.11%, 17.97% and 18.51% of the waves. Halving
+only these costs across all prompts at fixed other costs would save
+about 9% of those excerpt waves. This has not been achieved.
+
+The separate V77 A6000 analysis counted 39 Q4_K and 39 Q5_K MMQ
+launches in each of twelve 110-row windows. Exclusive times for these
+two families were 178.31 and 90.54 ms across the twelve markers,
+including 59.41 and 30.17 ms of 195.14 ms for 7+9. Q4_K was larger
+in all twelve. The result supports profiling that family on the device.
+CUPTI symbols and grids alone cannot link it to specific CPU tensors.
+
+### Archived A6000 check
+
+A fresh count of the V77 trace covers 369,399 events in 152 marked
+calls. Identifiable type-14 matrix kernels accounted for 125.60 ms of
+4,552.69 ms of marked time, 2.76%. This includes 1.63% of prefill time
+and 4.84% of decode time. In twelve 110-row prompt calls they accounted
+for 7.67 of 588.80 ms, 1.30%. These kernels did not overlap another
+recorded GPU kernel. The markers do not identify the tensor or HTTP
+latency. The subset includes mixed 16, 7+9 and 2+14, excludes 10+6,
+and uses a shortened decode trace. Extrapolating the CPU result to
+a full GPU service would be misleading.
+
+## 2026-12-26 · Inside the delayed pair
+
+[The ordering experiment](#2026-12-26--who-waits-after-a-delayed-admission)
+moved waiting between requests. V105 and V106 kept order fixed and changed
+the math implementation. All results below are local CPU measurements on
+four original blocks of Qwen3.5-35B-A3B Q4_K_M with the output head. Two
+threads on an AMD EPYC 9V74, cold KV on each wave, greedy decoding, 12
+tokens per job. This scope excludes HTTP, the full model, GPU execution,
+answer accuracy, and service qualification. The [request path](INFERENCE_PROFILE.md)
+explains where the clocks start and stop.
+
+### Which work is worth changing?
+
+On three fresh 10+6 inputs, the paired 55-token prefill took 581.50,
+430.15 and 377.50 ms within 6227.48, 5785.29 and 5985.83 ms. A dense
+Q8_0 operation led twice and a Q4_K expert operation once. Dream declined
+to treat one matrix shape as the cause. The 22 eligible dense Q8_0
+operations covered 41.65–45.91% of the pair and 2.63–4.28% of the wave.
+At fixed other costs, even doubling their speed only within this pair
+would save a median 1.71% of wave time. On three new two-client inputs
+with lengths 47, 55 and 63, dense Q8_0 remained the leading family.
+The profiler includes internal waits in operator time.
+
+The [generator](../lab/portable_gpu/dream_inner105_codegen.py) scored
+21 register layouts and emitted a C++20 SIMD implementation using four
+weight rows and four pairs of input columns. This is constrained program
+synthesis. The choice of algorithm, instructions and algebra came from
+the experiment design. The code compensates for an unsigned byte offset.
+The stock path handles unsupported shapes and signed-byte edge cases.
+All 65,536 scalar byte combinations were compared. The 128 exceptional
+cases involve a negative left operand and a right operand of −128.
+
+A separate synthetic guard benchmark scanned 7,040 blocks. Median times
+with no early exit were 632.23 µs in Python, 4.38 µs for C++ SIMD and
+44.42 µs for scalar Rust. Zero-block calls cost 69, 399 and 358 ns
+respectively. Both native measurements include ctypes. Isolated builds
+took 416 and 521 ms. These implementations differ in vectorization.
+Memory peaks cover the process. No language migration follows.
+
+### V105 and V106 CPU integration checks
+
+Each implementation ran in an isolated process with bounded resources
+and no network or private state mounted. Each stage used fresh engine
+state. First obtain unmodified control outputs. Then check all affected
+values bitwise against stock under UBSan and bounds instrumentation.
+Check the full logit digests in a separate correctness pass. Finally
+check token and call fingerprints in both timing orders. A and AA use
+the stock path of the same compiled binary. Every case ran once in
+each order. Each table lists milliseconds in A, B, AA column order
+irrespective of execution order. Losses count distinct clocks that
+were slower than at least one control, including individual first and
+last tokens, median, nearest-rank p95, maximum, pair and wave. Delayed
+jobs start their clocks at release. Pair and wave times must beat
+both controls strictly. Fixed output count makes wave time a throughput
+check. The clock for the pair here covers the backend call. The wider
+initial profile also includes the grouping wrapper.
+
+**V105** used the inline implementation across eligible projections.
+28,442,624 checked intermediate values matched. Each complete pass
+covered 264 output positions. None of four cases improved pair time
+in both orders. The 8.76% pair forecast missed by 26.85 percentage
+points on average against the faster control. Predicting zero change
+missed by 20.36 points.
+
+| Load | Width | Order | Pair A / B / AA | Wave A / B / AA | Losses |
+|---|---:|---|---|---|---:|
+| 2 | 55 | A B AA | 544.02 / 475.82 / 411.32 | 1156.85 / 1115.51 / 1081.12 | 12 |
+| 2 | 55 | B A AA | 523.62 / 463.19 / 361.80 | 1092.55 / 1067.95 / 967.32 | 12 |
+| 2 | 53 | A B AA | 566.89 / 579.43 / 460.35 | 1224.65 / 1247.71 / 1130.62 | 12 |
+| 2 | 53 | B A AA | 388.29 / 442.32 / 557.19 | 1032.14 / 1006.63 / 1140.08 | 6 |
+| 2 | 61 | A B AA | 525.89 / 509.16 / 510.91 | 1244.01 / 1121.10 / 1226.00 | 0 |
+| 2 | 61 | B A AA | 460.49 / 568.95 / 418.04 | 1021.51 / 1236.42 / 1010.66 | 12 |
+| 10+6 | 55 | A B AA | 566.12 / 368.99 / 463.86 | 5650.99 / 5271.34 / 5809.64 | 2 |
+| 10+6 | 55 | B A AA | 391.48 / 479.71 / 397.20 | 5295.99 / 5493.24 / 6092.94 | 32 |
+
+**Controlled ablation** used saved real operands on one core after
+releasing the engine. Four 110-row 2048 × 8192 projections ran against
+stock and inline variants with both controls in both orders. Packing
+activations and corrections once beat both controls in all 16 triples
+including preparation. Median times were 37.79 ms for stock, 33.64 ms
+inline and 28.66 ms packed. The 675,840-byte workspace was preallocated.
+All 43,253,760 output values matched. The observed component advantage
+was a hypothesis for the next integration.
+
+**V106** used only the four 8192-output projections with a 1,179,648-byte
+thread-local buffer per worker. First touch occurs inside the process
+and is not repeated for each arm. The registration fixed 50 distinct
+prompts including new lengths 32, 46, 28 and 57. All 14,548,992 checked
+intermediates matched and logit digests agreed at 600 positions per
+complete pass. The timing process peaked at 4,659,792 KiB including
+the model. No per-arm memory claim.
+
+| Load | Width | Order | Pair A / B / AA | Wave A / B / AA | Losses |
+|---|---:|---|---|---|---:|
+| 2 | 55 | A B AA | 471.93 / 636.77 / 548.78 | 1214.16 / 1359.28 / 1305.82 | 12 |
+| 2 | 55 | B A AA | 662.28 / 508.77 / 500.07 | 1326.98 / 1128.95 / 1247.35 | 6 |
+| 10+6 | 55 | A B AA | 374.70 / 461.86 / 390.33 | 6022.78 / 6317.87 / 6196.03 | 30 |
+| 10+6 | 55 | B A AA | 524.52 / 427.85 / 500.76 | 5337.68 / 5711.53 / 5875.31 | 35 |
+| 7+9 | 55 | A B AA | 386.89 / 547.95 / 476.51 | 6213.48 / 6335.21 / 6658.38 | 37 |
+| 7+9 | 55 | B A AA | 504.79 / 465.26 / 567.35 | 5993.40 / 6611.93 / 6725.23 | 39 |
+| 2+14 | 57 | A B AA | 525.44 / 636.13 / 444.54 | 5983.59 / 6768.19 / 5775.72 | 34 |
+| 2+14 | 57 | B A AA | 640.60 / 484.47 / 583.81 | 6281.49 / 5897.95 / 6263.10 | 4 |
+
+No case passed both directions. The 5.20% pair forecast had mean
+absolute error 24.31 points against 23.01 for a zero prediction.
+Both predictions retire without policy updates. In 10+6 the four
+projections were faster on each thread in both orders, yet the entire
+wave took 295.09 and 373.84 ms longer than its faster control. Worker
+times overlap. A slower first token had already occurred before late
+admission in five of six V106 directions with staggered jobs. In the
+remaining direction the wave deficit exceeded the entire target call.
+[Fixed-cost analysis](../lab/portable_gpu/dream_pair_scope.py) rules
+out repairing these recordings by shortening that call alone. It leaves
+the reason for the earlier differences unresolved.
+
+### Whole-wave diagnostic after the veto
+
+The two-worker [profiler](../lab/portable_gpu/dream_wave106_worker.py)
+used another 48 distinct prompts, including lengths 33, 47, 29 and 59.
+Each load had one stock wave then one traced wave. All 72 calls and all
+576 output token positions matched their control. This comparison checks
+execution and token identity. The variation between passes precludes
+estimating instrumentation cost or a speed gain. Times in ms include
+the entire engine wave. Other prefill includes the delayed pairs processed
+before the target at 7+9 and 2+14. Outside covers gaps between calls.
+
+| Load | Initial prefill | Target | Other prefill | Decode | Outside | Traced | Stock |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 10+6 | 1682.75 | 381.95 | 707.27 | 2853.94 | 7.42 | 5633.32 | 6178.96 |
+| 7+9 | 1357.67 | 546.22 | 1278.16 | 3548.20 | 5.37 | 6735.62 | 6904.66 |
+| 2+14 | 397.90 | 600.89 | 2431.76 | 3243.11 | 5.22 | 6678.89 | 6769.60 |
+
+For 16,344 operations the envelope spans the earliest worker start
+to the latest finish. Consecutive envelopes cannot overlap. Thread CPU,
+overlap and finish skew are separate attributes. External graph barriers
+and unassigned gaps stay outside these envelopes. Internal waits stay
+inside. The 10+6, 7+9 and 2+14 traces respectively spent 26.86%, 27.43%
+and 27.38% of wave time on expert matrix work. Dense Q8_0 led each
+prefill phase. Q6_K led decode and the wave at 32.58%, 32.66% and
+30.46% of total time. The Q6_K intervals of the two workers overlapped
+by more than 99% in each trace, which does not establish useful work
+or exclude contention. Doubling just that family's speed at fixed
+other costs would save 15.23–16.33% of the excerpt wave. This conditional
+calculation is specific to four blocks with a full output head. Recheck
+the share at full depth and on the target hardware before extrapolating.
+
+Both integrations remain disabled. The original generation, live Watcher,
+billing limits and fallback are unchanged. See [offline verification](GENERATIONS.md#how-to-verify-v105-and-v106).
+
+## 2026-12-26 · Who waits after a delayed admission?
+
+V104 followed the [order diagnosis](#2026-12-26--load-switching-and-measurement-order).
+Dream supplied the finite design. The maintainer chose one available
+intervention and implemented the [worker](../lab/portable_gpu/dream_order104_worker.py).
+This was local inference on the original four-block CPU excerpt with
+two pinned threads and separate cold state for all 16 jobs. Ten began
+together. After their first tokens, six followers entered the same
+engine. All jobs generated 12 tokens freely. The full sequences and
+stop reasons matched at every position across 16 waves. This checks
+reproducibility on the excerpt. Full-model quality remains untested.
+
+The default arm A processed a pair of 55-token prompts first, followed
+by four singles. B moved the pair behind the singles. The early calls,
+membership, decode inputs, offsets, outputs and the final tick of the
+six followers were checked across all [384 native calls](../lab/portable_gpu/dream_order104_trace.py).
+The first eight waves ran A unchanged, including the cold observation.
+A predictor used only those eight waves to estimate the time spent on
+the pair and the four singles. Its digest appears in the log before
+the eight ABBABAAB waves. The volatile journal was lost at a workspace
+restart. The restored record explicitly marks the loss of the original
+registration timestamp. Raw measurements, plan and forecast survived.
+
+### Signed differences in milliseconds
+
+Each value is the median of four adjacent B minus A contrasts. Each
+group uses the last of its first tokens. A follower's clock begins at
+the callback. The wave clock begins at engine entry. The placebo column
+is the largest absolute paired difference on the eight identical runs
+using the same label positions. A separated effect requires both
+disjoint arms and all four differences beyond that placebo bound
+in one direction. No trend was subtracted.
+
+| Clock | Forecast | Measured | Placebo bound | Result |
+| --- | ---: | ---: | ---: | --- |
+| 26-token follower | −662.70 | −675.61 | 181.30 | Earlier |
+| Both 55-token followers | +805.01 | +836.62 | 114.49 | Later |
+| Four singles | | −654.10 | 216.38 | Earlier |
+| All six followers | 0 | −12.43 | 216.38 | Unresolved |
+| Last first token from engine entry | | +8.00 | 980.72 | Unresolved |
+| Engine completion | 0 | +146.06 | 1,050.45 | Unresolved |
+
+On the four held-out contrasts the [forecast](../ironmule/order_feedback.py)
+had mean absolute errors of 41.78 ms for the 26-token prompt and
+83.93 ms for the pair. Always predicting zero gave 682.63 and 808.72 ms.
+The two zero forecasts remained inconclusive. The two 55-token jobs
+each showed separated harm. The [review](../lab/portable_gpu/dream_order104_review.py)
+retired the change and preserved the original order. There is no
+ordering policy update, serving claim or evidence of GPU drift here.
+
+### What would remove the wait?
+
+A post hoc check enumerated all 120 permutations of five serial calls
+for each placebo wave. With fixed call durations and no gaps or overlap,
+only the original order preserves every completion. This is a conditional
+bound. No additional inference was run. The pair took 662.70 ms in the
+median, the largest single call among these five. Dream proposed
+profiling that computation once on fresh inputs with the original order.
+No GPU action is authorized. The independent Watcher still requires
+fresh local G1 and both controls in both orders across every load.
+There is no new matched vLLM comparison.
+
+## 2026-12-26 · Load switching and measurement order
+
+After the [fixed-action check](#2026-12-26--testing-the-decision-objective),
+V103 tested whether different loads show a repeated preference for different
+actions on real hardware. This is a retrospective reanalysis of
+[the V92 archive](#2026-12-26--which-decisions-did-dream-get-wrong).
+All eight A6000 cards had already appeared in earlier work. No new GPU
+experiment ran.
+
+### Evidence and assumptions
+
+The [reader](../lab/portable_gpu/dream_switch103_inputs.py) checks the
+original model, device, transfer chain, layout dispatch, greedy output
+digests and matching 13-wave costs. Each of three blocks per device has
+an incumbent at either end and six uniform settings run forward and in
+reverse. Match settings by actual plan, since their order can vary.
+Each probe measured 13 waves. For each of the 4,368 waves, including
+controls, we kept the last first-token time and the engine elapsed time.
+
+The first four groups have 2, 4, 8 and 16 concurrent 149-token requests.
+The fifth has 16 mixed prompts including lengths 55 and 26. Each group
+contains two waves. Group six comprises delayed admissions with prefixes
+2, 10 and 7. Their followers join after first-token activity. One
+diagnostic choice covers all three splits. The stored first-token
+clock measures time from wave start to the last first token. It cannot
+recover individual follower TTFT or attribute a latency to a particular
+prompt length. The other clock spans the engine call. Every job has a
+12-token limit. There is no extrapolation to a longer run.
+
+Every measured setting was fixed across waves. A hypothetical map
+between groups omits real switch overhead and may require incompatible
+global packing settings. It supplies an optimistic diagnostic bound.
+The group labels also correlate with position, text, engine state and
+admission order. Candidate pairs vary stripe or packing for a single
+factor contrast. Incumbents differ in other ways. The three delayed
+waves have no separate stripe execution counters.
+
+### Can a switch survive repetition?
+
+For every pair of settings, a win requires lower values on both clocks
+in every wave of the group in both directions. The stronger check
+requires even the slower observation to beat the faster observation of
+the alternative. A crossover inverts that ordering between two groups
+within one block. The [comparison](../lab/portable_gpu/dream_switch103_contrast.py)
+found nine one-factor crossovers using the first rule. None remained
+under the stronger check. None of the nine repeated on all three
+blocks of a device. These ranges are observed values, with no claim
+of statistical confidence or absence of a possible treatment effect.
+
+Against the better of both controls at each wave and clock, at least
+one of six plans avoided regression throughout the block in 2 of 24
+blocks. An ideal choice for each group could cover 4 of 24. Even
+choosing independently per wave could cover only 5 of 24. A group
+by itself had an eligible action in 10, 19, 22, 24, 18 and 8 blocks,
+respectively. These checks cover only the two measured clocks. The
+full qualification protocol remains mandatory.
+
+### Search with common budgets
+
+The [context learner](../ironmule/context_learning.py) trains on four
+earlier cards and leaves out each training card as a unit to learn
+the ranking rule. It starts with unpacked stripe eight and covers the
+best constant from training. Further acquisitions greedily reduce mean
+remaining training loss. The learned order was 8 off, 16 on, 32 off,
+8 on, 32 on, 16 off. The best training constant was 8 off.
+
+Each score uses the worst ratio across both passes to the better
+control for each clock and wave within a group. Subtract the best
+of six such ratios for that group. Average equally over groups,
+blocks and devices. Values below are **1,000 times mean excess ratio**
+on the later four cards. Lower is better. They are decision costs,
+with no interpretation as a service speedup.
+
+| Search | Four probes | Same time cap | All six probes |
+|---|---:|---:|---:|
+| Dream | 5.481 | 5.269 | 5.799 |
+| Fixed training choice | 4.545 | 4.545 | 4.545 |
+| Uniform expectation | 5.537 | 5.483 | 5.620 |
+| Grid | 5.930 | 5.981 | 5.620 |
+| Coordinate search | 4.824 | 5.282 | 5.620 |
+| Learned order, local ranking | 5.804 | 5.269 | 5.620 |
+| Grid order, learned ranking | 5.949 | 5.981 | 5.799 |
+
+All rules have the same training archive and forward budget. The
+[replay](../lab/portable_gpu/dream_switch103_replay.py) charges each
+probe once. The clock limit is four times the first plan's elapsed
+time over 13 waves. An incomplete probe consumes the rest of the
+clock and yields no result. Common controls and scoring sweeps stay
+outside the search budget. Uniform sampling integrates all 120 orders
+after the common anchor. Coordinate search first compares unpacked
+widths, then tests packing at the best width. The full-screen check
+makes all three classical searches equivalent. Neither cap represents
+billed time or the effects of running the settings in a new order.
+
+Four openings selected a half blend of local and training costs.
+Dream's forecast error was lower than the constant's, while the
+selection loss was higher. Ranking the opened choices accounted
+for 4.725 of the 5.481 loss. The time limit selected the raw local
+ranker. Dream failed the predeclared diagnostic on every later card.
+All service and independent Watcher requirements remain unchanged.
+
+### A targeted negative control
+
+The [post-hoc analysis](../lab/portable_gpu/dream_switch103_diagnosis.py)
+found the largest number of blocked clocks for elapsed time at 10+6.
+In 15 blocks all six settings failed the strict comparison. In none of
+those blocks did every candidate's faster repeat exceed the slower
+control. The median minimum excess in those 15 blocks was 2.409 ms,
+with a median control span of 5.969 ms. The closing control was slower
+in 22 of all 24 blocks. The median of six repeat differences was
+positive in 21. These findings do not establish drift as the cause.
+
+The [proposed control](../ironmule/order_control.py) pairs eight
+unchanged observations with eight single-factor observations in
+ABBABAAB order. A and B have balanced counts, sums of positions
+and sums of squared positions. This helps diagnose additive order
+effects on means. It cannot cancel all drift, carry-over or effects
+on extrema. Large differences in the unchanged panel can veto
+the contrast. The design has only unit tests. Nothing authorizes a
+lease, a service switch, promotion, or a relaxed threshold.
+
+## 2026-12-26 · Testing the decision objective
+
+[The previous test](#2026-12-26--direct-tiles-in-a-q5_k-projection)
+found better forecasts alongside worse decisions. V102 asks which of
+two objectives predicts the best choice of a layer to inspect. The
+reward is the fraction of nonempty tiles in the Q5_K projection.
+There are three candidate layers. Multiple layers can tie. The
+fraction is a proxy for assigned work. A tile can have few active
+columns, and the proxy cannot identify the slowest kernel.
+
+The [training code](../ironmule/decision_training.py) holds out each
+complete old panel in turn. It averages both members of a mixed pair
+before averaging groups, then panels. The two estimators use layer
+and prompt size, with a split by content for one of them. One loss
+averages absolute forecast error across all layers. The other measures
+the difference between the busiest layer and the layer selected by
+the highest forecast. All ties in selection go to the first option.
+Fractions keep small differences exact. Fitting the choice objective
+selected the simpler size-aware rule. Forecast error selected the
+content split. Their decision losses tied on one of two old panels.
+
+The [single-use study](../lab/portable_gpu/dream_regret102_study.py)
+committed both choices and all predictions before loading the new
+outcomes. Two local processes ran stock and instrumented backends
+on four original blocks of the Qwen3.5-35B-A3B Q4_K_M model. Each
+case supplied two forced continuation tokens. Slot swaps and repeat
+orders preserved observed routes and output records. Six copy pairs
+supplied six 298-row batches. The two mixed pairs each supplied one
+55-row and one 26-row input. None of the 90 layer routing records
+across training and evaluation was repeated.
+
+The shared accounting gives every method 60 historical observations
+and ten subsequent single-layer decisions. UCB1 starts cold and
+sees only the reward for its own previous choices. The grid cycles
+through layers. The random row is the exact uniform expectation.
+The full label table was available only for scoring. Two outcomes
+tied at the maximum. All losses below are in percentage points.
+The final column gives equal weight to all eight physical pairs.
+
+| Method | Hits out of 10 | Forecast error | Mean choice loss | Paired choice loss |
+|---|---:|---:|---:|---:|
+| Dream trained for choice, same as the size-aware tuner | 10 | 1.834 | 0 | 0 |
+| Dream trained for prediction, same as the content tuner | 9 | 0.621 | 0.049 | 0.062 |
+| Cyclic grid | 4 | – | 2.765 | 2.592 |
+| UCB1 | 4 | – | 3.090 | 2.749 |
+| Uniform expectation | 4 | – | 3.493 | 3.032 |
+
+The entire difference between the objectives came from the third
+ordinary copy. The content rule picked layer 2 with 270 active tiles.
+Layer 0 had 272 of 405. Removing this group erased the benefit.
+[Post-hoc diagnostics](../ironmule/decision_stability.py) fitted one
+fixed action on the two training panels. It gave the same ten
+decisions as Dream. This disqualifies a claim of useful adaptation.
+A future test must contain fresh contexts that distinguish the
+fixed choice from the adaptive rule. Never reuse this panel for
+another confirmation. No benefit for 55 or 26 tokens was found.
+This is an equal-observation replay. A comparison at equal billed
+GPU time remains open.
+
+### Device test readiness
+
+The [isolated oracle](../lab/portable_gpu/dream_regret102_oracle.cu)
+uses first-layer expert assignments from three inputs chosen by the
+protocol. The matrix values are synthetic. Each output carries
+a tag for row, rank and both reduction blocks. The expert encoded
+in the weights cancels a reference expert encoded in the activations.
+Rotating the weight expert, reversing the destinations and changing
+individual X or Y groups have different expected effects. Two more
+interventions change only padding. The final case restores the input.
+All checks use exact representable integers.
+
+The host reference decodes packed Q5_K scales, minima, low and high
+bits and transposed Q8 activation groups. It compared 49,676,288
+tagged output values per run with the analytic result. Both the
+original and combined dispatch executables passed twice. Each
+rejected eight malformed packets. Four SM86 kernel sections match
+the V101 device hashes, sizes and register counts. The host checks
+do not launch those kernels.
+
+The separate device mode requires a single RTX A6000. It is designed
+to compare direct launches and CUDA Graph replays at fixed addresses,
+check the selected symbol, all kernel arguments and launch geometry,
+and check output guards. It remains unexecuted. Even a pass still
+requires device memory checking, real layouts, representative weights,
+paired timings, a newly qualified G1 and both G1 controls in both
+HTTP orders. No code was registered with the service. No Watcher
+threshold, rollback mechanism or GPU prior changed.
+
+## 2026-12-26 · Direct tiles in a Q5_K projection
+
+### When a full tile reaches one block
+
+After [V100](#2026-12-26--testing-the-work-inside-a-prompt), the next
+diagnostic examined a different operator in an archived Qwen3.5-35B-A3B
+Q4_K_M CUPTI capture on a single RTX A6000. The numerator sums durations
+of unfused Q5_K matrix launches. The denominator sums all GPU kernel
+durations in the same prompt calls. The final vector launch stays out
+of the numerator. Each population spans two seeds.
+
+| Input rows | Calls | Matrix launches | Q5_K kernel share | Stream-K grid | Direct grid |
+|---:|---:|---:|---:|---:|---:|
+| 26 | 6 | 234 | 17.22% | 4512 × 1 | 282 × 16 |
+| 55 | 8 | 312 | 18.30% | 4976 × 1 | 311 × 16 |
+| 298 | 6 | 234 | 15.60% | 6480 × 1 | 405 × 16 |
+
+The archive shows separate calls for the 55 and 26 inputs. It also
+contains four 52-row calls with two outputs and no 29-row call. There
+is no evidence here of a joint 52+29 pair. These shapes and individual
+149-row prompts stay on the original path. A 149-row J8 call can have
+the same flat grid size as 298 rows at J16. Grid size alone is unsafe.
+
+The [bounded generator](../lab/portable_gpu/dream_down101_cuda.py)
+changes a host predicate in the pinned CUDA header. In the eligible
+geometry the backend assigns a whole output tile to each block.
+For linear block b, Stream-K covers exactly [2b, 2b+2) in its
+flattened K space. The native direct path receives the same expert,
+row slab, destination IDs and both K blocks. It skips a scheduling
+loop and one explicit barrier before loading the IDs of an active
+tile. Both paths perform the same matrix work. The guard checks
+the simulated device configuration, precision, dimensions, layout
+and strides. It cannot authenticate hardware or tensor identity.
+The profile has no pointer or stride arguments to validate coverage
+on a live device.
+
+### What the compiler and CPU checked
+
+NVCC 12.8 compiled the upstream Q5_K unit for SM86 four ways. All
+128 device code sections stayed identical across builds. The chosen
+device functions already existed. Their register counts were 104
+and 96 for J8 Stream-K and direct, 128 and 118 for J16. Neither
+code size nor register count establishes latency.
+
+A CPU recording runtime linked against each real object intercepted
+42 launch attempts per build, including six mutations per size.
+Stock selected the direct specialization zero times, J8 alone twice,
+J16 alone once and the combination three times. The simulated cc 800
+input exercised the upstream non-streaming 64-row fallback in this
+SM86 build. No driver or GPU executed these calls.
+
+A separate host harness ran the pinned CUDA scheduling source up to
+the arithmetic call with ordinary integer division, individual ID
+lanes and a synchronization counter. Two independent reconstructions
+checked 60 expert assignments from three layers of a CPU excerpt.
+The comparisons cover empty experts, tails, K coverage, destination
+slots and indices. They cannot establish GPU memory safety, actual
+device arithmetic, synchronization or time.
+
+### What the learning comparison measured
+
+Training used eight earlier pairs. Validation used eight disjoint
+pairs, including three ordinary and three repetitive copy pairs and
+two mixed pairs. Each copy pair gives one joint projection, and
+each mixed pair gives two separate projections. The first four
+original model blocks ran on CPU with two supplied continuation
+tokens. A stock process checked the observer. Slot swaps and reversed
+order were consistency controls. The data are neither free 35B
+generation nor A6000 routing observations.
+
+Dream predicted the fraction of active descriptors. Leaving out a
+complete pair at a time selected the model using input size, layer
+and the known copy-task construction. Each policy paid for 30 training
+observations and one inspection on each of ten held inputs. A hit
+means choosing a layer with the highest active fraction among three
+layers. Mean gap is that maximum minus the selected fraction. Ties
+in predictions go to the first layer. Uniform is the exact expectation.
+
+| Rule | Mean absolute error | Hits out of ten | Mean gap |
+|---|---:|---:|---:|
+| Dream with task information | 0.00695 | 8 | 0.00272 |
+| Per-size layer tuner | 0.01576 | 9 | 0.00049 |
+| Size only, tied forecasts | 0.03343 | 9 | 0.00049 |
+| Cyclic grid | — | 4 | 0.03152 |
+| Uniform | — | 3.33 | 0.04101 |
+
+Both misses for Dream occurred on ordinary copy pairs. An
+[independent decision diagnostic](../ironmule/decision_feedback.py)
+records each forecast margin, error on the chosen action and error
+on the measured winner. Weighting each physical pair equally still
+gives better prediction and worse selection. The new rule stays
+retired. A fair comparison of actual speed still needs equal GPU
+budgets on fresh hardware.
+
+The next device test needs real dispatch counters, address and padding
+checks, numerical agreement through graph replay, duplicate controls
+and isolated timings. G2 still requires a freshly qualified G1 on that
+card, both HTTP orders and both G1 controls across all loads, independent
+verification and recovery. No provider launch, installation or new record
+is authorized by this study.
+
+## 2026-12-26 · Testing the work inside a prompt
+
+[V99](#2026-12-26--when-the-second-command-is-ready) found that the short
+request already had a slot while it waited for the 55-token prompt.
+V100 tests one operation inside that prompt. A prior CPU profile
+identified a repeated Q4_K projection with 1,024 inputs and 3,584
+outputs. The [generator](../lab/portable_gpu/dream_strip100_native.py)
+keeps the same eight 448-column tasks and two threads. It changes the
+inner width to 112 (B) or 32 (C), the largest aligned divisors fitting
+64 or 20 KiB of packed weights. A and X keep the full width in the same
+instrumented binary. The original, unmodified backend supplies the
+numerical reference.
+
+### What the controls cover
+
+The five fresh panels each used one 26, 55 and 149-token input and
+a 298-row batch with two separate 149-token sequences. Each response
+required five digits and an end token. For the numerical panel both
+variants recomputed each task after its output had been overwritten
+with invalid values. Across 46 projections per size, 174,096,384
+float comparisons matched bit for bit. All 480 distributions across
+the 64 timed CPU paths matched the stock hashes, including both slots
+and the end token. Per-thread masks verify single ownership of every
+task. Decode had no target hits.
+
+Each timing starts with the native batch work and includes greedy
+selection. The six-call sum excludes context clearing, output
+verification, persistence and HTTP. Worker durations for a target
+can overlap. They are reported separately from elapsed time.
+The 26 and 55 cases are separate cold inputs. A joint 55+26 prefill
+using 52 then 29 rows lies outside the intervention. No mixed service
+latency or GPU effect follows from this experiment.
+
+### How Dream checked itself
+
+The [fit](../lab/portable_gpu/dream_strip100_capture.py) predicts
+log first-call time relative to the faster control. Leaving out each
+training panel in turn selected a 50% blend of global and per-size
+estimates. The cross-validation error was 0.11418, barely below 0.11423
+for pooling alone. Eight decisions and all forecasts were frozen
+before two fresh panels with reversed orders. The mean absolute
+log error was 0.10430 for Dream, 0.08525 for pooling, 0.13272 by
+size and 0.09595 for predicting no change. Both held panels individually
+favored pooling over Dream.
+
+Each policy is charged the same 32 training, 16 held control and eight
+decision calls on the shared table. Each call here represents one
+six-step path. Regret averages the log duration ratio to the faster
+of B and C in each held block. A low regret can accompany a loss
+against the original. Uniform is the exact expectation of one random
+choice per block. The computed time ceiling of 67.503 seconds covers
+any such policy. No spare time buys extra queries. This is a fixed
+query replay with different elapsed costs, without a paid GPU race.
+
+| Selection | Mean log regret | Charged CPU path seconds | Both times held against A and X |
+|---|---:|---:|---:|
+| Dream | 0.01853 | 67.093 | 1/8 |
+| Per-size tuner | 0.01853 | 67.093 | 1/8 |
+| Global tuner | 0.07060 | 67.408 | 1/8 |
+| Alternating grid | 0.04603 | 67.150 | 1/8 |
+| Uniform expectation | 0.04222 | 67.223 | 1/8 |
+
+On one 26-token input B reduced the first call by 1.97% while
+increasing the six-call sum by 8.25% against the better control
+for each metric. On the other it improved both. At 55, 149 and 298
+rows both interventions lost to at least one control on the first
+call in every held block. First-call control differences ranged from
+3.2% to 19.4%. These observations reject transfer and do not identify
+a hardware limit or prove a cause.
+
+The [diagnostic](../ironmule/prefill_feedback.py) separates a first-call
+loss, improvement confined to target work, loss on subsequent calls,
+and a result within control variation. The local memory suggests isolating
+decode after the 26-token case and profiling other operators for longer
+inputs. It retires this trial without updating serving weights or the
+Watcher. A real G2 still requires fresh local G1 qualification, both
+orders and controls, every load, independent verification and recovery.
+
+## 2026-12-26 · When the second command is ready
+
+### Separate a written command, an admitted job and a paired prefill
+
+In [V98](#2026-12-26--sharing-work-before-the-first-token) no intervention
+would have covered the 149-token requests in the two-client 35B veto.
+V99 instruments a different boundary. An independent writer sends JSON
+over an OS pipe into the real asynchronous worker receiver. The
+[experiment](../lab/portable_gpu/dream_pipe99_worker.py) records queue
+insertion and removal, rendering, admission, slot claims, entry into
+llama_decode, the physical batch and the worker frames. One host clock
+spans both processes. A completed write does not establish that the
+worker already has a usable job. Native call entry is observable.
+Physical KV-write time was not measured.
+
+The isolated worker ran Qwen3.5-0.8B on two CPU threads with 16 cold
+slots. Twenty new serial prompts require five visible digits each.
+Four panels use five schedules, each under four counterbalanced arms.
+All 144 responses in 80 waves matched serial tokens through EOS.
+The independent check reconstructed 515 physical decode calls,
+720 visible digits and 144 stops. Outgoing frames were recorded inside
+the worker. HTTP, the product sender and return-pipe serialization
+were outside this experiment. The prompt lengths match the target
+geometry. Output lengths differ from the 35B copy workload.
+
+A and X follow stock admission. After an empty first admission with one
+149-token leader and capacity for a pair, B tries once more without
+blocking. C yields the Python thread with `sleep(0)` before that one
+retry. Neither method sleeps for a specified positive interval. A yield
+can still delay the leader. These are isolated interventions only.
+The parent releases an already prepared partner command on a marker
+from the worker. Scheduling of that marker can itself affect the race.
+
+| Held schedule | Two stock controls across two panels | B and C across two panels |
+|---|---|---|
+| Both 149 prompts in initial command | 4 paired | 4 paired, no retry |
+| Second 149 after first render | 4 paired | 4 paired, no retry |
+| Second 149 after empty take | 0 paired | 4 paired, 0 clean |
+| 26 after rendering 55 | 4 admitted at first take | 4 admitted at first take, no retry |
+| True singleton | No second request | 4 retries, 0 clean |
+
+A clean wave requires each first token and end time and the aggregate
+rate to hold against both controls. For those checks clocks start at
+the first write, including the follower release. The record also gives
+each follower's wait from its own write. Only active retries can earn
+treatment credit. The four misses after an empty take were already
+queued before the leader's slot claim. Their time in the queue
+overlapped the first native call by 984 to 1,162 ms. Both extra-poll
+methods recovered both pairs. In all four attempts the leader got
+its first token later than in either control. No policy passed.
+
+A [post-hoc bound](../lab/portable_gpu/dream_pipe99_budget.py) asks how
+much a single earlier paired call would have to move *all* later clocks,
+assuming every nanosecond saved carries through. Even after charging
+zero time up to native entry, the first paired call would have to
+shrink by 43.94% to 57.05% to match every individual control time.
+This is a necessary change under that assumption, not a measured gain.
+
+### Which rule would Dream choose?
+
+Forty training waves set the estimate before the last 40 began. Only
+two training pairs per method actually reached the extra poll. Both
+methods caught both. Jeffreys smoothing predicted 5/6 for either one.
+The predeclared tie break chose B. Four held active attempts all paired.
+The squared probability error was 0.02778 against 0.01000 for a shared
+estimate and 0.25000 for a constant half. Pairing did not predict
+passing the independent timing criteria.
+
+Two held cases exposed both methods, each allowing one lookup on the
+same measured menu. All methods recovered both pairs and passed zero
+cases against both controls. Mean last completion was 2656.8 ms for
+Dream, 2575.9 ms for the alternating grid, 2538.2 ms in expectation
+for uniform choice and 2419.6 ms for the empirical time tuner. This
+is a small, equal-query replay. No equal-cost GPU race took place.
+
+### Why 55+26 needs a different intervention
+
+In all eight held mixed waves the short request was admitted first
+among the two slot claims. The 55-token prompt nevertheless ran first.
+Its native processing overlapped 61.68% to 67.92% of the 26-token
+request's measured wait from the second write. Neither retry activated.
+The [timing analysis](../ironmule/join_timing.py) asks separate questions
+for a late inbox item and a request that has already been accepted.
+A single worker timing diagnosis cannot establish the cause of the
+historical A6000 veto. Those records lack the corresponding clocks.
+There is no new GPU, service, G2 or matched vLLM result.
+
+## 2026-12-26 · Sharing work before the first token
+
+### How much time survives the split?
+
+V98 uses the V97 retirement to move the experiment into prefill.
+The [experiment](../lab/portable_gpu/dream_native98_pair.py) runs on
+Qwen3.5-0.8B with two CPU threads, 16 slots and separate KV streams.
+It requires adjacent empty slots and an exact nonempty common prefix,
+with different nonempty suffixes. One branch computes both prefixes
+in one batch (B). Another computes one prefix, asks the native backend
+to copy the complete state and evaluates both suffixes together (C).
+Only a full state copy is valid here. The next decode applies the pending
+buffer copy. Counting just the copy call would omit that cost.
+L applies C to the two long pairs and S to the five short pairs.
+A and X follow stock execution under the same outer tracing.
+
+The 64 fresh serial controls all passed. Four panels each use five
+55-token questions with a shared record format and eleven 26-token
+digit prompts. Replay admits all 16 immediately or admits seven and
+adds nine after logical call four. Under both loads, mirrored treatment
+orders retain the same prompts across arms. Across 48 waves we checked
+768 worker responses, 2,256 visible digits and 768 stop tokens. All matched
+serial generation. The 112 state copies saved 1,660 prompt rows.
+The training-only full-vector screen found changed logits in 18/18
+rows with C, 9/18 with B and 0/18 with X relative to A. These paths
+preserved greedy output on this sample. Sampling equivalence is unknown.
+
+Held means across four cases follow. Clocks start at wave start and
+include work inside the instrumented worker. The end column uses the
+last terminal time. Output rates average the four per-wave rates.
+
+| Path | Last first token (ms) | End (ms) | Output tokens/s | Cases with no loss against both controls |
+|---|---:|---:|---:|---:|
+| A | 4800.1 | 6029.4 | 7.807 | control |
+| X | 4682.1 | 5914.9 | 7.955 | control |
+| B | 5001.0 | 6247.0 | 7.576 | 0/4 |
+| C | 4493.0 | 5735.3 | 8.198 | 1/4 |
+| L | 4468.6 | 5693.4 | 8.270 | 0/4 |
+| S | 4809.7 | 6001.1 | 7.833 | 1/4 |
+
+Pair time includes tracing, native calls, state checks and the suffix.
+For the five short pairs together, B cost 241.15 ms more than the mean
+of A and X. C saved 197.84 ms against B, leaving 43.31 ms extra.
+For the two long pairs those differences were +42.77 and −338.98 ms,
+leaving 296.20 ms less. Mean time to the last first token with C fell
+248.14 ms against the control midpoint. The mean absolute gap between
+controls was 282.99 ms. No contrast consistently exceeded the drift
+criterion in the same direction across both panels and loads.
+The [diagnostic](../ironmule/prompt_learning.py) keeps the panel as
+the unit of evidence and asks for profiling unchanged prefill.
+These contrasts describe the measured implementations. They cannot
+isolate the cost of a byte copy or establish HTTP performance.
+
+### What did the selection model learn?
+
+[Training](../lab/portable_gpu/dream_native98_fit.py) compares six
+combinations of load conditioning and shrinkage by holding out one
+training panel at a time. The target is the worse of the two log
+ratios for last first token and end versus the faster control for
+that metric. The frozen rule uses load-specific estimates shrunk
+halfway toward zero. It predicts L for 16 and S for 7+9. Held mean
+absolute error was 0.03832 versus 0.04789 for predicting zero.
+
+Each policy shares the same 24 training and eight held control waves
+and gets one choice from B, C, L and S per held block. The independent
+calculation uses the measured menu and an exact uniform expectation.
+Unused time buys no extra query. Each wave is capped at 30 seconds.
+
+| Policy | Mean excess log cost over best available arm | Charged worker seconds |
+|---|---:|---:|
+| Pooled empirical tuner | 0.01033 | 201.29 |
+| Promote two finalists from panel zero | 0.01033 | 201.29 |
+| Dream | 0.02249 | 201.40 |
+| Per-load empirical tuner | 0.02249 | 201.40 |
+| Uniform expectation | 0.05655 | 202.19 |
+| Fixed grid | 0.06971 | 202.77 |
+
+This measures one-choice regret at equal query budgets. The table
+uses replay and provides no equal-spend GPU comparison. Dream and
+the per-load tuner chose the same execution in all four cases.
+One choice passed both controls on every request and throughput.
+The other 7+9 choice lost to X on 12 first tokens and all 16 ends.
+In both 16-ready runs, ten short requests had already received a token
+when L first acted. All eight and ten first-token losses respectively
+were already visible. The gate retains them. The diagnostic avoids
+assigning them to the later operation.
+
+### Could this repair the actual G1 veto?
+
+A separate [coverage check](../lab/portable_gpu/dream_native98_transfer.py)
+replays the archived 21 A6000 studies on 18 devices. Among 168 candidate
+two-client waves, 166 paired two 149-token prompts and two recorded
+no grouped prefill. The latter include wave 14 in the most recent veto.
+Neither execution is eligible for this treatment. The mixed 55/26
+tail clocks alone cannot identify exact equal-width pairing or prefix
+length. No cross-model or device transfer is claimed. The 35B checks
+still require local G1 qualification, followed by both orders and both
+G1 controls with every load, original accuracy and full latency gates.
+No live watcher, threshold, checkpoint, rollout or fallback changed.
+There is no matched vLLM measurement.
+
+## 2026-12-26 · What can a faster reader change?
+
+### A treatment with a measurable start
+
+V97 changes only the CPU logit read after a dense, multi-sequence
+continuation call. The [reader](../ironmule/ggml_selection.py) requires a
+separate slot per row, positive positions, all outputs in order, and no
+cache pool, device argmax or callback. Prompt handling stays unchanged.
+The native output copy still occurs. There is no service switch.
+
+The local Qwen3.5-0.8B worker on two CPU threads processed four new sets
+of 16 tasks. Each set contained five 55-token records needing five
+visible digits and eleven 26-token prompts needing two. All 64 serial
+controls were correct. The 28 waves reproduced 448 answers, including
+the exact tokens and stop marker, with 1,316 visible digits. One setting
+admitted all 16 immediately. The other admitted seven and added nine
+after call four. These are worker clocks without HTTP or GPU inference.
+
+The first training wave was already on disk when its verifier failed to
+forward a panel identifier. The original source and receipt are bound to
+the interrupted claim. The verifier recovered the identifier from the
+registered schedule, checked that receipt and continued once with the
+remaining 27 waves in a fresh process. The initial wave was not repeated.
+The remaining training waves and all held runs shared the new process.
+
+### Did conditioning on width add value?
+
+Eight instrumented waves compare individual views (S), a single matrix
+with a row loop (M), and one matrix with an axis reduction (V). Every
+eligible matrix passes an address check and all six method orders on the
+same logits. These warm repeated reads measure local selection costs.
+The [fit](../lab/portable_gpu/dream_fork_fit.py) used 22 calls on the
+first two sets. Dream predicted median log time ratios by active width
+for 3, 5, 7, 11 and 16 rows. The fit was committed before the other two
+sets. On their 22 calls mean absolute log error was 0.04035 against
+0.18937 for predicting no difference. Compare one selection per call
+against the minimum median log ratio, averaging within each wave first.
+
+| Policy | Mean excess log cost |
+|---|---:|
+| Dream by active width | 0.001616 |
+| Best single setting on training data | 0.001616 |
+| Uniform random, exact expectation | 0.098309 |
+| First grid choice S | 0.224554 |
+
+Both trained policies chose V at every observed width. Their decisions
+coincided on all four held blocks. The required strict advantage over
+every baseline failed. The repeated choices are useful for measuring
+variation. They do not represent two different optimizations.
+
+### Did it improve the whole worker?
+
+Twenty additional waves used one reader per eligible call. A and X
+bracketed three treatments in mirrored order. All 64 first tokens across
+the four Dream waves had already been delivered at the first changed
+read. The cumulative median time in eligible reads was 2.586 ms per stock
+wave and 2.213 ms per Dream wave. The table shows time from worker start
+to the final completion in milliseconds, including all earlier work.
+
+| Set | Arrival | A | Dream | X |
+|---|---|---:|---:|---:|
+| 2 | 7+9 | 4,744.5 | 6,203.7 | 5,443.2 |
+| 2 | 16 | 5,528.8 | 5,404.9 | 4,960.5 |
+| 3 | 16 | 5,819.3 | 5,147.8 | 4,899.7 |
+| 3 | 7+9 | 5,688.8 | 5,340.5 | 4,455.5 |
+
+The dynamic policy passed **zero of four** held blocks against both
+controls on individual first and terminal clocks, rate and post-change
+makespan. Fixed M passed zero, V passed one. Changing the label between
+D and V left the same executed route and reader choices, yet total
+time varied by 159 to 1,076 ms. In set 2 with all requests ready,
+Dream finished 124 ms before A but lost 150 ms after the boundary.
+
+A [supplemental bound](../lab/portable_gpu/dream_fork_bounds.py) removes
+all eligible selection time and holds other costs and outputs fixed.
+The optimistic rate gain in the eight controls ranges from 0.0469% to
+0.0623%. Every observed control gap exceeded both corresponding removable
+intervals. From the first eligible call to the final completion, the
+median share spent between call entry and native decode return was
+99.00%. This includes wrapper work. It does not isolate a kernel.
+
+The signed lesson retires these inputs and directs the next observation
+to the native call boundary. An improvement to first-token latency would
+have to act earlier. A6000 device argmax uses a different path. No
+projection to the 35B service or matched vLLM comparison is available.
+[Reproduction](GENERATIONS.md#replaying-the-v97-worker-study)
+
+## 2026-12-26 · Which candidate deserves another measurement?
+
+### Learning from passes and vetoes
+
+The V96 [offline comparison](../lab/portable_gpu/dream_credit_race.py) asks how
+well the first HTTP order predicts the other one. Each study has three real
+vetoed Qwen3.5-35B-A3B Q4_K_M candidates. The main set has 17 studies on 16
+RTX A6000 devices. A separate earlier card contributes one more study.
+Two singletons cannot rank three alternatives. Each strategy receives the same
+three first orders and one or two second orders, with no replacement. These
+are archive lookups, with equal counts. Candidate menus were formed adaptively
+in the past. They are only known after the original search. The orders also
+use different seeds. This retrospective replay cannot establish prospective
+performance per dollar. Live trials must still execute the entire protocol.
+
+For a diagnostic loss take the worst signed log ratio to the stronger of A
+and AA for each metric. Use output tokens/s, first-token p95 and end-to-end
+p95 for 2, 4, 8, 16, aggregate and mixed loads. The response is the worst
+second-order loss. Rank by the worse of the first observation and the
+second forecast. Regret is the gap between the best paired loss in the
+selected subset and the best paired loss in the realized menu. Smaller is
+better. No percentage here represents an inference speedup. Other gates,
+including accuracy, remain binding in the Watcher.
+
+One CPU ridge fit uses G2 vetoes. Two alternatives also draw on eligible
+parent runs, either 17 passes alone or those passes plus three vetoes.
+The old parent without mixed capacity cannot participate. A source
+indicator distinguishes original controls from G1 controls. The model
+gets the first-order losses by load group and the largest control gap.
+Within training data only, leave out one card at a time and choose the
+source pool with the smallest mean absolute forecast error. Fit again
+with that pool. Withhold every record from the outer card, including
+parent data. Fourteen main folds chose all sources, one chose passes
+and one chose G2 alone. A separate ablation removes the control gap
+while retaining each selected source pool.
+
+| Method | Best in one / 17 | Best in two / 17 | Mean regret at one | Mean regret at two | Forecast MAE |
+|---|---:|---:|---:|---:|---:|
+| Dream | 13 | 16 | 0.012641 | 0.001025 | 0.106026 |
+| G2 only | 8 | 15 | 0.032065 | 0.006165 | 0.115274 |
+| Add G1 passes | 12 | 16 | 0.012945 | 0.001025 | 0.105699 |
+| Add G1 passes and vetoes | 12 | 16 | 0.012945 | 0.001025 | 0.105277 |
+| Remove control gap | 13 | 16 | 0.012641 | 0.001025 | 0.094050 |
+| Promote by first order | 15 | 16 | 0.007142 | 0.001025 | 0.070179 |
+| Grid in archive order | 7 | 13 | 0.175275 | 0.014346 | — |
+| Uniform expectation | 5.67 | 11.33 | 0.137473 | 0.056937 | — |
+
+Hits count studies. Regret and errors average studies per device and
+then devices. Uniform search averages every subset of each size.
+The promotion rule is one round of successive halving with the chosen
+retention count. On the separate card, both Dream and that rule picked
+the best on try one. Removing the gap missed it. Dream failed its
+precommitted requirement to beat all three baselines at both budgets
+and improve prediction error on both sets. The fit, ablations and veto
+are stored together. The ranking is disabled. None of the 54 candidates
+becomes a pass, and there is no matched vLLM comparison.
+
+### What changes in the live search
+
+The [timing diagnostic](../ironmule/ttft_credit.py) checks activation at
+worker snapshots after the copy and mixed waves. In nine archived vetoes
+with confirmed short-first activity only at the final 55/26 pair, making
+that pair free at fixed token counts would still leave at least one
+first-wave violation in 13 of 18 orders, eight of nine trials, five
+in both orders. First-token p95 alone blocked ten orders, end p95 nine,
+and the optimistic throughput bound zero. This is a subset of the
+[earlier analysis](#2026-12-26--which-mixed-wave-needs-repair). It now
+has a replayable attachment to the generation record. Counters do not
+measure kernel time. Other paths can already differ before the last pair.
+
+For fresh Live-Y searches a single-axis warning now requires the original
+adverse comparison in both orders to exceed the largest absolute log
+gap between the two controls across both settings and both orders.
+Opposite supported directions also suppress transfer. No bonus or
+replacement metric is allowed. Across four incomplete earlier panels,
+one old warning had a margin of 0.01810 against a spread of 0.04078.
+It would be withheld. These historical panels differ from Live-Y.
+No ranking improvement or speed gain was measured. Previous screens
+retain their original version. [Reproduction](GENERATIONS.md#replaying-the-v96-learning-check)
+
+## 2026-12-26 · Did the intervention precede the gain?
+
+V95 follows the V94 observation that the first output alone does not
+determine when the group will finish. The [study](../lab/portable_gpu/dream_factor_plan.py)
+uses four disjoint groups of 16 historical tasks, with five 55-token
+prompts, eleven 26-token prompts and five visible digits in each answer.
+The groups, loads and interventions are new. All 64 serial stock controls
+matched the recorded token IDs through EOS. The training groups come from
+the V76 stock and V77 probe panels. The held groups come from V78 stock
+and V77 shadow. The small CPU model is Qwen3.5-0.8B Q4_K_M.
+
+### Factorial comparison
+
+The [worker adapter](../lab/portable_gpu/dream_factor_worker.py) admits
+either 16 requests before the first call or seven initially and nine after
+call four. There are no HTTP clients in this test. Each of eight blocks has
+five roles. A and X bracket the three changes with both settings at two
+threads. P requests one thread for calls containing a fresh prompt, D one
+for decode-only calls and B one for both. The fixed pool has two threads.
+Both native thread settings are read back before and after each call and
+restored even on failure. The values describe the settings requested from
+GGML. The actual number of active workers can be smaller.
+
+The order of roles reverses between the two panels for each load within
+each split. All arms repeat identical admissions, slots, native rows, picks,
+poll steps, visible text and endings in a block. All 640 answers matched,
+with 3,200 visible tokens over 580 calls. The first nine calls handled fresh
+prompts. The next five or six were decode only. No call mixed the phases.
+Every arm was instrumented. The clocks include the observation cost.
+
+| Median change in last worker terminal, across eight blocks | Other phase at two threads | Other phase at one thread |
+|---|---:|---:|
+| Request one thread for prompts | +2,252.69 ms | +1,977.05 ms |
+| Request one thread for decode | +513.69 ms | +456.74 ms |
+
+Comparisons at two use the mean of both controls for this descriptive
+factorial table only. The median interaction was −331.88 ms, with a sign
+change between blocks. Requesting one thread only for prompts delayed
+the last terminal in every block by more than the absolute control gap.
+With prompt settings unchanged, requesting one thread for decode increased
+measured native decode time in all eight blocks, by a median 818.20 ms.
+The last worker terminal still moved earlier in one block.
+
+### Learning and the classical baselines
+
+For each change, the recorded loss is the largest fractional excess over
+either control across 16 first visible frames, 16 terminal frames and the
+inverse output rate. This yields 66 values. Duration ends at the last
+worker terminal and the 80-token numerator excludes EOS. A single positive
+excess is a veto. The [fit](../lab/portable_gpu/dream_factor_fit.py) used
+the first two panels and left one entire panel out at a time to select
+a blend of load-specific and pooled predictions. Weight zero won, so Dream
+used the pooled means for both loads. The journal committed it before the
+last two panels ran. No held example updated the ranking.
+
+Every method can inspect two of three changes per held block with a
+30-second cap on each observation and the same two controls. The full
+table is used for scoring. Regret is the gap in percentage points between
+the best loss seen in those probes and the minimum among all three changes.
+Random uses the exact expectation over unordered pairs without replacement.
+The times are the mean measured seconds of both probes together per block.
+They exclude the common controls, setup and historical training. The
+budget is equal in trial count and time limit, with different elapsed costs.
+
+| Method | Held mean regret | Seconds |
+|---|---:|---:|
+| Dream and pooled means | 0.00 | 13.47 |
+| Load-only means | 0.00 | 13.13 |
+| Grid P then D | 0.00 | 12.85 |
+| Coordinate search from P | 0.00 | 12.85 |
+| Uniform random pair | 13.00 | 13.72 |
+
+D had the lowest loss in all four held blocks. Its worst regressions were
+38.90%, 27.51%, 15.93% and 15.71%. None of the twelve changes passed.
+A zero-regret search can still return a failing candidate. Mean absolute
+prediction errors were 19.36 percentage points for Dream and pooled,
+18.38 for load-only and 55.11 for predicting zero. The learned rule
+failed its improvement requirements and was retired. There is no evidence
+of an advantage over classical search or of GPU transfer.
+
+### Retrospective check for false credit
+
+One training 7+9 run of D satisfied all timing comparisons. In a separate
+[diagnostic](../lab/portable_gpu/dream_factor_onset.py) the first changed
+setting was found from the recorded native configuration. The first nine
+calls used identical parameters. The worker had already emitted all 16
+first frames in D and both controls when call ten began.
+
+| D against control | Difference before first change | Remaining time difference | Last terminal difference |
+|---|---:|---:|---:|
+| A | −1,158.618 ms | +989.859 ms | −168.759 ms |
+| X | −1,004.210 ms | +960.241 ms | −43.969 ms |
+
+The check covers all 24 D versus A, D versus X and B versus P pairs.
+In all 24, the interval after the change grew. Seven B versus P pairs
+had a first frame at or after the boundary in at least one arm. Those
+seven cannot be used as complete first-frame negative controls. Original
+values and the Watcher remain unchanged. The check cannot prove the source
+of variation before the change.
+
+Use `PYTHONPATH=../IronMule python -B verify.py` from the reconstructed
+evidence folder. It replays the model and checks 133 quantities and six
+rankings independently, challenges twelve mutations and recomputes all
+24 exposure boundaries. There was no GPU or vLLM measurement.
+
+## 2026-12-26 · Can one clock predict the end of a mixed wave?
+
+V94 measures the first 16-way group suggested by V93. The CPU workload
+uses five 55-token prompts and eleven 26-token prompts per group. It has
+a different model and different inputs from the A6000 experiment. The
+questions have historical references. There are two disjoint panels,
+each with both one-digit and five-digit answers at both prompt widths.
+Every serial replay matched the old token IDs through EOS. The 32 tasks
+are repeated across roles and loads. They are not 512 independent samples.
+
+### What the learner actually sees
+
+The [capture](../lab/portable_gpu/dream_barrier_collect.py) uses a local
+authenticated HTTP server and ProductService with a dedicated in-process
+lab transport to the batch worker. Two CPU threads run Qwen3.5-0.8B
+Q4_K_M. For 7+9 the client releases nine requests after the first seven
+are queued and native execution begins. The other load releases all 16
+together. Actual admission counts can differ from launch counts.
+A and X collect the same execution receipts. C adds clock reads and
+discards them. F records additional timestamps. The four orders AXFC,
+XCAF, CFXA and FACX balance position and all directed adjacencies within
+blocks. The HTTP run verified 1,280 token IDs including EOS over 237 calls.
+
+The [conditional model](../lab/portable_gpu/dream_barrier_model.py)
+estimates the shift in each HTTP completion time between two runs.
+It observes the last engine first pick in each run, then multiplies
+their difference by a learned weight between zero and one. The fit
+uses the first panel only and was recorded before the second began.
+Its weight of 1.0 makes it identical to the unshrunk rule. This is
+a diagnostic that needs two measured checkpoints. It cannot forecast
+the benefit of running new code. A separate score requires both requests
+to be unfinished at their respective checkpoints.
+
+Mean absolute errors in milliseconds on the held panel, averaged over
+A and X, appear below. The uniform baseline averages the expected error
+of selecting one of the zero, individual or unshrunk rules uniformly.
+
+| Launch | Width | Fitted | Zero shift | Individual first | Uniform |
+|---|---:|---:|---:|---:|---:|
+| 7+9 | 26 | 63.44 | 370.63 | 592.61 | 342.23 |
+| 7+9 | 55 | 88.20 | 402.73 | 402.43 | 297.79 |
+| 16 | 26 | 495.72 | 1794.14 | 1967.25 | 1419.04 |
+| 16 | 55 | 391.92 | 1688.21 | 1063.86 | 1047.99 |
+
+The rule had to beat both zero and individual timing in every comparison.
+With 7+9 on the short prompts, F versus A scored 100.406 ms against
+99.863 ms for zero. The same miss occurred in the still-live subset.
+A versus X passed the directional checks despite identical instrumentation.
+No causal claim or change in ranking is justified. The uniform baseline
+compares predictions. The separate V93 search comparison includes a fixed
+grid. Neither is an equal-cost race on a new GPU.
+
+### Separate the last prompt from later work
+
+In all four F waves, 15 replies were visible and none had ended when the
+last call processing a fresh prompt returned. The last engine first pick
+followed 0.219 to 0.290 ms later. Subsequent native calls occupied 97.75%
+to 99.12% of the remaining interval to the last HTTP completion, including
+any work inside those calls. In three of eight F comparisons the absolute
+change in remaining time after the last first pick exceeded that in time
+to the checkpoint. The two comparisons within a wave share F.
+
+### Control for observation itself
+
+No HTTP block matched all four execution paths. A separate
+[worker replay](../lab/portable_gpu/dream_barrier_replay.py) therefore
+fixes FIFO membership, initial and joined requests, and join steps from
+each F wave. The numbers admitted before call one were 8, 7, 7 and 16.
+It reproduces every native row, slot, pick and poll index across all four
+roles. It omits HTTP, the render timing hooks and the original interarrival
+delays. Take indices are preserved without per-request take timestamps.
+The [audit](../lab/portable_gpu/dream_barrier_audit.py) checks 256 more
+answers across 236 calls and compares the first visible frame, terminal
+time and output rate excluding EOS through the last terminal.
+
+Against both controls, F met the no-loss diagnostic for every request in
+zero of four groups and C in one of four. Even A and X differed by up to
+673 ms at the last terminal. Four groups provide no estimate of universal
+observer cost. No subtraction, promotion or serving change is permitted.
+Run `python -B -m lab.portable_gpu.dream_barrier_study` from the source
+root for an offline replay. The evidence package adds an independent
+recalculation of 80 errors and 384 worker comparisons.
+
+## 2026-12-26 · Which mixed intervals must move together?
+
+V93 is a retrospective analysis. It changes no deployment, prompt, decision
+threshold or Watcher code. No new GPU measurement was made.
+
+### From metric failures to observed intervals
+
+[V92](#2026-12-26--which-decisions-did-dream-get-wrong) counted failed
+criteria with other metrics frozen. This [solver](../lab/portable_gpu/dream_coupled_clocks.py)
+instead links first content, completion and throughput. It divides each
+request at first visible content. Shortening the first interval shifts
+completion by the same amount if everything after first content is held
+fixed. The two intervals include waiting, computation and delivery.
+
+The six intervals are the early and late parts for each of three groups.
+These are the five 55-token requests in the first wave, the eleven others
+in that wave and the final two requests with 55 and 26 tokens. The p95 of
+18 values is their maximum. Duration is the sum of the two wave maxima.
+Every first-wave completion paired with every last-wave completion must
+therefore fit within the time allowed by the faster control's throughput
+and the actual output count. These 32 constraints track changes to the
+identity of the slowest request. Each order keeps its own controls.
+We also require the same intervention to cover both orders.
+
+A linear constraint with excess d and selected reducible duration t needs
+at least d/t fractional reduction. If d exceeds t, it is impossible with
+those other clocks fixed. The largest requirement sets the bound. A
+separate bisection over actual request durations reproduced 3,472
+quantities across 112 orders from 56 rejected attempts. No simulated
+clock counts as a measured improvement.
+
+### Results and negative controls
+
+Of 48 complete attempts on 16 distinct A6000 cards, 46 missed mixed
+criteria and 46 missed copy criteria. Both occurred in 44 attempts.
+The singleton, repeated card and two earlier studies are separate.
+No attempt qualified. Fixing only the last pair was insufficient in
+46 attempts. Changing only the intervals after first content was
+insufficient in 43. Even including every 55-token task and the last
+26-token task left 27 attempts blocked.
+
+Only one of 15 two-interval combinations could cover every mixed loss
+arithmetically. It reduced time to first content across **all first-wave
+requests**. In the 46 losing attempts it required a median 16.03% and at
+most 65.62% reduction with later work frozen. The bounds ignore feasibility
+and scheduling feedback. The original measurements and vetoes stand.
+Allowing all six intervals to improve proportionally lowered the median
+requirement to 6.67%. Adding throughput raised that requirement in one
+attempt. In 23 of 48 cases the requirement exceeded the larger of the two
+directional control-versus-control requirements. Neither this control
+comparison nor the earlier local G1 failures identify a causal GPU path.
+
+### Learning to predict a diagnostic
+
+The [learner](../lab/portable_gpu/dream_coupled_learning.py) sees the first
+HTTP order. It estimates the residual excess for all 15 choices in the
+second order, which also changes seed. The scoring fraction is the minimum
+for all six intervals in that order. Each policy selects two intervals.
+This is an equal diagnostic budget, with no accelerator spend. Eight older
+devices fit a convex combination of the first observation and the historical
+second-order average. Each training fold excludes a whole device.
+Eight different devices supply 24 retrospective checks. The first four
+were examined in V92. All studies were already archived.
+
+| Two-interval choice | Mean excess above best × 10,000 | First four cards | Last four cards |
+| --- | ---: | ---: | ---: |
+| Dream | 56.66 | 69.59 | 43.74 |
+| Historical average | 56.66 | 69.59 | 43.74 |
+| First fixed grid choice | 56.66 | 69.59 | 43.74 |
+| Repeat first-order optimum | 60.39 | 71.30 | 49.48 |
+| Uniform over 15 choices | 215.44 | 179.82 | 251.05 |
+
+These are normalized residual errors, never tokens per second. The history
+weight reached one. Forecast MAE fell from 0.03346 to 0.02788. The chosen
+intervals were identical to the fixed grid and historical baseline even
+on the training devices. Dream retired the ranking. Replaying all outcomes
+serves as an audit of this redundancy. No new validation budget was spent.
+
+### Cross-checking the fixed later interval
+
+A [separate CPU analysis](../lab/portable_gpu/dream_coupled_boundary.py)
+replayed the V81 worker with fixed admission, slots and output IDs.
+When the order of the 55 and 26 prompts was swapped, the observed shift
+at the end of both prompt calls explained terminal shifts better than
+either no shift or carrying forward each request's own first visible
+shift. Errors across two seeds and both slots were 26.62–50.62 ms at the
+common checkpoint, 96.89–113.88 ms for zero and 209.44–397.28 ms at
+individual first output. The finding did not hold throughout the split
+149+149 experiment.
+
+A [transfer check](../lab/portable_gpu/dream_coupled_transfer.py) used ten
+different V71 CPU task pairs, both submission directions, both reversals
+and three routing changes. For the leading request's last native pick,
+the common checkpoint had lower mean absolute error in all six conditions,
+including every leave-one-pair-out check. The same held between two
+unchanged controls. This explains why one first-token shift is a poor
+proxy for completion. It does not show a route benefit. Both checkpoints
+are observed after the intervention starts. The trailing task's first
+native return equals the common checkpoint by construction.
+
+### GPU trace is separate
+
+The [CUPTI sweep](../lab/portable_gpu/dream_coupled_gpu.py) checked 369,399
+events in 152 calls. The marker spans totaled 4,552.691 ms, kernel union
+3,801.312 ms and uncovered time 751.379 ms. No inter-call or HTTP gaps
+are available. Across the four mixed first-wave 110-row prompt calls,
+Q4_K matrix kernels alone occupied 59.450 ms and Q5_K 30.189 ms.
+Across four shared decode calls of the final pair, 20.668 of 58.076 ms
+were outside kernel coverage. Uncovered time includes instrumentation
+and synchronization. These traces belong to a separate profiled run.
+They cannot convert a required HTTP improvement into a GPU speedup.
+
+Run `PYTHONPATH=../IronMule python -B verify.py` from the reconstructed
+evidence directory. There is no matched vLLM measurement.
+
+## 2026-12-26 · Which decisions did Dream get wrong?
+
+V92 replays real Qwen3.5-35B-A3B Q4_K_M direct measurements. Four earlier
+RTX A6000 cards supply training. Three later ones form a retrospective
+check. A fourth, the width study, tests transfer separately. All eight
+device identities differ. Each contributes three blocks. The last three
+blocks are one device, not three independent replications. The historical
+studies were available before this analysis. No new prospective hardware
+test was performed.
+
+### What the learner sees
+
+The [reader](../lab/portable_gpu/dream_utility_inputs.py) checks the original
+model, device, oracle, workload, receipt chain, rollback and HTTP outcomes.
+It recovers the first fourteen rows only. Two incumbent readings bracket
+six stripe and packing choices, measured forward and backward. The eight
+lower-is-better costs cover four-way, mixed and staggered 7+9 waits,
+elapsed times and decode costs. These short probes do not reproduce the
+full HTTP gate. Later changed protocols are excluded.
+
+The [CPU model](../lab/portable_gpu/dream_utility_model.py) greedily adds
+settings that reduced the remaining worst risk on training panels. It fits
+a shared slope and six regularized offsets to estimate the hidden downside.
+Leaving out whole training cards determines how much correction to apply.
+Only the opening control and paid forward observations enter the decision.
+All nominations precede scoring against the reverse sweep and closing control.
+All comparators start at the same unpacked width-eight probe.
+
+Loss is the largest log cost ratio to the stronger bracket observation on
+each metric across both sweeps. Regret is the loss of the selected setting
+minus the best loss among six. Lower is better. The table shows **1,000
+times mean log regret**, never a speed percentage. All methods must choose
+a measured setting. Retaining G1 is always the operational fallback.
+
+| Search | Four probes | Elapsed cap | First three cards, four probes | Last card, four probes |
+| --- | ---: | ---: | ---: | ---: |
+| New Dream | 9.309 | 8.918 | 5.214 | 21.591 |
+| Earlier Dream | 7.645 | 7.645 | 2.073 | 24.359 |
+| Uniform random | 7.837 | 7.713 | 3.233 | 21.647 |
+| Grid | 8.220 | 7.665 | 3.886 | 21.223 |
+| Coordinate descent | 7.706 | 8.490 | 3.200 | 21.223 |
+| Learned order, raw ranking | 8.220 | 7.665 | 3.886 | 21.223 |
+| Grid, corrected ranking | 9.309 | 8.918 | 5.214 | 21.591 |
+| Uniform random, corrected ranking | 8.846 | 9.047 | 4.484 | 21.932 |
+
+Uniform search averages all 120 permutations after the anchor. The second
+cap equals four times the anchor's recorded duration over 13 waves. A probe
+that exceeds the remaining budget consumes the remainder without revealing
+its result. The opening and closing brackets and independent evaluation
+are common to all. Archived waves cannot price setup, compilation, billing
+or thermal effects of actually changing order.
+
+### Diagnosis and limits
+
+The [review](../lab/portable_gpu/dream_utility_review.py) splits regret
+exactly into missing the best setting and picking the wrong opened setting.
+Under four probes the new model missed the best in five blocks and misranked
+eight. The two errors can coexist. Mean absolute prediction error on the
+same recommendations fell 31.12% at four attempts and 33.91% under the
+elapsed cap. Correcting the ranking increased average regret at both caps.
+The learned order merely swapped two probes, opening exactly the grid sets
+at these budgets. The [training-only check](../lab/portable_gpu/dream_utility_screen.py)
+now rejects this redundant acquisition comparison before any new holdout.
+It assumes a fixed replay, a common order-insensitive ranker and no live
+order effects. Different sets alone cannot authorize testing or promotion.
+
+Only one of 72 held settings met all eight direct criteria in both sweeps.
+The new model found it under both caps. Four other recommendations per
+cap appeared safe on the opening alone and failed on confirmation.
+[After scoring](../lab/portable_gpu/dream_utility_bounds.py), we counted
+which metrics would all need to move to preserve every original criterion.
+With all other values frozen, perfect two-request decode could leave a
+qualifying direct option in at most seven blocks, including the existing
+one. Perfect two- and four-request decode could reach at most nine.
+This calculation supplies upper bounds without predicting feasibility.
+
+All twelve actual later HTTP children received vetoes. Only three of the
+new four-probe choices and two elapsed-cap choices even matched the
+settings of the corresponding HTTP attempt. These archived outcomes
+cannot be assigned to new nominations. Mixed first-token p95 regressed
+in eleven, mixed throughput in nine, and two-request latency p95 in
+eight against at least one control in one or both orders. The 55- and
+26-token first-token clocks individually regressed in two and three
+attempts. Of 18 primary clocks across all loads, eleven children each
+lost on at least three. Multiple clocks can share a cause. No causal
+kernel claim follows.
+
+The independent Watcher, original and G1 are unchanged. A future G2 still
+requires fresh local G1 qualification, execution evidence, both controls
+in both HTTP orders, unchanged accuracy, TTFT and throughput across loads,
+plus recovery checks. No matched vLLM comparison is available.
+
+From the restored evidence directory, run `PYTHONPATH=../IronMule python -B verify.py`.
+This recomputes all rankings and checks 360 baseline quantities independently.
+The [experience journal](../lab/portable_gpu/dream_utility_memory.py)
+binds the plan, evidence, failed conditions and follow-up to the prior
+dispatch veto. Neither the signing key nor the private database is included.
+
+## 2026-12-26 · Which path did each block take?
+
+V91 separates the outer 16-column kernel from the inner 8- or
+16-column computation. All four V90 variants share the same outer
+name and dimensions. Checking those alone cannot tell which
+specialization a short tile actually took.
+
+### Six required checks
+
+The [generator](../lab/portable_gpu/dream_dispatch_codegen.py)
+adds a private trace to separate SM86 builds. One thread in each
+block records its submission count, launch epoch, variant, width,
+expert and column range, and actual offsets. The width comes from
+the template in the helper. Empty tiles have their own record.
+The [reader](../lab/portable_gpu/dream_dispatch_trace.py) checks
+each record in order, even during graph capture when no computation
+should occur. It checks the complete output against a numerical
+reference and requires exact repeatability in logical order.
+
+The worker makes a direct call, captures the launch, then replays
+the graph normally, with rotated descriptors, with a different
+output map and with both inputs restored. Tracing is never used
+to measure speed. The four images compiled and linked offline.
+The reader checks receipts against independently supplied device
+and worker identities. This cannot attest an untrusted host.
+
+Host checks covered 2,932 dispatch and fallback cases. Sanitizers
+ran the selection logic and the generated trace statements with
+simulated coordinates for two archived V90 routing patterns. The
+simulation includes no GPU arithmetic. An independent host
+calculation checked 3,661,824 synthetic values per fixture and
+worker. One repetitive input lacks a nine-column descriptor in
+the third layer. It stays in the fault study and cannot qualify
+the device path. No new model inference ran.
+
+### Does better calibration improve the choice of checks?
+
+Twelve training mutations used one ordinary pair. Another author
+provided twelve held-out mutations for one repetitive pair. Both
+sets are artificial. They do not measure error rates in service.
+All six checks together caught 12 of 12. A per-phase histogram of
+widths caught four. The [learning replay](../lab/portable_gpu/dream_dispatch_learning.py)
+allowed two checks per case, 24 observations per method.
+
+| Diagnostic selection | Faults detected out of 12 |
+| --- | ---: |
+| Dream with history | 3 |
+| Cold UCB1 | 8 |
+| Grid | 6 |
+| Uniform expectation over 15 check pairs | 6.67 |
+
+The smoothed probabilities reduced mean Brier loss to 0.22817,
+compared with 0.24026 pooled and 0.25 at constant half. This did
+not make Dream's choices more useful. A fixed pair chosen from the
+same training rates would have caught eight. With a pooled starting
+estimate UCB1 would have caught nine. These two comparisons were
+made after observing the failure.
+
+Across 144 rotations of the challenges, direction and tie priority,
+Dream beat cold UCB1 65 times, tied 25 and lost 54. Reordering
+produces no new data. No replacement was chosen from these results.
+The [decision](../lab/portable_gpu/dream_dispatch_audit.py) retains
+all six checks for every arm. A future selection rule needs unseen
+faults and gains in both prediction quality and detection.
+
+No A6000 execution, 35B service result or paired vLLM comparison
+was added. The independent Watcher and both controls are unchanged.
+
+## 2026-12-26 · Which projection tiles can use eight columns?
+
+V90 kept the original prompt shapes after V89 rejected splitting.
+The 298-row Q4_K projection occurs with two 149-token requests.
+A thread block already knows the exact number of live columns.
+The new [generator](../lab/portable_gpu/dream_tile_codegen.py) uses
+that count directly. Empty tiles skip work. One to eight live columns
+can take the eight-column multiply. Nine to sixteen keep the wide
+path. The guard checks geometry, types, alignment and strides. It
+cannot distinguish request semantics. Both 55 and 26 stay on J8.
+
+### What compiled
+
+A two-by-two ablation combines masked or asynchronous input copies
+with fixed J16 or adaptive J8/J16 computation. Stock and the previous
+fixed J16 were compiled separately. The [build checks](../lab/portable_gpu/dream_tile_build.py)
+verified the embedded native images in the isolated workers. In
+each full SM86 Q4_K unit, all 128 original instruction streams and
+the established J8 stream stayed byte-identical. Each new J16
+stream matched its isolated kernel. No server was linked to these
+variants. The four kernels used 145, 147, 150 and 153 registers
+per thread respectively. The adaptive paths add instructions and
+branching. The shape calculation cannot tell whether they run faster.
+
+Address and undefined-behavior sanitizers checked 9,992 simulated
+blocks per wrapper across widths zero to sixteen. The six CPU host
+references matched an independent scalar calculation for 3,661,824
+values each on synthetic inputs with a measured routing pattern.
+Neither test executes CUDA arithmetic.
+
+### What failed to transfer
+
+Only two previously seen V88 diagonal pairs trained the predictor.
+Two reciprocal holdouts rejected the more detailed layer model.
+The remaining estimate was 874/1,621 after smoothing. The fresh
+study used four original Qwen3.5-35B-A3B Q4_K_M blocks on CPU.
+Three blocks exposed full expert assignments. A clean process
+matched all 24 observations including two supplied continuation
+tokens. Slot swaps and reverse-order repeats stayed stable. They
+are controls on eight distinct pairs. Two mixed pairs use 55 and
+26 whole. Neither is eligible for the new path.
+
+| Fresh copy pairs | Eligible / active descriptors | Brier loss | Constant half | Misses |
+| --- | ---: | ---: | ---: | ---: |
+| Three ordinary | 1,315 / 2,437 | 0.248432 | 0.250000 | 0 |
+| Three repetitive | 1,105 / 2,250 | 0.252237 | 0.250000 | 3 |
+
+Lower Brier loss is better. The pooled estimate beats half only
+above a rate of 3,369/6,484 per pair. Every repetitive pair
+fell below that point. Across all six pairs the narrow path could
+omit 2,420 of 9,374 logical groups of eight columns. This count
+says nothing about actual GPU routing, latency or throughput.
+
+### Equal observation budget
+
+For each of six copy pairs the [replay](../lab/portable_gpu/dream_tile_review.py)
+reveals one layer's eligible fraction. The learned and cold UCB1
+policies see only their own previous observations. Uniform search
+uses the exact expectation over 729 possible paths. Grid cycles
+through layers zero to two. Every policy has six queries and zero
+GPU time. Costs in seconds and real GPU optimization were not tested.
+
+| Policy | Ordinary | Repetitive |
+| --- | ---: | ---: |
+| Dream with history | 0.54568 | 0.49683 |
+| Cold UCB1 | 0.54568 | 0.49683 |
+| Grid | 0.54568 | 0.48989 |
+| Uniform expectation | 0.53906 | 0.48946 |
+
+The learned and cold policies both chose 0, 1, 2, 0, 2, 1.
+They agreed under all 36 within-family reorderings. Replaying
+the rejected layer prior instead beat cold UCB1 on 14 orders
+and lost on 22. This post-hoc check adds no new observations.
+The [selection check](../lab/portable_gpu/dream_tile_transfer.py)
+returns no candidate and retains the qualified parent. It requires
+both folds to be valid before scoring. The original one-use study
+is sealed. No deployment, lease or score change is authorized.
+
+## 2026-12-26 · Where does splitting a prompt change the result?
+
+### One layer at a time
+
+V89 tested the first four original Qwen3.5-35B-A3B Q4_K_M blocks
+on CPU. Two record lookups and two held-out copy prompts each
+had 55 tokens. For each, the worker used a full call, 26 then 29
+tokens and 29 then 26. Two different 26-token questions stayed
+whole. The two next tokens were supplied. This is a numerical
+test with no service timing or free answer scoring.
+
+For each of three recurrent blocks a bit permits the native
+Q5_K expert down projection to switch to tiled arithmetic when
+at least eight tokens choose an expert. Clearing the bit uses the
+standard vector fallback. Both CPU workers must agree with the
+actual ordered expert IDs. All eight masks ran on all three
+long-prompt geometries. The short controls used the two extremes.
+Every case ran in one slot, in the other slot and once more in
+reverse order. The 42 unmodified observations matched their
+counterparts among 300 instrumented observations.
+
+The observer compares rows by absolute token index, including
+the recurrent inputs, state transitions, expert ranks, cache
+writes, last prompt distribution and two forced steps. At each
+cut both recurrent state and convolution history must carry over
+exactly. A split's intermediate output has no unsplit counterpart.
+Observation order is by block, stage and token. It cannot determine
+a causal order among parallel branches.
+
+| Input | First changed token, 1-based | Changed dispatches, 26 then 29 | Changed dispatches, 29 then 26 |
+| --- | ---: | ---: | ---: |
+| Record lookup 1 | 11 | 114 | 103 |
+| Record lookup 2 | 11 | 107 | 87 |
+| Number copy | 1 | 184 | 205 |
+| Repeated number copy | 1 | 331 | 360 |
+
+In all eight comparisons the first measured change was in the
+first block's expert down projection. Earlier observed inputs and
+the ordered expert IDs agreed. The changed first-block ranks
+matched the dispatch changes exactly. Disabling only that block's
+tiled arithmetic on both sides restored the first block. Across
+the 144 single-layer toggles, all 11,148 changed dispatch decisions
+agreed with the changed output ranks at the affected projection.
+Each toggle held the other two settings fixed. These contrasts
+reuse inputs and are not independent samples.
+
+Only disabling all three layers reconciled the complete measured
+paths on both sides of each cut. It also changed the intact control,
+including distributions of the two uncut short questions. **No
+split reproduced the unmodified full path** in any of the eight
+comparisons. The top token did not distinguish full and split at
+any matched setting. The stock distribution changed at prompt end
+in all eight and at both forced steps on the repeated-number input.
+
+### Forecast and counterexample
+
+Dream reconstructed dispatch changes at 3 × 55 × 8 positions for
+each of two distinct V88 inputs. It withheld one entire prompt
+at a time and evaluated five partitions, ranging from one shared
+rate to a rate for each layer, token and rank. Each estimate adds
+one success and one failure. Among rules beating the pooled rate
+on both folds, the smallest worst-fold Brier loss selected layer
+and token position. This forecast concerns a dispatch change.
+It does not predict a speedup.
+
+| Held-out inputs | Cut after | Chosen | Pooled | Predict no change |
+| --- | ---: | ---: | ---: | ---: |
+| Record lookups | 26 | 0.066409 | 0.076913 | 0.083712 |
+| Record lookups | 29 | 0.059086 | 0.066797 | 0.071970 |
+| Copies | 26 | 0.168851 | 0.172849 | 0.195076 |
+| Copies | 29 | 0.181603 | 0.189165 | 0.214015 |
+
+Lower is better. All four prespecified group comparisons passed.
+The subsequent individual check found a loss on the first copy
+at 26, with 0.12588 against 0.12488 pooled. The journal keeps
+both results and blocks per-request transfer. Four long prompts
+provide little evidence about other inputs or hardware.
+
+### Equal counts and the original controls
+
+Each replay policy received stock and two additional settings,
+including full and split runs, both slots and the reverse repeat.
+Dream disabled the layer with the most prior switches, then all
+three. Grid sampled masks 0 and 1. Coordinate descent sampled 6
+and 4. With matched settings on both sides, Dream and grid found
+agreement in eight cases, coordinate descent in zero and uniform
+search in an expected 16/7 across the 21 possible subsets.
+Against the original intact path **every method scored zero**.
+The budget matches observations only. GPU cost and time were not
+measured here.
+
+### Implications for G2
+
+A separate retrospective check of all twelve archived A6000
+profiles found the two 55/26 tails used intact calls. The routed
+Q4_K matrix projection accounted for 34.68% and 35.14% of summed
+prompt kernel durations there, and 29.94% to 30.06% in the
+two- and four-client copy panels. These shares do not measure
+wall time, exclusive execution or potential savings. Preserve the
+intact call shapes and require device-specific evidence before
+using a new kernel. The independent Watcher, service and thresholds
+are unchanged. There is no fresh 35B benchmark, matched vLLM run
+or G2 qualification.
+
+## Letting workers claim more rows
+
+On 28 December 2026 Dream investigated four previous losses in the
+paired projection. Two could not be fixed by eliminating waiting on
+each worker at its recorded compute charge. V387–396 keeps the same
+two inner arithmetic families and varies three factors. They are the
+reuse preference, 16 versus 64 output rows per group, and fixed
+interleaving versus a shared cursor after the initial assignments.
+Each worker owns whole rows. Guards and row masks catch omissions,
+duplicates and unexecuted specializations.
+
+The C++20 AVX-512 programs ran inside a restricted CPU worker on
+real data from four 35B blocks, on two CPUs. Across the two panels
+each program matched the original on 39,915,520 output values. Both
+orders and the two independent controls contributed 5,376 timed
+windows. Every one of 2,706 deliberately damaged records was rejected.
+The best pass counts at 4096 to 2048 and 2048 to 4096 were 62/64
+and 47/48 in training and again on new prompts. Those counts are
+descriptive maxima. Neither projection had a nominee before the
+forward panel, and none was selected from that panel.
+
+| Matched row pairs | Fixed wins | Pull wins | Recovered | Lost | Median change in margin |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Training, 448 | 423 | 419 | 21 | 25 | +0.067 pp |
+| Unseen, 448 | 414 | 413 | 29 | 30 | +0.543 pp |
+
+A win here is one bracketed call. Positive median changes occurred
+in 21 of 32 predeclared groups. Forecasting the direction on new
+inputs worked on 222/448 margins with 115 harmful positive forecasts.
+Mean absolute margin error was 0.11550 versus 0.11415 for predicting
+zero change. Tail prediction got 266 signs right, but neither a shorter
+tail nor the number of row transfers identifies the cause of a loss.
+
+A separate [Dream replay](GENERATIONS.md#replaying-the-row-assignment-study)
+holds the eight forward groups out of training. One layer-level
+response received a stricter veto, no existing veto was relaxed.
+Across 4,256 factorial contrasts, all seven effects remain unresolved.
+The prior registered lookahead search still had lower decision loss
+than the full-history policy. No promotion, GPU result or change to
+the service. The next open question is how much of a staggered
+client's wait is caused by earlier native work on its critical path.
+
+## Separating waiting from work
+
+V397–402 used the first four real Qwen3.5-35B-A3B blocks with the full
+output head on CPU. Each request generated two greedy tokens.
+Twenty workloads included delayed releases, reversals, additional inputs,
+and six unchanged M positions per workload. M is the grouped CPU projection.
+A, B and AA in both orders all ran M. Independent stock and M accuracy
+captures preceded timed observations. Exact input, output and logit
+identity held within each workload. The six timed positions cover
+936 client paths, 840 native calls and 1,872 tokens. All 33 isolated
+processes completed. Every selected elapsed interval reconciled.
+
+Times below are medians across six positions, in ms. The two delivery
+columns use the maximum per wave, equal to nearest-rank p95 at these
+sizes. Admission and native work describe the later cohort. The last
+column counts native work in the wait for admission.
+
+| Requests | Offset | First | Last | Admission wait | Native in wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 55 and 55 | 0 | 586.91 | 656.53 | — | — |
+| 55 and 26 | 0 | 518.07 | 589.59 | — | — |
+| 26 and 55 | 0 | 505.86 | 576.50 | — | — |
+| Four | 0 | 901.07 | 1,016.04 | — | — |
+| Eight | 0 | 1,818.75 | 2,096.72 | — | — |
+| Mixed sixteen | 0 | 3,587.66 | 3,918.27 | — | — |
+| 7+9 | 30 | 3,351.74 | 3,814.67 | 1,429.08 | 1,421.77 |
+| 10+6 | 47 | 3,521.38 | 3,966.49 | 2,139.30 | 2,128.00 |
+| 2+14 | 76 | 3,426.39 | 3,808.93 | 429.43 | 427.03 |
+| New 5+11 | 53 | 3,666.48 | 4,100.62 | 1,234.83 | 1,229.09 |
+| New 9+7 | 91 | 3,585.37 | 4,017.21 | 1,932.40 | 1,922.83 |
+
+Across eight matched layout contrasts, 95 of 176 full logit digests
+differed. One of 88 paired outputs changed in stock itself. The tenth
+input (55 tokens) produced 235013 then 13845 in the immediate group,
+and 235013 then 235013 at 10+6. This is a sensitivity observation.
+Several aspects of batching changed at once. No alternative plan qualified.
+
+With identical code, one workload appeared faster than both controls on
+worst TTFT in both directions. Nine switched from faster than both to
+slower than both or the reverse. All observations stayed in the report.
+No labels, thresholds or serving choices were inferred from these timings.
+The independent checks rejected 2,275 altered traces.
+See [accounting](INFERENCE_PROFILE.md#measuring-staggered-arrivals) and
+[offline forecasts](GENERATIONS.md#previewing-staggered-arrivals).
+
+## One request, two answers
+
+V409 revisited [the arrival experiment](#separating-waiting-from-work)
+on the first four CPU blocks of Qwen3.5-35B-A3B Q4_K_M with the output
+head. No weights, token selection or thresholds were adjusted. The
+first comparison uses the unmodified engine with two workers. Forty
+isolated processes covered 568 request paths, 473 native calls and
+two freely chosen greedy tokens per request. At each position the
+initial state was reconstructed. The interventions used both control
+orders, A/B/AA and B/A/AA, and checked restoration.
+
+* The same 55-token request (index 9) appeared in a wave of 16 and
+  in a wave split 10+6. With both decode layouts in each context,
+  the second token was 13845 after paired prefill and 235013 after
+  separate prefill. The first token was always 235013. In all four
+  contrasts 248,319 of 248,320 first-step scores differed.
+* Changing the decode split alone or preparing the other request
+  separately did not switch this choice. The 59- and 73-token controls
+  kept their choices despite different scores. This is a local effect
+  of grouping on one request. It does not identify a general GPU cause.
+* Dream selected pairs (9,13) and (4,9). Reducing to two streams
+  reproduced the choices and first-step vectors in eight checks.
+  The second vectors differed in all eight. Use this shorter test to
+  reproduce a decision only.
+
+The follow-up used five pairs of 55-token inputs (nine distinct
+requests), both slot placements, ten isolated processes and three
+greedy tokens per client. Sixty runs used the original library and
+240 used the rebuilt V88 reader. Each run used its own previous
+choice for the next step. The table counts pairs matching **both**
+placements against a reference, including both clients and all steps.
+
+| Paired arithmetic | Same tokens as separate | Same full output vectors as separate | Same traced path as separate | Same tokens as original pair |
+|---|---:|---:|---:|---:|
+| Original | 3/5 | 0/5 | 0/5 | 5/5 |
+| Expert change | 5/5 | 3/5 | 0/5 | 3/5 |
+| Router change | 3/5 | 0/5 | 0/5 | 5/5 |
+| Both | 5/5 | 5/5 | 5/5 | 3/5 |
+
+The changed request is shared by the first two pairs. Its separate
+trajectory was 235013, 235013, 1874. Its original joint trajectory
+was 235013, 13845, 19420. The expert intervention partitions Q5_K
+down projections in the first three blocks. The router intervention
+changes the final two-output F32 path, specific to this excerpt.
+Neither reference can replace the other. No method matched both
+traces across the panel. There is no performance, accuracy, GPU
+or serving qualification here.
+
+## Moving Q4 coefficients
+
+On 28 December 2026 the lab used an [archived A6000 time breakdown](INFERENCE_PROFILE.md#bounding-the-value-of-a-matrix-change)
+to choose the fused J=8 Q4_K × DS4 path for a bounded experiment.
+Qwen3.5-35B-A3B Q4_K_M was the source workload. The scope was one
+specialized matrix kernel, with eight blocks of 256 inputs each,
+128 output rows split between gate and up, and one to eight live
+columns. The lab compiled SM86 code locally. It did not run this
+code on an A6000.
+
+The first design used a complete crossover. L converts sixteen scalar
+reads of the activation operand into four cooperative matrix reads.
+The solver deduced the provider bits from all 128 consumer words
+and checked all 120 permutations. X widens the weight coefficients
+after the same half rounding, at the producer. Y moves the activation
+headers and widens their coefficients. The last two trade repeated
+conversions for extra shared data.
+
+| Image | K instruction sites | Registers | Shared bytes | Modeled extra bank rounds | Additional K branches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V293 control | 358 | 90 | 24,864 | 32 | 0 |
+| L | 345 | 114 | 24,864 | 32 | 0 |
+| X | 339 | 82 | 28,960 | 64 | 0 |
+| Y | 356 | 89 | 25,376 | 292 | 2 |
+| LX | 326 | 96 | 28,960 | 64 | 0 |
+| LY | 346 | 103 | 25,376 | 292 | 2 |
+| XY | 337 | 96 | 29,472 | 324 | 2 |
+| LXY | 327 | 109 | 29,472 | 324 | 2 |
+
+The predicted minimum was LXY. It missed LX by one instruction site
+and used thirteen more registers. Every Y version introduced two
+branches. The lab stopped that route. It retained LX for the shortest
+loop and X for the lowest register count on straight paths. These
+are separate objectives.
+
+For both parents, Dream searched the three low row bits while keeping
+pairs of lanes together and preserving gate and up. Two of six layouts
+removed the 64 modeled extra rounds. The tie breaker moved eight rows
+per warp instead of twelve. M applies this change. B asks the compiler
+for a three-block register envelope. In the archived B sources the
+new declaration followed the pre-existing single-block annotation.
+The PTX contains one effective minimum of three. Keep these sources
+as diagnostics only. Any future device-bound source must carry one
+unambiguous annotation and be verified independently.
+
+| Image | K sites | Registers | Local store / load sites | Modeled extra bank rounds |
+| --- | ---: | ---: | ---: | ---: |
+| LXM | 326 | 96 | 0 / 0 | 0 |
+| LXB | 358 | 80 | 1 / 3 | Unverified |
+| LXMB | 373 | 80 | 1 / 3 | Unverified |
+| XM | 339 | 82 | 0 / 0 | 0 |
+| XB | 367 | 80 | 0 / 0 | 64 |
+| XMB | 379 | 80 | 0 / 0 | 0 |
+
+B reached 80 registers in every case. The two spills block those
+paths. On X the compiler instead repeated address calculations
+inside K. XMB missed its instruction budget by 34 sites.
+LXM and XM both retain 850 modeled shared wavefronts before conflicts
+versus 690 for the original control. The address model groups accesses
+in 128-byte chunks across 32 banks and collapses broadcasts. Measured
+occupancy, cache behavior, kernel time and service benefit remain open.
+
+### Independent checks and limitations
+
+All 13 new offline builds preserved the 128 original SM86 entries.
+Each added one verified entry in a separate object. The older V293
+control was reused from its byte-checked archive. For the eight straight
+images without local spills, the CPU address model also checked 27
+synthetic descriptors, all 256 threads and all eight depths. Each
+image exercised 49,152 header reads, 224,256 vector requests and 108 ID
+words. Inactive columns, null descriptors, gate selection, both halves
+of pointers and 32-bit carries were checked. This is finite address
+coverage. It cannot establish device visibility, runtime inputs,
+coalescing, races, driver behavior or performance.
+
+Six isolated processes used a real four-block CPU excerpt with its
+output head. They ran A B AA and B A AA, where B captured internal
+inputs. There were 14 synthetic prompts per process, with pairs of
+55, 26, 37, 61, 29 and 57 tokens and single prompts of 55 and 26.
+All 84 output fingerprints agreed with their controls. Two independent
+captures yielded identical private tensors. This supplied 24 new tiles.
+An overlapping 48-tile tail checked the prior oracle.
+
+The separate C++20 model used checked bounds, undefined behavior
+instrumentation and explicit rounding. Each of 12 isolated replays
+matched all 886,784 expected 32-bit values across 72 CPU-derived
+and 24 synthetic tiles, including partial columns and both contraction
+policies. These replays cover eight original placements and four
+address layouts with repeated controls. B-only changes share a logical
+layout. An initial build of the second checker stopped on three unused
+helper definitions. Removing those exact definitions let the unchanged
+warning policy pass before any run. The failed compilation is retained.
+
+The checks rejected 208 edits to parsed operations and 728 edits to
+records and input bindings. Static interventions, CPU projections and
+the model excerpt provide no GPU token or end-to-end performance result.
+No new generation, run-time configuration or training reward follows.
+The A6000 service comparison with vLLM still lacks a matched run.
+
+## Reusing equal input rows
+
+On 28 December 2026 the lab tested whether one quantized matrix product
+could be skipped for an input repeated within a single request. A
+four-block Qwen3.5-35B-A3B Q4_K_M excerpt with the original output head
+ran on two CPU threads. These were real CPU executions with constructed
+inputs. The 35B service and the RTX A6000 did not run.
+
+### Discovery and code generation
+
+In V424 the first eligible 2048 × 8192 Q8_0 operation had 37, 42
+and 51 distinct rows in three 55 + 55 workloads, counting each request
+separately. Later projections needed all 110. Identical prefixes in
+different requests do not create an opportunity here. The discovery
+covered twelve tasks and 84 cold observations. Each candidate key must
+pass a comparison of all 2,176 bytes including scales.
+
+[The planner](../ironmule/row_rewrite.py) searches where to store the
+representatives and in which direction to expand them. A compact
+left-to-right expansion can destroy inputs still needed by later rows.
+All 1,155 partitions through seven positions were checked. The selected
+traversals feed a [C++ generator](../lab/portable_gpu/dream_equal425_ir.py)
+with two lookup methods and two load orders. The eight programs retain
+the V342 accumulation order, signed-byte exception and dispatch guard.
+If a whole six-column tile cannot be removed, the previous arithmetic
+runs and pays the detection cost. No content crosses a request boundary.
+
+### Predicting the local result
+
+The standalone experiment used direct arithmetic, full logits and
+generated token checks. Adversarial inputs covered equal bucket keys,
+late differences, signed zero, scale bytes, all equal rows, tails and
+the exceptional signed byte. A namespace supervisor separated release
+and checked builds from the service. Program 1, a linear scan with
+first-occurrence output slots and preloaded input, was nominated on
+eight tasks before looking at eight confirmation tasks. It beat the
+stronger control 48/48 times in each panel. Its median saving on the
+fresh panel was 65.01% for this projection alone. Programs 3 and 8
+each missed a confirmation comparison. They remain in the record.
+
+The two panels contain 2,304 timed operator calls in all. A replay
+purchase pays for 18 calls including the two controls in both orders
+and three repetitions. All methods have the same maximum of three
+purchases and the same per-task elapsed time budget. The training-only
+fixed policy makes one choice. The random comparison enumerates every
+ordered three-program sample without replacement. That is 336 orders
+per task, drawn from the same measured table. The other policies see
+only purchased outcomes. These are replay costs. They exclude common
+compilation, startup and validation costs.
+
+| Method | Hits / paths | Mean ms to first local hit | Mean regret in percentage points | s per hit including history |
+| --- | ---: | ---: | ---: | ---: |
+| Dream | 8/8 | 458.68 | 0.126 | 4.564 |
+| A | 8/8 | 467.65 | 0.062 | 2.548 |
+| B | 8/8 | 467.16 | 0.081 | 3.419 |
+| Coverage | 8/8 | 466.93 | 0.058 | 4.548 |
+| Plan | 8/8 | 497.17 | 0.138 | 4.548 |
+| One | 8/8 | 497.17 | 0.138 | 4.567 |
+| Fixed | 8/8 | 471.96 | 1.176 | 3.605 |
+| Cold | 8/8 | 481.86 | 0.111 | 1.434 |
+| Grid | 8/8 | 481.86 | 0.111 | 1.434 |
+| Coordinate | 8/8 | 481.86 | 0.128 | 1.437 |
+| Random | 2688/2688 | 485.73 | 0.212 | 1.434 |
+
+The recursive CPU model trained on 64 real task-program combinations
+and was restored from sealed bytes before confirmation. Inputs to the
+predictor included volume, number of requests and tail padding. The
+full history found early hits, but grid search had lower regret. The
+data did not support promoting the learned search over all alternatives.
+See `learning427.json` and `paths427.z` in the evidence directory.
+
+### Cold engine transfer
+
+The treatment adds just the new first operation to the earlier V355
+research bundle. The references are M (`off`), M with dense or
+sparse changes, M with measurement hooks (`shadow`), V355 (`both`)
+and V355 with the same detector but every row multiplied (`sham`).
+A and AA are two executions of the same reference. Every comparison
+uses both A → B → AA and B → A → AA. Each task repeats the six
+references three times with balanced positions. Each cold run generates
+two tokens per request. All 30 preflight workers checked 288 windows
+against stock and the predecessors before any of the 36 timing workers
+started. The timing panel has 1,728 observations in 576 directional
+comparisons. The held inputs were disjoint from the captured history
+by hashes, with no claim about semantic novelty.
+
+The first attempts to parse the preflight header and partition clocks
+stopped with errors. After the workers had exited we matched the header
+to V428's 1,159-file manifest instead of V426's 1,158 files. The
+diagnostic exposure reader expected grouped-parent counters even on
+298-row calls. The earlier V337 verifier requires six such operations
+through 128 rows and none above. The reader now verifies that distinction
+in both CPU and wall ledgers. All 36 calls at 298 rows retain the fallback
+cost inside the full prefill. The verified V429 clocks, controls and
+gates did not change. A separate export failed its round trip until
+immutable per-slot snapshots were serialized as JSON arrays. The new
+regression checks compare the complete restored structure. No measurement
+was repeated.
+
+The time check includes prefill, every slot, median, p95, maxima
+and the entire engine span. The full check also requires CPU and
+outer-clock gains and actual work eliminated. Each value compares
+with the faster A or AA for that same metric. Positive savings mean
+less time. The three percentage columns before the last are medians
+of paired ratios. The final column is the worst individual first-token
+or completion ratio. No favorable subset can replace the full result.
+
+| Task | Reference | Time | Full | Both orders | Wall | p95 first | p95 completion | Worst slot |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| all | off | 83/96 | 76/96 | 33/48 | +13.70% | +16.08% | +13.70% | -33.51% |
+| all | both | 41/96 | 37/96 | 12/48 | +0.34% | +0.54% | +0.34% | -62.90% |
+| all | sham | 39/96 | 38/96 | 8/48 | +0.17% | +0.69% | +0.17% | -44.80% |
+| 55 + 55 | both | 11/18 | 10/18 | 4/9 | +0.68% | +0.94% | +0.68% | -9.92% |
+| 55 and 26 | both | 7/12 | 7/12 | 2/6 | +0.46% | +0.69% | +0.46% | -16.61% |
+| 26 | both | 0/6 | 0/6 | 0/3 | -1.29% | -1.64% | -1.29% | -47.80% |
+| 149 | both | 5/6 | 5/6 | 2/3 | +2.32% | +2.54% | +2.32% | -4.30% |
+| four | both | 0/6 | 0/6 | 0/3 | -0.12% | -0.43% | -0.12% | -62.90% |
+| eight | both | 2/6 | 2/6 | 0/3 | +2.01% | +2.02% | +2.01% | -37.48% |
+| sixteen | both | 0/6 | 0/6 | 0/3 | -1.83% | -1.54% | -1.84% | -10.45% |
+| unseen sixteen | both | 2/6 | 2/6 | 0/3 | +0.75% | +0.73% | +0.75% | -10.53% |
+| other shapes | both | 11/24 | 11/24 | 4/12 | +0.07% | +0.70% | +0.07% | -22.05% |
+| unique IDs | both | 3/6 | 0/6 | 0/3 | +0.60% | +0.43% | +0.60% | -3.21% |
+
+The preregistered wall saving on the three natural 55 pairs was
++2.97% against V355. The measured median was +0.68%.
+Summing each faster reference time gives 10,315.410 ms across the
+18 directions. B totaled 10,355.535 ms. The pooled loss despite the
+median saving reflects the larger losses on some runs. The forecast
+assumed that all other work stayed constant. See the
+[exposure limits](INFERENCE_PROFILE.md#separating-a-local-saving-from-an-engine-loss).
+No bundle entered serving and no hardware authorization was inherited.
+
+### Replaying the evidence
+
+Set PYTHONPATH to the matching extracted IronMule source. From the
+evidence directory run `python -B verify.py` to rebuild the lesson.
+The optional V77 evidence ZIP and V88 update ZIP also bind the older
+external records. The verifier checks 231 inputs and rejects
+truncation of each one. The private key, weights, activations and
+binary archive remain outside the export.
+
+To reproduce only the slot and time accounting from the separate
+portable export, use the matching source and the expected digest.
+
+```sh
+python -B -m ironmule_cli dream --engine-check IronMule-V431-Engine.json --sha256 7fdbd8e37753f299c40dccd0256eec3e5e7c3e944df9bc8eee2ff31566f9756c
+```
+
+Inside the update the same file is named `engine430.json`. The
+command rejects partial, noncanonical and altered data. A file and
+a matching digest alone cannot prove execution, accuracy or hardware
+identity. This read-only command cannot train, activate or rent.
+
+## Exchanging rounded coefficients
+
+The V432–439 experiment targets the Q4_K up/gate projection on SM86
+in the [profiled prompt windows](INFERENCE_PROFILE.md#which-expert-calls-a-change-can-reach).
+The first question was whether all eight warps can keep the rounded
+coefficients in registers until use. A second question was whether
+the loading lane can be chosen from the demands of the consumer.
+
+For each of 120 five-bit permutations, check the two adjacent header
+readers per row. Of these, 24 keep that pairing. The solver computes
+the inverse mapping for each consumer. It checks all 8,192 logical
+coefficient deliveries and chooses by consumer expression cost before
+producer cost. The new source lane for each group is the union of
+lane bits 2–4, the selected row half in bit 1 and the high group bit.
+The two right operand loaders use matrix reads (lxm) or scalar word
+reads (xm). The suffix s1 changes the header assignment while keeping
+shared floats. The suffix f sends two floats, h sends their rounded
+half pair in one 32-bit shuffle. Zero and one distinguish the original
+and synthesized header assignment. A name without a suffix is the
+archived direct control.
+
+| Route | Registers | K sites | Shared groups | SHFL | Index sites | Widen before and after |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| lxm | 96 | 326 | 850 | 0 | 0 | 8 + 32 |
+| lxms1 | 96 | 326 | 850 | 0 | 0 | 8 + 32 |
+| lxmf0 | 106 | 351 | 530 | 32 | 8 | 0 + 40 |
+| lxmf1 | 109 | 351 | 530 | 32 | 4 | 0 + 40 |
+| lxmh0 | 104 | 359 | 530 | 16 | 8 | 0 + 64 |
+| lxmh1 | 103 | 359 | 530 | 16 | 4 | 0 + 64 |
+| xm | 82 | 339 | 850 | 0 | 0 | 8 + 32 |
+| xms1 | 82 | 339 | 850 | 0 | 0 | 8 + 32 |
+| xmf0 | 93 | 361 | 530 | 32 | 8 | 0 + 40 |
+| xmf1 | 93 | 361 | 530 | 32 | 4 | 0 + 40 |
+| xmh0 | 96 | 371 | 530 | 16 | 8 | 0 + 64 |
+| xmh1 | 96 | 371 | 530 | 16 | 4 | 0 + 64 |
+
+K sites count the backward branch and its target. A shared group is a
+round in a model of bank service for one block per K iteration. Index
+sites are the union of register slices for the shuffle sources, without
+S2R, counted once each. The two widening counts are separated by the
+first barrier as registered before compilation. All variants reserve
+28,960 bytes to isolate the data path. Extra modeled bank rounds were
+zero. An instruction, a bank round and a cycle are different units.
+
+The original coefficients required 64 modeled write groups and 256 read
+groups. The register transports eliminate these groups. They introduce
+16 or 32 shuffle sites and increase both the register count and loop
+length. Changing the assignment alone cuts the shuffle index slice from
+eight to four sites before the loop. The per-iteration site count stays
+the same in all four contrasts. The full record preserves three crossed
+factorial comparisons. No time-based preference follows from these counts.
+
+Of 54 predeclared structural forecasts, 46 held. The four f variants all
+moved eight coefficient expansions past the visibility barrier, still
+before sending the floats. That produced eight errors across the
+before/after counters. The packed h variants widened at the receiver.
+With the matrix right loader fixed, the predeclared minimum-register
+rule retains lxmh1 as the input for a separate experiment. It uses
+103 registers versus 96 for lxm. It does not replace a runtime setting.
+
+### How these checks can fail
+
+Each of the two controls and ten generated programs had a checked C++20
+projection of 96 CPU-derived or synthetic tiles. All 886,784 FP32 values
+per projection matched the two-rounding oracle byte for byte. The ten
+new objects retained the 128 pre-existing CUDA entries. Each new
+specialization has one entry and one declared launch bound. There were
+105 isolated workers including the arithmetic checks, compiler stages
+and disassembly. No CUDA kernel was run.
+
+The first static reader rejected ten programs. Two remapped controls
+exposed a reversed Boolean expression in the integer address model.
+The current model checks all 256 immediate truth tables in vendor
+operand order, including 0xf8. All eight address records previously
+closed by V421 reproduce under the corrected integer interpretation.
+The compiler also interleaved header operations with the integer dot
+products. Two programs completed register arithmetic after the last
+barrier. The updated reader follows both header parities throughout K,
+checks the actual predicate and exit depth, and rejects any memory
+operation after retirement. The two zero-register words from CS2R
+matter for the K counter. No program was rebuilt to obtain a pass.
+
+For each program a finite address replay checks 27,648 symbolic outputs
+over 108 descriptors. The second panel uses in-range, reverse-ordered
+IDs. The model traces the gate and up accumulators through the selected
+SwiGLU path to the masked store, including address carries. It does
+not execute activation arithmetic on a GPU. All 272 post-parse faults
+were rejected. These include an incorrect carrier, a wrong peer, a
+truncated shuffle, swapped operands, an incorrect activation or index
+scale, and duplicate or missing output IDs. The full acceptance gates
+for device tests, scheduling, token identity and promotion are unchanged.
+
+### A controlled next step
+
+The old pitch includes space for coefficients. Reuse an independently
+checked uniform schedule and search aligned pitches and vector permutations
+without this space. For the two-buffer grammar there are 11,365,513 paths
+through 146 states. A pending group can exist in seven of the eight
+computations. An issue/commit/wait schedule still needs a CTA barrier
+to make data visible and another ordering edge before overwrite.
+Combining these duties is only a hypothesis about performance.
+
+The compact layout maps vector v to v XOR the low three row bits. Two
+buffers plus output IDs need 37,408 bytes for J8 and 42,048 for J16,
+versus 41,504 and 46,144 with an affine 36-word pitch. The model checks
+every active width and each inactive right-vector source. The draft
+initially treated a scale column as a row. Its own first test rejected
+the result. The revised check uses the native 16 by 8 lane mapping.
+Fourteen planned variants and seventeen paired contrasts distinguish
+the effects of footprint, rotation, prefetch and fences. None of those
+fourteen timings has been observed.
+
+## Overlapping the next expert tile
+
+On 28 December 2026 Dream extended the verified coefficient path with a
+uniform staging program. The local offline compiler produced 14 SM86
+bodies including two equal-body pairs with different launch allocations.
+The experiment used the unchanged 128 neighboring sections as an integrity
+check. Fourteen launch paths correspond to 12 distinct code sections.
+No CUDA kernel ran on a GPU.
+
+The first host projection reversed the two output banks. All fourteen
+comparisons failed. Six of those failures were predicted before their
+runs. Only the CPU projection was corrected. The original source,
+all failed responses' digests and the unchanged oracle remain linked.
+The host launch harness recorded 2,746 specializations and 7,264 fallbacks
+in 10,010 dispatch cases. It intercepted driver calls and measured no
+serving frequency or device speed.
+
+The PTX and physical instruction interpreters check the same 96 inputs
+over 56 partitions per interpreter. These are the earlier 72 CPU-derived
+and 24 synthetic cases. Width sixteen reuses columns in a predetermined
+permutation. Each interpreter reproduced 7,776,256 FP32 values before
+activation. Their numerical primitives are shared. They are correlated
+checks on different representations. A symbolic pass followed the rounded
+coefficients, shuffle index, ordered terms, activation tree, output row
+and both pointer carries through 36 store paths. Hardware exponential,
+reciprocal and denormal behavior is untested.
+
+The table reports static resources and host-modeled instruction work.
+A K warp site is a visited instruction with at least one active lane in a
+warp, summed across the whole reduction per nonempty 256-thread block.
+Waves count modeled shared groups per step with exact broadcasts joined
+and 32 four-byte banks. Header timing refers only to the instruction
+position relative to the copy wait. The block cap assumes 1,536 threads,
+65,536 registers rounded in units of 256 per warp, and 100 KiB of shared
+space including 1 KiB of overhead per block. It is an upper bound.
+
+| Width | Layout | Copy plan | Shared B | Regs | Block cap | Barriers | Matrix ops in windows | K warp sites | Waves | Header |
+| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| 8 | linear | direct | 20768 | 104 | 2 | 16 | 0 | 22600 | 530 | before |
+| 8 | linear | reserve | 41504 | 104 | 2 | 16 | 0 | 22600 | 530 | before |
+| 8 | linear | rotate | 41504 | 104 | 2 | 16 | 0 | 24088 | 546 | before |
+| 8 | linear | ahead | 41504 | 99 | 2 | 16 | 56 | 24117 | 530 | before |
+| 8 | linear | merged | 41504 | 104 | 2 | 8 | 56 | 24053 | 530 | before |
+| 8 | xor | direct | 18720 | 104 | 2 | 16 | 0 | 22728 | 530 | before |
+| 8 | xor | reserve | 37408 | 104 | 2 | 16 | 0 | 22728 | 530 | before |
+| 8 | xor | rotate | 37408 | 104 | 2 | 16 | 0 | 24088 | 546 | before |
+| 8 | xor | ahead | 37408 | 100 | 2 | 16 | 56 | 23733 | 530 | after |
+| 8 | xor | merged | 37408 | 104 | 2 | 8 | 56 | 23733 | 530 | after |
+| 16 | linear | direct | 23104 | 148 | 1 | 16 | 0 | 34184 | 804 | before |
+| 16 | linear | merged | 46144 | 146 | 1 | 8 | 112 | 35773 | 804 | after |
+| 16 | xor | direct | 21056 | 146 | 1 | 16 | 0 | 34312 | 804 | before |
+| 16 | xor | merged | 42048 | 145 | 1 | 8 | 112 | 35597 | 804 | before |
+
+Direct uses one buffer. Reserve adds unused space. Rotate alternates
+buffers without an early copy. Ahead issues the next transfer before the
+current matrix work. Merged coalesces the two barriers when ordered reuse
+permits it. The analysis retains all 17 registered contrasts and five
+differences of effects between linear and XOR layouts. Width sixteen
+combines several changes, so it cannot identify their separate effects.
+
+Both rotate paths reloaded two scale words per lane and step, adding 4,096
+requests per block. The XOR case confirmed the diagnosis made on the
+linear case. Their arithmetic agreed and their counter checks failed.
+Of 126 structural obligations, 124 matched. Checks cover 8 PTX and 17
+physical interpreter faults, 298 operand changes, 70 shifted lane counts
+and 48 altered copy or prefix operands. None of these are independent
+speed trials.
+
+Across the original input partitions, merged increased total active
+warp sites relative to direct by 7.542% and 5.713% at width eight and
+5.725% and 4.902% at width sixteen, linear then XOR. This includes fill
+and drain. There was no observed local-memory instruction or declared PTX
+local storage. The wider paths used 145 to 148 registers. Holding the
+other constraints fixed, a second block would require at most 128.
+The next compiler questions concern shorter fragment lifetimes at width
+sixteen and a fixed two-step schedule at width eight. Neither is a
+device selection. The immediate priority is the measured native CPU
+residual in the paired run.
+
+## Following both CPU workers
+
+On 28 December 2026 Dream investigated the residual left by the V431
+projection. The test used the first four real Qwen3.5-35B-A3B Q4_K_M
+blocks with the original output head on two local CPU workers. Each
+request produced two tokens. No A6000, full 35B service or matched vLLM
+run took place in this study.
+
+### Evidence and controls
+
+The instrumented build added one trace stream per CPU worker to the graph
+runner and existing OpenMP synchronization. Both original links reproduced
+byte for byte. The first technical stock capture failed because the host
+rejected normal diagnostic output. Its payload was lost. The log remains
+as an incomplete attempt. A separate setup assertion and the unpublished
+reader check failed before the panel. None contributed speed evidence.
+A complete 33-wave technical check and a 160-wave preflight followed.
+The latter compared the stock library, the V425 parent, a checked build
+and the release observer. The changed units in the checked build used
+sanitizers. Every worker stayed in an isolated process.
+
+The study kept 70 new prompts after excluding 758 earlier hashes.
+We registered 16 cases, nine for discovery and seven held out. They
+include the 55+55 repeats, 55+26 and 26+55, unseen lengths, 64+64
+and 65+65, four, eight and sixteen clients. Each mode used two cycles
+of A B AA and B A AA. A and AA used the same release library with
+tracing off. B traced both workers. Mode `both` used the V355 path.
+Mode `bundle` included the earlier experimental V431 substitution.
+These are controls for instrumentation overhead. No serving changes
+were tested against G1.
+
+All 384 timed waves were retained. Checks covered 3,360
+output tokens and 834,355,200 logits, plus graph identity,
+actual dispatch and barrier counts for the active observations. Across
+128 triples the observer's median wall change was
+-0.61% vs A, -0.04%
+vs AA and +1.13% vs the faster control.
+Median control disagreement was 2.38%
+and p95 was 19.67%. This design cannot
+estimate the cost of dormant hooks compared with a separately built library.
+
+### Conditional impact
+
+Prefill occupied 133.278616 seconds across the 128 traced calls to the
+engine. The time outside the four earlier envelopes was
+79.908945 seconds. Within that residual,
+79.253042 seconds were assigned to operator work and
+0.655903 to barriers without observed
+work or to gaps. Peer work during a barrier counted once. See the
+[accounting rules](INFERENCE_PROFILE.md#timing-two-graph-workers).
+
+Pool discovery prefill work from both modes. Freeze the largest
+residual family for the whole panel and independently for 55+55.
+To justify a subsequent isolated test, the selected family must
+have positive exposure and rank in the top three in each mode on
+its own holdout. The shares below divide measured operator time
+by the entire traced engine wall time for the matching split and mode.
+The final column gives a hypothetical p95 reduction to first delivery
+on held-out slots if this component took half its time and all other
+costs stayed fixed.
+
+| Input | Mode | Largest residual family | Discovery share | Holdout rank | Holdout share | p95 to first at twice the speed |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| pooled | both | `dense_4096_2048` | 12.21% | 1 | 12.51% | 7.29% |
+| pooled | bundle | `dense_4096_2048` | 12.50% | 1 | 12.78% | 7.32% |
+| 55+55 | both | `dense_4096_2048` | 12.17% | 1 | 12.66% | 6.96% |
+| 55+55 | bundle | `dense_4096_2048` | 13.00% | 1 | 13.23% | 7.39% |
+
+The 55+55 holdout comprises four traced repeats per mode of one
+new input pair. Treat this as a recurrence check on the host. The
+study does not establish a causal bottleneck, independent hardware
+transfer or an achieved speedup. See [offline replay](GENERATIONS.md#replaying-a-native-profile).
+
+## Compact Q8 weight access
+
+V454–458 follows the [two-worker profile](#following-both-cpu-workers).
+Dream selected the 4096 to 2048 Q8_0 prefill operation on a CPU running
+a real four-block excerpt of Qwen3.5-35B. The input was already
+tokenized. A separate 2048 to 4096 operation tested behavior in the
+opposite direction. It has three layers here, versus four for the
+primary shape. The two workers share L1 data and L2 on this host.
+No requalification for a different CPU or GPU follows.
+
+### What ran
+
+The generator lowered a signed dot product using adjacent columns
+and FP32 scales. It flips the weight sign bit and subtracts the
+corresponding activation correction. The exceptional signed byte
+−128 in an activation causes a return to the original multiplication
+for the whole call. A bounded optimization over rectangular tilings
+and two memory access choices yields eight C++ variants. The solver
+uses proxy prices, with no speed credit. The four-row bank holds 18,432
+bytes of active weight data at depth 128, down from 67,584 in the
+previous expanded representation. The other path reads the original
+weight blocks directly. Neither path writes an expanded weight bank.
+Static allocation in the common diagnostic image is still
+8,411,136 bytes across both shapes and both workers.
+
+The compiler emitted 64 distinct tile functions and
+shared 32 tail entries. 32
+inner loops read an invariant vector from a stack slot. This is static
+machine code evidence. It does not measure cache misses, off-chip traffic
+or the time caused by these instructions.
+
+The original engine, its immediate parent and checked and release builds
+ran in isolated processes. The engine produced the reference operands
+and answers. The candidate programs ran only on frozen copies of the
+actual operands. A changed multiplication inside live inference would
+require another study. All 39,895,040 model-derived
+FP32 outputs per program per build matched bitwise. Both builds also checked
+7,200,768 outputs per program under synthetic arithmetic and boundary
+stress. Inputs with −128 exercised the full-call fallback at the first and
+last byte. Both stress and full logit checks are required. The stress
+clocks never enter the performance table.
+
+### Primary results
+
+Four training processes and four validation processes each acquired two
+disjoint input widths. Another 32 processes checked numerical agreement
+and execution identity first. The training widths were 33, 48, 61, 86,
+108, 129, 193 and 259. The additional validation widths appear below.
+Each even width other than 26 represents two equal lengths. All 21
+prompt hashes were unique and absent from the previous 828.
+The two complete panels cost 950.842 s of process time
+including preflight and 103.195 s in outer
+acquisition windows. Compilation took 75.878 s.
+Peak RSS of a single measured or preflight process was
+4,767,328 KiB. No paid resources were used.
+
+Each row contains two orders for each of four layers. The common
+interval starts at the first worker arrival and ends when the last
+worker finishes. Packing, correction and fallback scans are inside.
+Compare B against the faster of A and AA in both A B AA and B A AA.
+Every saving must be positive and the median for each width must reach
+four percent. No cycles were repeated on a loss. The separate portable
+labels also require a four percent median in each individual layer.
+
+Discovery selected program 5 for the primary shape. This
+stages unexpanded weights, computes corrections on consumption and
+prefers vertical reuse. It won 64 of 64 training comparisons,
+with a median saving of +24.08%. This program
+failed the primary isolation gate. It won 60 of 64 held-out comparisons.
+Positive percentages mean less time. CPU saving uses the sum of
+worker charges on its own axis.
+
+| Total tokens | Wins | Median wall saving | Worst wall saving | Median CPU saving |
+| ---: | ---: | ---: | ---: | ---: |
+| 26 | 8/8 | +23.17% | +16.90% | +22.99% |
+| 55 | 6/8 | +18.41% | -20.47% | +18.23% |
+| 72 | 7/8 | +24.27% | -1.67% | +24.56% |
+| 93 | 7/8 | +26.02% | -13.20% | +26.49% |
+| 110 | 8/8 | +24.65% | +20.11% | +24.45% |
+| 151 | 8/8 | +24.10% | +23.22% | +24.42% |
+| 223 | 8/8 | +23.85% | +20.21% | +23.82% |
+| 301 | 8/8 | +25.26% | +8.77% | +25.20% |
+
+The two 55-token requests used 110.731 ms of
+candidate time across eight intervals. Controls A and AA used
+147.853 and 156.938 ms.
+Choosing the faster control separately for each comparison gives
+146.939 ms. This total is not the latency of a
+request. The prior profile put 12.656% of the ready-token
+time in this family. Holding every other cost fixed and transferring the
+weighted saving would change that interval by +3.12%
+in the direction of savings. This projection has no standing as a measured
+first-token, response-time, throughput or end-to-end gain.
+
+In 4 of the 4 lost comparisons, removing preparation
+alone could not beat the faster control at fixed lane starts and equal
+body duration. In 1 the measured worker
+CPU sum was lower than the charge in the faster wall control. The
+optimizer cannot infer a unique cause from this alone. The transfer-only
+nominee 8 won 45 of 48 held-out comparisons at the reversed shape.
+The evidence does not justify an integrated trial of this program.
+
+### Interventions and learning
+
+Each intervention compares matched arms in a complete binary factorial.
+An effect is a change in wall saving in percentage points, with the
+factor switched on. Interactions are differences of effects. The last
+column in each split counts positive width medians.
+
+| Factor | Discovery pp | Positive | Held-out pp | Positive |
+| --- | ---: | ---: | ---: | ---: |
+| cache_offset | +7.220 | 8/8 | +7.452 | 8/8 |
+| cache_offset_and_wide | +4.812 | 6/8 | +2.521 | 8/8 |
+| stage_weights | +0.144 | 5/8 | -0.826 | 2/8 |
+| stage_weights_and_cache_offset | -0.361 | 3/8 | -0.818 | 3/8 |
+| stage_weights_and_cache_offset_and_wide | +1.803 | 5/8 | -1.197 | 3/8 |
+| stage_weights_and_wide | -0.295 | 3/8 | -2.375 | 2/8 |
+| wide | -3.338 | 0/8 | -3.173 | 0/8 |
+
+A separate counterexperiment check retains both control choices and
+both orders. It includes all 4,256 matched signed differences,
+including rejected programs. The stricter layer test added
+0 discovery and 0
+validation vetoes. None were removed. The worker reader rejected
+2,322 deliberate changes to copies of the observations.
+
+Dream fitted continuous timing responses from training, held out entire
+widths to choose a strategy, then fixed each first decision before any
+validation acquisition. Its selected policy was `conditioned`.
+Every strategy received up to three distinct proposals per target.
+The per-proposal allowance in ms was (120 + 20 × width) × layer count / 8.
+A proposal cost all measured outer times of all layers, including
+both controls in both orders. A timeout uses the remaining allowance.
+A miss is charged the full cap when computing censored time.
+The 336 ordered random prefixes have equal weight per task. The static
+portfolio and best fixed sequence were chosen only on the training data.
+These are offline replays with identical caps. The full factorial was
+acquired once. Regret is missed strict reward. A hit is an isolated
+width and shape response, with no right to activate the program.
+
+| Search | Hit rate | Mean regret | Censored first hit, ms |
+| --- | ---: | ---: | ---: |
+| meta | 100.00% | 0.01249 | 700.93 |
+| fixed | 50.00% | 0.15794 | 2061.48 |
+| grid | 100.00% | 0.01837 | 496.18 |
+| coordinate | 100.00% | 0.01992 | 496.18 |
+| random | 97.88% | 0.02588 | 578.92 |
+| cold | 100.00% | 0.01837 | 496.18 |
+| portfolio | 100.00% | 0.01163 | 685.19 |
+| best_sequence | 100.00% | 0.00495 | 512.50 |
+
+The learned selector did not establish superiority over every simpler method.
+Separate forecasts use all eight programs at all 16 validation tasks,
+including difficult or unpurchased responses. Timing errors are fractions
+of the faster control. Cost error uses the proposal allowance.
+
+| Training responses | Median saving MAE | Worst saving MAE | Brier | Cost MAE |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 0.0151 | 0.1666 | 0.2364 | 0.0354 |
+| 32 | 0.0187 | 0.1484 | 0.2448 | 0.0353 |
+| 64 | 0.0151 | 0.1485 | 0.2166 | 0.0326 |
+
+A second replay uses the stricter per-layer labels and includes prior
+acquisition in its cost per hit. The probability model for control
+disagreement received 896 unseen order outcomes. Its predictions have
+zero votes on acceptance. See the [replay commands](GENERATIONS.md#compact-cpu-study-and-replay).
+The study supplies no matched 35B service result for vLLM and no A6000 G2.
+
+## Issuing and committing a tile
+
+28 December 2026. V459–467, Qwen3.5-35B-A3B Q4_K_M, J8 Q4 gate and
+up projections. The GPU profile was historical. This intervention
+compiled for SM86 offline and ran bounded host checks on the CPU.
+There is no new GPU timing, TTFT, 35B service rate or comparable vLLM result.
+
+The prior rotating controls read 4,096 excess shared words per CTA.
+The compiler emitted no excess words for any of the six new rotation
+programs on the finite replay. Identical counts would not establish a
+faster path. A separate adverse test changed arithmetic despite equal
+activity. The bitwise comparison detected it.
+
+A name consists of the update (p for two explicit steps, x for XOR or
+s for subtraction), j8, the layout (p linear or x XOR) and the phase.
+Phase 0 is a direct one-slot control. Phase 2 rotates two slots.
+Phase 3 issues the next group early. Phase 4 also merges fences.
+One-step variants isolate recurrent address changes. The two-step
+direct variants separate simple unrolling from its interaction with
+the second slot. Parents have the same names without the first letter.
+Only a structural reduction on both panels, with no safety or staging
+veto, qualifies for the count-only column. Negative deltas mean fewer
+active warp instructions in a bounded CPU interpreter. Registers are
+per thread. Sites count static instructions. The last ratio compares
+early commits to early issues out of seven possible transitions.
+
+| Program | 96 inputs | Stress | Registers | Sites | Early | Outcome |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| pj8p0 | -0.530% | -0.530% | 122 | 1064 | 0/0 | count only |
+| pj8p2 | -4.384% | -4.384% | 124 | 1064 | 0/0 | count only |
+| xj8p2 | -0.720% | -0.720% | 103 | 704 | 0/0 | count only |
+| sj8p2 | +2.286% | +2.286% | 94 | 712 | 0/0 | main, stress |
+| pj8p3 | -5.200% | -5.200% | 126 | 1128 | 3/7 | overlap-order, window_loss |
+| pj8p4 | -5.213% | -5.213% | 124 | 1120 | 3/7 | overlap-order, window_loss |
+| xj8p4 | -0.123% | -0.123% | 104 | 776 | 7/7 | count only |
+| sj8p4 | +1.293% | +1.293% | 92 | 784 | 7/7 | main, stress |
+| pj8x0 | -0.986% | -0.986% | 122 | 1072 | 0/0 | count only |
+| pj8x2 | -4.373% | -4.373% | 124 | 1072 | 0/0 | count only |
+| xj8x2 | -0.500% | -0.500% | 106 | 712 | 0/0 | count only |
+| sj8x2 | +2.499% | +2.499% | 94 | 720 | 0/0 | main, stress |
+| pj8x3 | -3.772% | -3.772% | 124 | 1136 | 3/7 | overlap-order, window_loss |
+| pj8x4 | -4.021% | -4.021% | 124 | 1128 | 3/7 | overlap-order, window_loss |
+| xj8x4 | +1.119% | +1.119% | 104 | 784 | 7/7 | main, stress |
+| sj8x4 | +2.549% | +2.549% | 92 | 792 | 7/7 | main, stress |
+
+The first interpreter rejected an unknown 0x3c logic table. Its repair
+verified all 1,502 lookup instructions and
+40 truth assignments. The repaired
+reader rejected pj8x4 for a different reason. Seven active shared loads
+preceded the inner commit on each even step. All four affected programs
+were denied. A diagnostic lane required exactly four such deficits and
+the original epoch, mask and address checks. It preserved the failure.
+No completed result was repeated.
+
+The 16 generated programs ran through 11,440 recorded host dispatch
+cases, including 7,072 fallbacks, without a GPU. Each host projection
+checked 886,784 FP32 values in two rounding modes. Each ISA replay
+checked 7,094,272 values before activation across programs, with
+1,773,568 values in the blocked SASS lane. Both readers used
+the same vectors and share numerical primitives. Their agreement adds
+no independent replicate. The suite also checked 1,728 address
+descriptors, eight historical controls, 44 ablations and six unrolling
+interactions. 1,775 deliberate faults were detected.
+
+We retained 7 count-only changes against the immediate compiler
+parent (pj8p0, pj8p2, xj8p2, xj8p4, pj8x0, pj8x2, xj8x2). Of these, the following also used fewer
+instructions than the matching original direct path in both panels
+(pj8p0, pj8x0). 20 of 150 structural
+predictions failed. We kept both directions of the layout holdout,
+including rejected programs and all 336 random permutations per direction.
+The same limit of three experiments and 403.270 worker seconds
+applied to each method. The fixed baseline used a single training choice.
+The model with eight examples reduced the held-out mean absolute error
+against both smaller models in 2 of two directions. The trained policy did not establish an advantage over all simpler methods.
+No policy was promoted. The search costs include the same recorded
+compiler and checking work per arm. Unassigned setup, analysis and
+archive handling are outside the search budget. Verified supervised
+processes used 2031.604 seconds in total.
+Failed setup durations are unknown. No RunPod instance was started.
+
+## When using fewer registers adds work
+
+29 December 2026 · V468–477. Four J16 parents varied the shared layout
+and how early they loaded the next tile. The two direct parents repeated
+from the older controls still count as controls. On the fixed Q4 gate and
+up operations, the parent binaries used 145–148 registers per thread.
+A conservative analysis found 136–141 simultaneously live registers at
+the peak. A [dynamic program](../ironmule/fragment_schedule.py) considered
+846,000 legal orders through 185 states per parent. It reduced a local
+temporary peak from 28 to 24 words. That local model omits the surrounding
+kernel and register allocator.
+
+The table reports each treatment and the verified machine body used for
+numerical checks. `b` adds a compiler bound for two blocks. `d` changes the
+dataflow order and `e` combines both. `w` shortens the output window and
+`v` adds the bound to it. The block column is a static ceiling. Changes
+are simulated total warp instructions against the matching and direct
+parents. The last column isolates the difference in the reduction loop
+against the matching parent. A positive change means more instructions.
+
+| Name | Body | Registers | Live peak | Blocks | Matched | Direct | Loop delta |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bj16p0 | bj16p0 | 128 | 122 | 2 | +4.176% | +4.176% | +1284096 |
+| dj16p0 | j16p0 | 148 | 141 | 1 | +0.000% | +0.000% | +0 |
+| ej16p0 | bj16p0 | 128 | 122 | 2 | +4.176% | +4.176% | +1284096 |
+| wj16p0 | wj16p0 | 94 | 87 | 2 | +23.856% | +23.856% | +6912000 |
+| vj16p0 | wj16p0 | 94 | 87 | 2 | +23.856% | +23.856% | +6912000 |
+| bj16p4 | bj16p4 | 128 | 116 | 2 | +4.604% | +10.593% | +1481472 |
+| dj16p4 | dj16p4 | 146 | 138 | 1 | -0.021% | +5.703% | +0 |
+| ej16p4 | ej16p4 | 128 | 122 | 2 | +3.320% | +9.235% | +1143552 |
+| wj16p4 | wj16p4 | 101 | 97 | 2 | +20.272% | +27.157% | +6205440 |
+| vj16p4 | wj16p4 | 101 | 97 | 2 | +20.272% | +27.157% | +6205440 |
+| bj16x0 | bj16x0 | 128 | 119 | 2 | +4.686% | +4.686% | +1431552 |
+| dj16x0 | j16x0 | 146 | 136 | 1 | +0.000% | +0.000% | +0 |
+| ej16x0 | ej16x0 | 128 | 119 | 2 | +4.686% | +4.686% | +1431552 |
+| wj16x0 | wj16x0 | 92 | 87 | 2 | +24.315% | +24.315% | +7108608 |
+| vj16x0 | wj16x0 | 92 | 87 | 2 | +24.315% | +24.315% | +7108608 |
+| bj16x4 | bj16x4 | 128 | 121 | 2 | +3.011% | +8.060% | +1038336 |
+| dj16x4 | dj16x4 | 145 | 138 | 1 | -0.021% | +4.880% | +0 |
+| ej16x4 | ej16x4 | 128 | 121 | 2 | +3.011% | +8.060% | +1038336 |
+| wj16x4 | wj16x4 | 101 | 96 | 2 | +21.511% | +27.467% | +6592512 |
+| vj16x4 | wj16x4 | 101 | 96 | 2 | +21.511% | +27.467% | +6592512 |
+
+28 paired contrasts and 8 interaction estimates retained all
+twenty decisions. Sixteen variants lowered the register ceiling enough
+for two blocks but increased work by 3.01% to 24.31%.
+The reordered one-block cases saved at most 6,144 instructions outside
+the reduction loop and failed the register test. `bj16p4` also used
+local memory. No combination qualified even for the static shortlist.
+These mechanisms explain compiler changes only. They establish no GPU
+time difference.
+
+Twelve distinct CPU projections checked 20,054,016 preactivation values.
+The dispatch observer recorded 14,300 calls, 80 specializations, 14,220
+fallbacks and 700 separate rejected cases. PTX simulation checked
+13,369,344 values in sixteen distinct programs. The SM86 instruction
+simulator checked another 10,862,592 across thirteen new machine bodies
+and 1,326 descriptor cases. This uses the same oracle and includes no
+activation function or service answers. The 24 physical negative controls
+included five numerically incorrect runs with unchanged opcode traces.
+See [restart semantics](GENERATIONS.md#resuming-a-partially-recorded-experiment)
+for the interrupted run and reader corrections.
+
+### Did more labels help the register forecast?
+
+Dream missed 17 of 108 explicit claims. Counting baseline
+flags as predictions yields 45 errors in 140 checks.
+Identical program bodies prevented the planned full comparison. Only
+`b` and `w` remained complete across the four parents under the predeclared
+identity rule. This exploratory replay measures mean absolute error in
+predicted register savings, in percentage points. The held-out name
+identifies the first program in a four-choice test set.
+
+| Split | First held out | No labels | Two labels | Four labels |
+| --- | --- | ---: | ---: | ---: |
+| layout | bj16x0 | 22.981 | 3.141 | 2.465 |
+| layout | bj16p0 | 23.553 | 12.616 | 12.805 |
+| phase | bj16p4 | 21.705 | 1.865 | 2.088 |
+| phase | bj16p0 | 24.829 | 15.054 | 14.479 |
+
+Four labels beat two in two directions and lost in two. The learned,
+cold, partially trained, fixed, grid, local-search and exact random
+orders all found zero structural hits. All had a limit of three choices
+and 467.425 measured worker seconds. Random search covered all 24
+orders in each split. The fixed choice spent one trial. Shared setup
+costs were charged once. Total known worker time was 2663.510 s for
+415 completions. Input recovery added 27.673 s.
+Interrupted time and unmetered orchestration remain unknown. No device,
+independent hardware transfer, service qualification or cost per service
+gain was measured. The policy stays inactive.
+
+### Sharing expert weights across two tiles
+
+29 December 2026 · V478–494. The [archived exposure](INFERENCE_PROFILE.md#j8-exposure-in-the-short-pair)
+put Q4_K J8 ahead of Q5 within the short pair. The device profile supplies
+the operator and shapes. A separate four-block CPU capture supplies
+expert choices. Each input token has eight assignments to 256 possible
+experts. The synthesis keeps one dispatch per descriptor. Two adjacent
+tiles of an expert can split the 64 outputs into two sets of 32 rows.
+Each block then handles both tiles using the same weights. This can
+reduce weight reads while increasing activation and control work.
+
+The original policy retained single tiles after one miss on twelve
+distinct discovery maps. A separate one-lane probe saved requested
+bytes on all twelve, then missed two of the 24 later maps. The offline
+command `ironmule dream --state-dir DIR --expert-profile DATA --sha256 HASH`
+verifies the input bytes and reports advice only. Use `input478.json` and
+its SHA-256 from the evidence package. It does not update a serving policy.
+
+Six isolated CPU runs covered the original, observed and repeated
+reference in both orders. These were instrumentation controls. They
+agreed on all 222 outputs including complete logit vectors. There were
+22 calls and 29 actual graph inputs per run. A 55+26 pair produced 52
+and 29 tokens in successive graphs. Treating it as a single 81-token
+graph gives the wrong degree of weight sharing. Swapping the two slots
+preserved the checked outputs. Removing one partner at a time kept the
+four selected tokens but changed all four vectors. No relaxed accuracy
+rule follows from this observation.
+
+Sixteen CUDA 12.8 compilation units targeted sm_86 offline. Three
+probe-only changes disappeared in the compiled code. The revised small
+build reproduced seven old bodies and retained six distinct guarded
+variants. The first 56 descriptor programs all incurred a speculative
+read. Delaying that read allowed 56 combinations to enter a static screen.
+The selected combination `h130101` reproduced the screened code in the
+full build and preserved 128 reader and seven writer specializations.
+A changed operand escaped an early check. The replacement additionally
+binds the disassembler output to the worker receipt.
+
+The CPU reference compared 96,288,768 scalar results under two rounding
+contracts. The two contracts differ in 29,720,002 positions. Keep the
+reference for each. Seven injected value errors were detected. An
+ambiguous exit 139 receives no credit. A separate observer saw SIGABRT
+for three missing-write or duplicate-write cases. This preserved the
+original failure record.
+
+In 31 isolated executions of an instruction interpreter, 68 captured and
+52 synthetic groups covered 2,544 thread blocks. Both paths matched
+557,056 captured scalar values each. Per-width costs transferred to
+87 maps, including repeated controls. The following counts are *simulated*
+consumer requests and warp instructions. They exclude the producer,
+cache effects and stalls.
+
+| Scope | Maps | Pairs | Requested input change | Instructions issued |
+| --- | ---: | ---: | ---: | ---: |
+| all | 87 | 1172 | -4.741% | +0.649% |
+| independent | 66 | 998 | -5.169% | +0.670% |
+| other | 21 | 174 | -3.215% | +0.576% |
+| primary | 9 | 258 | -7.655% | +0.791% |
+
+The first nine maps are part of the 66 main cases. The other 21 are
+controls. Each active unpaired tile adds 832 instructions, each pair
+adds 7,168 inside the reduction. Width nine saves 64 in the tail. The
+[integer model](../ironmule/expert_pressure.py) learned these terms and
+the overcharge for empty descriptors from the first nine maps. It
+reproduced counts on 57 more. This is retrospective compression of one
+binary and one width table. It gives no independent GPU validation or
+advantage over an autotuner. All 87 maps required more instructions.
+No transfer, new generation, vLLM measurement or serving change.
+
+### Sharing quantization work in a warp
+
+The 55-token pair shares a 110-token prefill graph in a four-block CPU
+excerpt of Qwen3.5-35B-A3B Q4_K_M. The V494 reader asked for fewer
+bytes, but every projected map required more warp instructions. Dream
+generated alternatives for the Q4_K J8 K2048 gate/up operation. They
+change which lanes expand the stored scale and how each group of four
+lanes receives it. The generator enumerates legal exchanges. There is
+no text model in this experiment.
+
+**Procedure.** The offline CUDA 12.8 build targets SM86. One build
+failed on a diagnostic. Its four monitored steps are excluded from
+the 650 complete worker receipts. Eight compact compilation units
+then exposed 64 programs. The first two finalists reproduced their
+machine code in full builds but failed an ordering check on the
+single-tile path. One of two header loads appeared after its required
+wait. The stricter check disqualified three programs. It preserved
+every previous veto. The standalone replacement is `sgc`. Combining
+the paths of `sgc` and `pge` produced `ec`. Full builds preserved
+128 other reader specializations per image.
+
+**Controls.** The instruction interpreter compared 1,114,112 FP32
+preactivation values from captured operands and 630,784 synthetic values
+across both sides. All reference words matched. Every one of the 152
+individual exchange mutations in the replacement affected the expected
+answer. A prior insensitive rotation test remains a failed probe.
+The two producer images passed 162 synthetic cases each after correcting
+a 64-bit addend and a literal count in the host interpreter. An independent
+oracle checks contributions per expert and per instruction. Eight of
+the 100 output mutations preserved aggregate metrics. All were refused.
+Recovery rechecks the redacted counters and stored answer digests.
+It cannot regenerate private inputs or prove GLU, full tokens or speed.
+
+The control is the earlier unpaired CUDA reader. Single shares scales
+without pairing. Mixed shares scales and pairs tiles. The primary view
+covers nine layer maps from three 55 + 55 graphs. All includes those
+nine and the repeated controls. The following counts include the ID
+writer. They describe simulated requests and instructions.
+
+| Comparison | View | Maps | Requested input | Issued | Enabled |
+| --- | --- | ---: | ---: | ---: | ---: |
+| control to single | primary | 9 | +0.000% | -1.527% | -1.553% |
+| control to single | all | 87 | +0.000% | -1.527% | -1.552% |
+| control to single | ordered | 84 | +0.000% | -1.527% | -1.552% |
+| control to mixed | primary | 9 | -7.633% | -0.862% | -1.155% |
+| control to mixed | all | 87 | -4.730% | -0.944% | -1.158% |
+| control to mixed | ordered | 84 | -4.809% | -0.942% | -1.158% |
+| single to mixed | primary | 9 | -7.633% | +0.675% | +0.404% |
+| single to mixed | all | 87 | -4.730% | +0.592% | +0.401% |
+| single to mixed | ordered | 84 | -4.809% | +0.594% | +0.401% |
+
+Compared with single, mixed requested fewer bytes on maps with pairs
+and issued more instructions on all 87. Keep both until a device
+measures the tradeoff. The extra code is isolated from live inference.
+
+**Does pretraining help?** The [CPU selector](../ironmule/warp_replay.py)
+used opposite-branch examples. Each policy had the same cap of eight
+candidate slots and the same reserved time per slot. The fixed baseline
+uses one slot. Scores count the minimum reduction in loop instructions
+on the surviving paths of an eligible program. Zero covers a veto.
+The 128 random orders reuse the same data. The stricter check changed
+after the first screen, so this is a retrospective comparison.
+
+| Search at eight slots | Single | Paired |
+| --- | ---: | ---: |
+| 31 prior examples | 12 | 12 |
+| 8 or 16 prior examples | 12 | 12 |
+| No prior examples | 16 | 16 |
+| Random mean | 12.4375 | 13.28125 |
+| Grid | 12 | 12 |
+| Local autotuning | 0 | 16 |
+| Fixed from training only | 0 | 0 |
+
+An early advantage disappeared by the eighth slot. Keep these labels
+out of service training. This comparison establishes no learning
+advantage, hardware transfer, new GPU timing or effect on G2.
+
+### Using the high four bits directly
+
+29 December 2026. Can one tensor operation use the high four bits
+of a Q4 value without shifting them right? [Dream's bounded search](../ironmule/expert_nibble.py)
+found an equivalent operation. Mask the high bits, use unsigned times
+signed integer MMA, and divide one widened scale by 16 before the
+floating product. The existing minimum term stays unchanged. Use
+32-bit intermediate sums in the AVX2 verifier. The old saturating
+pair operation failed 36,384 of 65,536 adversarial high-value checks.
+
+The first 128 CUDA 12.8 programs removed 32 shift sites in a reduction
+loop and added 4, 10 or 16 multiplications. All failed the frozen
+structural tests. The next 128 used the same arithmetic and emitted the
+global header read ahead of each copy group. Twelve single-tile programs
+passed. For the selected `x_sg6`, the inner loop shrank from 696 to 679
+machine instructions and the register count dropped from 121 to 120.
+The full object retained the same code and all 128 other specializations.
+
+No paired reader passed. In both steps of all 64 programs the assembler
+put the header behind all four copies. The best minimum gap before
+the wait was 17 instruction positions. The control requires 20. This
+observation establishes neither a measured stall nor its physical cause.
+
+**Isolated checks.** The CPU interpreter reproduced both FP32 output
+planes before the gated activation, bit for bit. It used 557,056 words from
+68 cases with archived operands of a four-block 35B CPU run and 278,528
+from 34 synthetic controls. All 116 altered programs were detected. The
+independent replay recounted 1,200 simulated thread blocks and caught
+97 more changes to receipt integrity, coverage, work or time bounds.
+
+| Reference for the new single-tile path | Instructions, 55 + 55 | Requested input, 55 + 55 | Instructions, all | Requested input, all |
+| --- | ---: | ---: | ---: | ---: |
+| V512 single | -2.4079% | unchanged | -2.4080% | unchanged |
+| V512 paired | -3.0618% | +8.2634% | -2.9820% | +4.9644% |
+| V493 single | -3.8977% | unchanged | -3.8979% | unchanged |
+| V493 paired | -4.6690% | +8.2634% | -4.5391% | +4.9644% |
+
+Counts include the ID writer. The first nine maps cover three 55-token
+pairs. All 87 include repeated and reversed orders. Maps can share
+expert assignments. These quantities measure simulated instructions and
+logical input requests. Cache traffic, device time and time to first
+token remain unknown.
+
+**Did prior experience transfer?** Both intervention plans froze the
+predictions before compilation. Each search had the same cap of eight
+slots per 32-program panel and the same reserved time per slot within
+a study. The fixed choice uses one. The score sums the best eligible
+loop savings over the eight slots and four panels. The first study
+scored zero throughout.
+
+| Search in the second study | Score |
+| --- | ---: |
+| Older model with 31 prior examples | 248 |
+| Header model with 8, 16 or 32 prior examples | 219, 224, 207 |
+| Header model without prior examples | 148 |
+| Earlier model without prior examples | 134 |
+| Random, mean over 128 shuffles | 118.75 |
+| Grid | 94 |
+| Local autotuning and fixed training choices | 0 |
+
+The stronger older model reached 17 and 15 on the two single-tile
+panels. The new model with 32 prior examples reached 17 and 11. Keep
+the old control. The comparison reuses recorded outcomes, so it cannot
+establish faster GPU learning on a new device. The 662 workers used
+608.52 seconds of summed wall time, including 444.98 seconds in compile
+stages. This study incurred no cloud charge and supplied no service label.
+
+### Sharing weights with the new arithmetic
+
+V532–552 continued from V531 on 29 December 2026. All new code ran in
+isolated CPU workers. CUDA 12.8 produced SM86 objects for inspection.
+The experiment used no new GPU time or model API calls.
+
+**Three interventions.** First change the relative Y address, the second
+weight header and the order of the copy groups independently. The eight
+repackaged controls exactly reproduce the original instruction images.
+An unused helper warning stopped the first modified build. Remove just
+that helper, then compile all 56 new sources. Across 32 matched changes,
+the adjacent header repaired 22 gaps and broke none. It also introduced
+two unsupported carry instructions in each image. The original opcode
+gate stayed in force.
+
+Sharing the two payload addresses retained both carries on all 16
+alternatives and lost eight sufficient gaps while gaining one. Abandon
+that intervention. Infer the weight-block index from stripe and row
+bits, checking all 2,097,152 addresses across both planes. The plane
+pointer stays wide. Apply addition and bit insertion independently to
+payload, header or both across all eight masks. Both single-site changes
+removed the carries every time, contradicting the predicted advantage
+of changing the payload. This confirms effects on the specific compiled
+instructions. It leaves the compiler's internal reasoning unresolved.
+
+**Checks.** All 48 images were distinct. Fifteen passed the original
+structural tests. The selected `4x_pg9` uses disjoint bit insertion only
+on the headers. Its single and paired reductions have 679 and 680 static
+sites, compared with 696 and 706 for the V512 mixed reader. Minimum lead
+positions are 25 and 20 against floors of 24 and 20. Both use 120 registers,
+with no spill or frame. The full build reproduced the inspected bytes,
+the parameter layout and 128 unchanged alternatives. Eleven corruptions
+were detected.
+
+Both path projections together cover the 2,064 physical instructions.
+Verify the route on 4,352 valid codes, 256 legacy descriptors and 4,352
+empty inputs. Every single-bit mutation of a valid code trapped in the
+prefix replay. Both paths matched 32,768 FP32 words in sensitivity checks.
+All 240 changes were detected. Then the CPU evaluator checked 68 captured
+and 52 generated cases, 1,344 blocks in total. Both unactivated planes
+matched V507 and the independent reference bit for bit on 557,056 words
+from captured operands plus 352,256 synthetic words. All 374 subsequent
+trace and output changes and 63 accounting challenges were detected.
+The public counters omit 3,637,248 bytes of private answers.
+
+**Trade-off.** Include the matching ID producer once. Each percentage
+is a change in projected instruction or byte counts relative to that
+row. The primary panel has nine maps from three 55+55 positions.
+The complete panel has 87 maps including repetitions.
+
+| Earlier reader | Issues on 55+55 | Issues on all | Requested input on 55+55 | Requested input on all |
+| --- | ---: | ---: | ---: | ---: |
+| V493 standalone | −3.540% | −3.504% | −7.633% | −4.730% |
+| V493 paired | −4.314% | −4.148% | unchanged | unchanged |
+| V512 standalone | −2.045% | −2.008% | −7.633% | −4.730% |
+| V512 mixed | −2.701% | −2.584% | unchanged | unchanged |
+| V531 standalone | +0.372% | +0.410% | −7.633% | −4.730% |
+
+The V531 comparison shows more issues on every map. Input requests
+decrease on 82 maps and stay equal on five. The largest added term is
+[single-tile setup](INFERENCE_PROFILE.md#interpreting-the-paired-reader-evidence).
+Cache traffic, GPU time, end-to-end accuracy, TTFT and tokens per second
+remain unknown for this program. There is no serving promotion or
+new vLLM comparison. The 527 complete worker receipts sum to 481.58 s,
+including 306.14 s of compilation. Four stages from the build that
+stopped on a warning have supervisor records only and receive no duration
+credit.
+
+### Checking the limit of the paired reader
+
+The V570 offline study carries forward the same Q4_K J=8 K=2048
+gate/up path and the V552 tagged table writer. Dream generated
+reversible changes in address arithmetic for the asynchronous copies.
+The first screen included eight exact controls and 56 new treatments.
+The additional row term failed to improve on the depth term alone.
+Removing each link in turn and crossing this with a header change
+produced 80 more interventions. Neither screen met every requirement.
+
+Following a carry through the emitted instructions identified four
+addresses where a changed calculation could remove the offending
+operation. The final screen crossed addition and bit insertion with
+each location on all eight arms. Each method passed four times in 32
+cases. Bit insertion had no advantage on this criterion. The predeclared
+winner 0x_pg9 uses addition and releases the first row. Both views use
+120 registers. Their reduction loops contain 673 and 680 instruction
+sites. The final compilation retained all 128 existing specializations.
+A changed multiplication in the physical expert address stopped the
+initial decoder. The new decoder verifies the effective affine address
+on the selected image before accepting the replay.
+
+The Clang CPU observer with undefined-behavior checks detected all 252
+program changes, including 12 independent copy address faults. The
+clean results matched the oracle and both archived reader controls for
+557,056 words from four-block model captures and 352,256 synthetic
+boundary words. These are preactivation results. They do not measure
+whole-model accuracy. The 674 supervised steps account for 576.28 s
+of worker time, including 388.84 s for 27 offline compilation units.
+
+The 55-token pair subset saved 214,014,304 requested input bytes and
+1,586,758 warp instructions against V531. Relative to V552 the requested
+input volume is identical and the work declined by 2,973,696 instructions.
+Of 1,275 artificial routes, 286 exposed a conflict between these measures.
+If all 16 tokens select the same eight experts, the reader requests
+6,025,216 fewer bytes but issues 3,072 additional warp instructions.
+The synthetic cases have no measured writer cost here. The exact
+[break-even condition](INFERENCE_PROFILE.md#when-sharing-weights-raises-instruction-count)
+is a prompt for the next experiment.
+
+Run the evidence archive's verify.py with this source tree on PYTHONPATH
+to replay the decision and the redacted counters. The replay has no
+deployment, lease, training or promotion rights. It needs no GPU.
+Recomputing numerical outputs requires the original private operands.
+
+### Testing both sides of the expert table
+
+V571 collected disjoint CPU inputs on a four-block excerpt. It includes
+55+55, 55+26, unfamiliar prompt lengths, four and eight clients, mixed
+sixteen-slot groups and the continuing decode rows during 7+9, 10+6
+and 2+14 arrivals. In six runs (A B AA, B A AA) every output digest and
+token matched. B captures the input to the experts. It does not activate
+a new reader in the service. There were 24 physical calls, 53 graphs and
+159 layer maps. The final stress tests include deliberate identical inputs.
+Only those nine maps offer duplicate work within an expert on a packed
+input. All 87 older maps and the other 150 fresh maps had zero duplicates.
+
+V572 froze predictions before testing the producer. V573 replayed the
+actual writer logic in isolation under both orders in 18 groups, with 108
+receipts. All issued counts matched. Six runs of the same experiment do
+not generate six independent examples. One 16-token concentrated case
+showed 8,552 more issued instructions with V570 versus V531 after adding
+the writer. V583 now projects 16,024 fewer on that case.
+
+The CUDA front end stopped on unused-helper diagnostics in V574. Using
+the helper for the real address expression repaired the source. The
+diagnostic and partial cost remain in the archive. Eight control bodies
+were reused. Of 104 new bodies, two met the static screen and the first
+ranked variant `1x_pg3` entered the full unit. The predicted favorite
+was wrong. The combined image preserved all 128 other specializations.
+A CPU interpreter checked both views against prior readers, detecting 262
+program mutations. The 909,312 output words include 557,056 from archived
+operands and 352,256 from synthetic cases. The new route projection
+remains separate from this numerical sample.
+
+With the matching source on PYTHONPATH, run `python -B evidence/verify.py`
+from the extracted evidence update to recheck the receipts. No compiler,
+GPU, service or credentials are required. The redacted replay can verify
+the archived counters and digests. Numerical recomputation needs the
+original private model and input captures. See the [issued instruction
+bound](INFERENCE_PROFILE.md#accounting-for-the-routing-table).
+
+### Replaying the Dream search
+
+With the matching local build, extract `IronMule-V598-Dream.zip`.
+Run the following from the directory containing the JSON files.
+
+```sh
+sha256sum -c SHA256SUMS
+ironmule dream --search-audit study598-build.json --sha256 9a9cbaa2630690272af7be8627c489a49826247c244bf831b519e1a0011b6f88
+ironmule dream --search-audit study598-inspect.json --sha256 3504537530b5f82c7e3233b673ff8435a5a9b22935feeb50e4b7b896a6314e56
+```
+
+The command trains small CPU predictors in memory. It reads a canonical
+history with a supplied digest and compares nine policies. It cannot
+run a model, open the serving journal or enable the winning policy.
+The separate evidence verifier checks the entire chain from compiler
+records to the portable files and their reported choices.
+
+The nine studies contain 56 compilation units of eight bodies. Four
+exact repeats are identified and billed separately. The first 64 unique
+bodies supply warm-up data. The subsequent 352 are evaluated in study
+order. Within a study each method gets the same menu and slot caps.
+A complete compilation unit reserves 40 seconds. An inspection panel
+pays for the build once, capped at 24 seconds, then at most two seconds
+per inspection. Costs below use recorded durations up to first success
+or exhaustion of four slots. They include unsuccessful panels.
+Uniform random search uses the exact expectation without replacement.
+No GPU was used to replay the studies.
+
+| Four inspections | Panels with a hit | Archived seconds per hit |
+| --- | ---: | ---: |
+| Full adaptive history | 6 | 104.44 |
+| Previous study only | 14 | 44.07 |
+| No prior history | 12 | 52.15 |
+| Uniform random | 8.89 | 70.24 |
+| Fixed grid | 14 | 44.74 |
+| Local search | 14 | 44.53 |
+
+Only 14 of the 44 panels have a structurally eligible option. The
+inspection results include 30 panels with no eligible choice. A hit
+only passes a code screen. All eight losses against the recent model
+come from V562. Testing all 32 subsets of its five earlier studies
+shows that including V542 consistently demotes the target. An
+individual rejection flag also identifies eight retrospective
+repairs. The data were already available when this study was designed.
+There is no transfer or serving claim and no reason to switch the
+default policy based on this replay.
+
+### Replaying every recorded expert projection
+
+The earlier four-block capture supplies all 24 calls, 53 graphs and
+159 routed layers. The direct calculation starts from the original
+model and activation bytes, independently of block scheduling. A
+separate isolated CPU interpreter follows the compiled SM86 instructions
+and records the two preactivation vectors. All 85,176 expert assignments
+match bit for bit. This is sensitive to arithmetic order. Rounding
+multiply and addition separately changes 53,518,972 values. All
+4,104 worker records were checked against commitments made before the
+first worker. The audit rejected 95,187 altered records and 13,107
+simulated interruption cases. Those negative checks do not represent
+new measurements.
+
+The public audit replays the archived commitments and counters with
+`python -B evidence/verify.py` from the extracted update using the
+matching source on PYTHONPATH. A fresh calculation would require the
+private model excerpt and recorded tensors. No answer-accuracy,
+latency or hardware-transfer result follows. The
+[next search target](INFERENCE_PROFILE.md#which-expert-groups-are-worth-changing)
+is expensive padding in lightly populated groups.
+
+### 2026-12-29 and 30 · What the 55-token pair spends on expert projections
+
+A fresh analysis of the 21 December Qwen3.5-35B-A3B Q4_K_M CUPTI capture
+on one RTX A6000 covers 152 marked windows. On the second seed, the
+largest exclusive duration on the first seed correctly identified both
+the prefill and decode leaders. Call count missed both. The
+[public replay](PERFORMANCE_MODEL.md#where-the-55-token-pair-spent-time)
+also checks a failed prediction. Across 35 held prefill windows the tile
+model missed by 0.5994 ms on average, compared with 0.4377 ms for a
+straight line on token count. On the six held 55 + 55 windows it missed
+by 1.4596 ms versus 0.3998 ms. Keep that model out of dispatch.
+
+Eight new SM86 code candidates gave seven distinct artifacts during
+offline inspection. Candidate 5 used one fewer dynamic instruction on
+each audited pair, single and folded path than candidate 4. Both used
+118 registers and 44,160 bytes of code. The comparison still needs an
+address proof, isolated numerical checks and a device timing. The
+instruction count conveys no service speedup. No kernel was promoted.
+
+The [advisory ranking study](PERFORMANCE_MODEL.md#reproduce-the-a6000-ranking-experiment)
+gives the same probe budget to the learned ranker and its controls.
+The learned ranker picked a reverse-pass winner in 2 of 12 blocks.
+Grid search and the previous Dream strategy did so in 4 of 12 each.
+Keep the existing policy. A replacement needs new, independent data.
+
+### 2026-12-30 · Comparing serving engines on Ampere
+
+The existing L40S and A100 comparisons use different devices and protocols.
+A direct Ampere comparison was requested to cover all six loads and
+both weight formats. One A40 deployment ended during the startup
+checks. There was no benchmark on that deployment. No performance
+measurement, accuracy result or policy update came from its startup.
+
+### 2026-12-30 · Trading space for fewer Q4_K weight reads
+
+The 55 + 55 trace identifies the gate and up projection as a candidate for
+investigation. Dream tried two ways to fetch its weights. Both use the same
+SM86 arithmetic. Neither has a device timing or permission to serve.
+
+**Change the layout.** A complete offline build of reader 5 produced the
+same instruction image as its isolated panel entry. Two CPU observers
+executed the original and the changed address schedules over 52 synthetic
+groups. These cover widths 0 through 16, both consumer banks, boundary
+experts and both ends of a tile. The observers agreed with an independent
+reference on 352,256 scalar values. They checked 4,194,304 weight accesses
+per arm. The modeled issue count fell by 4,096 out of 11,607,168 (0.0353%),
+all in setup. The body and total payload stayed constant. Injected defects
+in addresses, predicates and page boundaries were detected in all 42
+executions. Another 123 changes to the evidence were rejected.
+[Counter evidence](../lab/portable_gpu/results/q4k-paired-host-20261230.json)
+includes checksums of the complete original streams.
+
+**Keep the layout.** Converting weights has an initial cost. A search of
+16 packet and phase choices found one way to remove a 32-byte sector at
+every allowed alignment. A redundant reader of the header can fetch the
+first payload packet on even steps. The other lane broadcasts the header.
+The original asynchronous writer must skip that packet. The sector count
+is calculated at each warp instruction and excludes cache behavior.
+
+| SM86 program | Registers | Text bytes | Extra shuffle sites | Extra 128-bit shared stores |
+| --- | ---: | ---: | ---: | ---: |
+| 0, control | 118 | 44,160 | 0 | 0 |
+| 1, broadcast only | 120 | 44,928 | 12 | 0 |
+| 2 and 3, late store | 120 / 121 | 45,568 / 45,440 | 12 | 3 |
+| 4 and 5, early store | 120 / 120 | 45,568 / 45,440 | 12 | 3 |
+| 6 and 7, small groups only | 118 / 118 | 44,672 / 44,544 | 4 | 1 |
+
+All eight builds had distinct code. Changing the store order saved one
+register in only one lane pairing. Even the broadcast control exceeded the
+size limit. Restricting the trade to widths 1–4 preserved the register
+budget but grew the loop from 512 to 520 instructions. None passed the
+unchanged compiler screen. The predicted reductions of 2,621,440 sectors
+for the full trade and 1,675,264 for small groups on the 55 + 55 panel
+remain conditional. They cannot establish bandwidth, accuracy or latency.
+Keep these seven sources out of the same search under the same compiler,
+parent and target. A different implementation needs its own review.
+
+The [compiler evidence](../lab/portable_gpu/results/q4k-lane-gate-20261230.json)
+contains site inventories, the prediction and all refusal reasons. Both
+replays work locally without a GPU or a model download.
+
+```sh
+python -m lab.portable_gpu.dream_period_replay
+python -m lab.portable_gpu.dream_lane_replay
+```
+
+### 2026-12-30 · Qwen3-32B on A40 ran out of memory during tuning
+
+On the next A40, all three IronMule starts for the same-file comparison and
+the first IronMule start for the deployment comparison failed during tuning.
+Both the generated and retry branches reported insufficient GPU memory.
+Removing the library path on its own allowed the old retry to load the
+packed kernels again. The retry therefore does not establish a stock result.
+IronMule produced zero timed cells. The AWQ server never started.
+
+vLLM 0.11.0 completed all three repetitions on the Q4_K_M file. Each row
+reports the median of three batch rates and of three per-batch p95 waits.
+There were 54 separate answer checks per load. No speed ratio is defined.
+
+| Clients | vLLM output tokens/s | p95 TTFT (ms) | Correct |
+| ---: | ---: | ---: | ---: |
+| 1 | 8.110 | 4,688.9 | 54/54 |
+| 2 | 8.451 | 5,151.3 | 54/54 |
+| 4 | 9.820 | 10,150.2 | 54/54 |
+| 8 | 10.961 | 20,159.3 | 54/54 |
+| 16 | 11.123 | 40,230.1 | 54/54 |
+| 32 | 11.213 | 80,482.8 | 54/54 |
+
+[Failures](../lab/portable_gpu/results/qwen3-32b-a40-tuning-failure-20261230.json)
+· [vLLM only](../lab/portable_gpu/results/qwen3-32b-a40-unpaired-20261230.json)
+· [Calibration and dimensions](../lab/portable_gpu/results/qwen3-32b-a40-memory-20261230.json)
+
+**Memory estimate.** The header and winning table imply up to 19,596,984,320
+bytes of resident repacked weights. Adding the 19,762,149,024-byte file and
+an 8 GiB FP32 KV cache leaves 356,731,232 bytes on a 46,068 MiB device before
+context, allocator and temporary buffers. This is a plausible mechanism.
+The failing allocation and actual peak were not recorded. Replaying a
+hypothetical 44 GiB of free memory selects five of eight matrix shapes,
+9,196,011,520 bytes of copies and 512 physical rows instead of 8,192 in the
+original plan. The calculation grants no serving approval.
+
+```sh
+python -m lab.portable_gpu.paired_attempt
+```
+
+The [capacity check](COMPARE.md#w4-startup-memory) precedes local
+qualification. A new measurement must start both engines from scratch.
+No row from this failed comparison can be used to complete another.
+
+### 2026-12-30 · When does rearranging Q4_K weights pay back?
+
+Two CPU observers executed the original and proposed SM86 address and
+arithmetic schedules on a three-layer excerpt of Qwen3.5-35B-A3B Q4_K_M.
+The 37 retained graph shapes for each layer include the 55 + 55 prompt pair.
+The original ran first in 1,505 of the 3,009 paired jobs. A separate
+reference reconstructed the vectors from the original weights and
+activations. Both observers matched all **69,574,656 FP32 values** before
+the activation function. The audit reconstructed 6,018 observer executions
+and 258 forward or inverse conversions. The three layers ran concurrently.
+Worker durations here include isolation and emulation and cannot estimate
+inference time.
+
+| Scope | Original weight sectors | Rearranged sectors | Net saved after full conversion |
+| --- | ---: | ---: | ---: |
+| 55 + 55, three layers | 29,319,168 | 26,697,728 | −54,001,664 |
+| All 111 layer inputs, including 55 + 55 | 676,286,464 | 616,693,760 | +2,969,600 |
+
+These counts model aligned 32-byte regions requested by the weight
+instructions, before caching. Alternating alignments fail the saving
+test. Cold conversion assumes one read and one write of all 768 plane
+pairs. For 55 + 55 the warm saving is 8.94% on this measure. It takes
+22 identical passes to recover the cold cost. Across the retained panel,
+the first positive balance occurs at graph 36 of 37. The net saving is
+0.44% on this measure, with no measured effect on DRAM or latency. The
+modeled issue count decreases by 1,093,376 out of 2,809,424,576 (0.039%).
+A dispatch experiment that keeps the original weights avoids this cost.
+
+[Audit inputs](../lab/portable_gpu/results/q4k-paired-occupancy-20261230.json)
+include geometry, paired forecast totals, per-layer seals and evidence
+identities. The portable check repeats the counter calculation. The second
+command also validates all process receipts, job order, output hashes
+and cost totals when the separate local records are available.
+
+```sh
+python -m lab.portable_gpu.dream_period_outcome
+python -m lab.portable_gpu.dream_period_outcome --records "$RECORDS"
+```
+
+The numerical reconstruction required private source tensors. The public
+summary contains no activations, weights or prompts. No GPU ran this
+reader and the original G1 and G2 qualification rules remain in force.
+
+### 2026-12-30 · Separating work on small experts from reuse across tiles
+
+The [dispatch experiment](../lab/portable_gpu/dream_intervention.py) keeps
+the Q4_K weights in their original order. It asks whether projecting fewer
+columns helps short expert groups, whether two neighboring groups can share
+weight reads, and how the two changes interact. All five treatments use
+one compiled SM86 image. A separate stock function supplies both controls.
+
+The four combinations switch narrow execution and paired ownership on or
+off. A fifth labels every group, including those that cannot use either
+optimization. The 16 panels include four joint inputs of 52 tokens, four
+of 110 tokens and eight held-out shapes from 2 to 256 tokens. The first
+eight reconstruct synthetic ranks from CPU histograms. They do not replay
+an observed GPU route. On eight panels, toggling paired ownership produces
+identical descriptors. The worker shares the actual pointer in those cases.
+The [review](../lab/portable_gpu/dream_intervention_review.py) treats these
+differences as repeat noise and leaves the interaction undefined.
+
+**CPU validation only.** An isolated process loaded the two original 144 MiB
+matrix slices. A simulated driver checked all 112 argument lists, launch
+order, 349,985,280 bytes of allocations including guards and all 42,368
+calls. It supplied synthetic outputs and clocks. The reviewer rejected
+20 corrupted records or inputs. Separate probes detected a changed weight,
+a changed descriptor and an overwritten guard region. They exercised the
+real Linux process restrictions on the main thread and a sibling thread.
+
+A previous device attempt ended during driver initialization with CUDA
+error 304. Its cause is still open. The new child restricts trusted driver
+setup to local IPC and bounded file growth. Before it reads treatment
+inputs or loads a module it restores the original file and system call
+limits. The original process-wide execution filter applies before the first
+launch. A device run still needs to demonstrate that the driver works in
+this environment.
+
+The [frozen plan](../lab/portable_gpu/results/q4k-expert-dispatch-20261230.json)
+and [CPU evidence](../lab/portable_gpu/results/q4k-expert-boundary-20261230.json)
+carry no GPU timings or serving approval. A complete device study would have
+to verify 64,512 scalar witnesses and full output identity, both measurement
+orders and both controls over 11 rounds, with eight launches per window.
+The device and enclosing host time must each improve at the median without
+a worse p95 or maximum. These clocks overlap and are evaluated separately.
+
+```sh
+python -m pytest -n 0 tests/engine/test_device737.py tests/engine/test_dream_intervention.py
+```
+
+This command reconstructs ownership, including the held-out ranks, and
+challenges the reviewer with incomplete and altered results. It requires
+neither model weights nor a GPU.
+
+### 2026-12-30 · A40 restart changed the W4 table
+
+The memory limit let IronMule serve Qwen3-32B Q4_K_M after the
+[earlier startup failure](#2026-12-30--qwen3-32b-on-a40-ran-out-of-memory-during-tuning).
+The two comparisons used the same A40 and vLLM 0.11.0. The first
+used the identical GGUF. The second used native AWQ on vLLM. Every
+combination of six loads, three rounds and two engines completed in
+both comparisons. Tokenizer replay matched the retained prompt IDs.
+
+**Both comparisons were rejected.** In each, the first IronMule
+launch and the two restarts used different sets of matrix shapes.
+All 40 calibration entries passed the numerical check. The table
+identity changed with the capacity reported at startup. The GPU,
+executable and generated library stayed the same.
+
+| Launch in each comparison | Whole GiB free | Matrix shapes retained | Repacked bytes observed |
+| :--- | ---: | ---: | ---: |
+| 1 | 44 | 5 | 9,332,326,400 |
+| 2 | 43 | 4 | 8,219,934,720 |
+| 3 | 43 | 4 | 8,219,934,720 |
+
+The table shows bucketed measurements. The difference in actual free
+memory could be much smaller than one GiB. We do not know what moved
+the allocator across the boundary. The reader refused to combine the
+two configurations or export even the two inputs to the load predictor.
+The [rejection record](../lab/portable_gpu/results/qwen3-32b-a40-drift-20261230.json)
+keeps all 72 timings, 1,296 answer grades and both configurations.
+No aggregate speed or prediction score comes from this study.
+
+Reproduce the rejection and the post hoc capacity calculation with
+
+```sh
+python -m lab.portable_gpu.paired_drift
+```
+
+On these measurements, reserving two whole GiB below the rounded device
+capacity produces the same 42 GiB planning ceiling at all six starts.
+Replaying the old calibration selects five shapes and 7,139,901,440 bytes
+of copies. The [calculation](../lab/portable_gpu/paired_drift.py) predicts
+a stable selection. It cannot establish that selection's throughput.

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -20,7 +22,7 @@ def test_local_controls_preserved(name, pin, host, statuses):
     raw = (ROOT / f"lab/portable_gpu/results/rtx-a6000-{name}-20261221.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == pin
     report = json.loads(raw)
-    readme = (ROOT / "README.md").read_text()
+    readme = study_history(ROOT)
     label = "Load-dependent CUDA reduction on A6000" if name == "width" else "A6000 requalification"
     heading = f"#### 21 December 2026 · {label} with {host}\n"
     assert readme.count(heading) == 1

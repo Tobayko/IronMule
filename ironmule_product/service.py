@@ -289,6 +289,11 @@ class ProductService:
                             "initial_workspace", "free_bucket", "total", "model", "context", "gate_width", "other"
                         ) if k in proposal},
                     }
+                    capacity = self.backend.ggml_gate.get("w4_capacity")
+                    if capacity:
+                        result["ggml"]["w4_memory"]["capacity"] = {
+                            k: capacity[k] for k in ("policy", "observed_bucket", "ceiling")
+                        }
                 width = self.backend.ggml_gate.get("sequences")
                 if isinstance(width, dict):  # SEQ1: the width the engine chose on this machine, and why
                     result["ggml"]["sequences"] = {k: width.get(k) for k in ("sequences", "fitting", "rates", "reason")}

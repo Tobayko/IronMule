@@ -276,6 +276,20 @@ class Plan:
         return self.repack + self.workspace
 
 
+def repeatable_capacity(free, total):
+    """Use one device-local capacity across restarts or decline the study.
+
+    A nominally idle A40 crossed a GiB boundary between launches. Leave
+    two complete buckets outside the existing allocator and KV reserves.
+    The actual observation never grants more room than the fixed budget.
+    """
+    _positive(free, total)
+    budget = (total // GIB - 2) * GIB
+    if budget <= 0 or not budget <= free <= total:
+        raise ValueError("insufficient free memory for repeatable W4")
+    return budget
+
+
 def plan(model, table, *, free, total, context, width, physical, max_width=64, extra=0):
     """Reserve the largest tuning KV format and at least one width doubling.
 

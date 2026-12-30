@@ -22,6 +22,32 @@ STOCK = {
 TRACKED = (*STOCK, MARKER, "IRONMULE_GGML_MAX_SEQS")
 
 
+def qualification_root(root):
+    """Optionally reuse startup checks between two isolated, private states.
+
+    Only allow a fixed sibling under the same owner. No serving state or
+    caller-selected cache path is shared. Every cache lookup remains bound
+    to its inputs and an authenticated path.
+    """
+    base = Path(root)
+    if os.environ.get("IRONMULE_W4_SHARED_CHECKS") != "1":
+        return base
+    from . import state
+
+    target = base.parent / ".w4-qualification"
+    if (
+        os.environ.get("IRONMULE_W4_MEMORY") != "repeatable"
+        or not base.is_dir()
+        or base.resolve() != base
+        or base == target
+        or base.parent == base
+    ):
+        raise InvalidRequest("shared W4 checks require isolated repeatable roots")
+    for folder in (base.parent, base, target):
+        state._ensure_directory(folder)
+    return target
+
+
 def stock():
     # Removing the library alone allows _attach_w4 to recreate a packed
     # library in an otherwise stock tuning child.
@@ -98,6 +124,7 @@ def _active():
             "IRONMULE_GGML_PACK_TOKENS",
             "IRONMULE_MQ1",
             "IRONMULE_W4_SPLIT64",
+            "IRONMULE_W4_MEMORY",
         )
     }
 
@@ -107,7 +134,7 @@ def _seal(spec):
     return spec
 
 
-def prepare(gguf, root, *, managed, other=0):
+def prepare(gguf, root, *, managed, other=0, observation=None):
     """Plan native W4 for an automatic load. External tables require explicit opt-in."""
     from ironmule import ggml_engine as engine
 
@@ -115,12 +142,14 @@ def prepare(gguf, root, *, managed, other=0):
     if (
         not os.environ.get("IRONMULE_W4_TABLE")
         or not os.environ.get("IRONMULE_KG_LIB")
-        or (mode != "auto" and (mode is not None or not managed))
+        or (mode not in ("auto", "repeatable") and (mode is not None or not managed))
         or os.environ.get("IRONMULE_MQ1") == "1"
         or os.environ.get("IRONMULE_KG5") == "1"
         or os.environ.get("IRONMULE_GGML_REDUCTION_TRIAL") == "1"
         or os.environ.get("IRONMULE_GGML_PACK") != "1"
     ):
+        if mode == "repeatable":
+            raise InvalidRequest("repeatable W4 requires a bound packed calibration")
         return None
     model = engine.file_sha256(str(gguf))
     library = Path(os.environ["IRONMULE_KG_LIB"])
@@ -134,6 +163,17 @@ def prepare(gguf, root, *, managed, other=0):
         if memory is None:
             raise ValueError("no CUDA memory reading")
         free, total = memory
+        if mode == "repeatable":
+            observed = free
+            free = w4_memory.repeatable_capacity(observed, total)
+            # Keep telemetry out of the signed execution context. Changes
+            # above a fixed bound cannot select another dispatch table.
+            if observation is not None:
+                observation.update(
+                    policy=mode,
+                    observed_bucket=observed // w4_memory.GIB * w4_memory.GIB,
+                    ceiling=free,
+                )
         chosen = w4_memory.plan(
             geometry,
             table,
@@ -153,6 +193,8 @@ def prepare(gguf, root, *, managed, other=0):
             )
             os.environ["IRONMULE_W4_TABLE"] = str(target)
             os.environ["IRONMULE_GGML_UBATCH"] = str(chosen.physical)
+        elif mode == "repeatable":
+            raise ValueError("no W4 shape fits the fixed capacity")
         else:
             stock()
         record = chosen.record
@@ -165,6 +207,8 @@ def prepare(gguf, root, *, managed, other=0):
         ImportError,
         OverflowError,
     ) as exc:
+        if mode == "repeatable":
+            raise InvalidRequest("cannot establish repeatable W4 capacity") from exc
         # A missing capacity estimate must not silently request the entire copy.
         # The baseline still has to qualify in its own child.
         stock()
@@ -192,6 +236,8 @@ def after_gate(spec, gate):
         spec is not None
         and (gate.get("kernel_fallback") or {}).get("serving") == "stock"
     ):
+        if spec["options"].get("IRONMULE_W4_MEMORY") == "repeatable":
+            raise InvalidRequest("repeatable W4 cannot switch to stock")
         if spec["library"] is None or any(
             os.environ.get(k) != v for k, v in STOCK.items()
         ):

@@ -297,6 +297,7 @@ def _qualify_ggml_kernels(snapshot, gguf, cache):
     # Tokenization, model mutation and the unmodified reference precede any candidate kernel. A
     # separate explicitly requested KG5 experiment must continue to require its dispatch witness.
     if (not first["passes"] and mode == "generated" and not probe
+            and os.environ.get("IRONMULE_W4_MEMORY") != "repeatable"
             and diagnostic.get("stage") not in {"tokenize", "reference", "model_changed"}):
         from .w4_startup import stock as use_stock
 
@@ -391,15 +392,20 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     from . import w4_startup
 
     draft_bytes = (int(1.5 * os.path.getsize(args.draft_gguf)) + 2**30) if args.draft_gguf else 0
-    memory = w4_startup.prepare(args.gguf, store.root, managed=managed_w4, other=draft_bytes) if cuda else None
+    observation = {}
+    checks = w4_startup.qualification_root(store.root) if cuda else Path(store.root)
+    memory = w4_startup.prepare(args.gguf, checks, managed=managed_w4, other=draft_bytes,
+                                observation=observation) if cuda else None
     if memory:
         print(json.dumps({"ggml_w4_memory": memory["proposal"]}), flush=True)
     w4_startup.verify(memory, args.gguf)
-    checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, Path(store.root) / "ggml-gate")
+    checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, checks / "ggml-gate")
     memory = w4_startup.after_gate(memory, checked)
     if memory is not None:
         w4_startup.verify(memory, args.gguf)
         checked = {**checked, "w4_memory": memory}
+        if observation:
+            checked["w4_capacity"] = observation
     if generation is not None:
         checked = {**checked, "kernel_generation": generation}
     pooled = checked
@@ -409,7 +415,7 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
 
         # DM1: the draft model's weights (packed once more by the AMX kernels) and its few sequences
         overhead = draft_bytes + w4_startup.width_cost(memory)
-        width = choose_sequences(args.gguf, checked.get("settings"), cache=Path(store.root) / "ggml-gate",
+        width = choose_sequences(args.gguf, checked.get("settings"), cache=checks / "ggml-gate",
                                  extra_bytes=overhead, **({"experience_root": Path(store.root)}
                                      if layers and args.agent == "on" else {}))
         os.environ["IRONMULE_GGML_SEQS"] = str(width["sequences"])  # the worker and its client follow it
@@ -1075,6 +1081,10 @@ def start(argv: list[str]) -> int:
     state = ["--state-dir", str(store.root)]
     if args.gguf is not None:
         command = ["--gguf", str(args.gguf.resolve()), "--placement", args.placement]
+        if cpu_only:
+            # Give local files the same CPU chat default as registered models.
+            # The template sets the mode. Do not edit the generated answer.
+            command.append("--no-thinking")
     else:
         command = _start_mlx(args, store, state, cpu_only)
         if command is None:

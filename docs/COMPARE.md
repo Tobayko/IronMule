@@ -150,3 +150,162 @@ To audit the archived comparisons without a GPU, run
 `python -m pytest -n0 lab/pk1/check_archive.py` from the checkout with the development dependencies installed.
 It recomputes the rates in the README, checks the GPU and request counters,
 and verifies the failed answer that disqualified the `bounded` and `short` profiles.
+
+## Replaying the Ampere comparison
+
+The external check covers IronMule and vLLM 0.11.0 on one GPU with
+Qwen3-32B. The GGUF study supplies both servers with the same Q4_K_M
+file. The deployment study gives IronMule that GGUF and vLLM its official
+AWQ checkpoint. Different weight files and arithmetic limit the latter
+comparison to those deployments. Previous measurements on other GPU
+families stay separate.
+
+- Use the pinned tokenizer, context 2,048, seed 2409712 and a 32-token
+  cap on timed output. Check warmup before starting each arm. Verify
+  rendered token IDs for every input, including the graded prompts.
+- Test 1, 2, 4, 8, 16 and 32 concurrent clients. Each load has at least
+  eight timed requests and 18 separately graded questions. Alternate
+  engine order across three complete repetitions. That yields 240 timed
+  requests and 324 graded answers per engine and study.
+- Use total generated tokens divided by batch wall time. Report the
+  median of three rates and their range. Compare the output counts and
+  finish reasons for each pair before computing a speed ratio. Equal
+  lengths do not prove token identity. The diagnostic records every lost
+  and gained graded answer separately.
+- For the GGUF protocol TTFT begins at the request and ends at the
+  first visible text. The deployment protocol retains its earlier
+  first-content definition. A per-load median of three p95 measurements
+  differs from the p95 of all requests pooled. Keep the two protocols
+  separate and include losses along with gains.
+- The [audit](../lab/portable_gpu/paired_audit.py) recomputes rates,
+  response counts, holdout keys, order, quality totals and paired
+  summaries. It compares each input digest against a separately frozen
+  tokenizer reference. With a local copy of the five pinned files it
+  can also re-render all inputs. It cannot verify the original clock or
+  regrade text that the servers did not retain.
+
+```bash
+python -m lab.portable_gpu.paired_audit "$GGUF_REPORT" --awq "$AWQ_REPORT"
+python -m lab.portable_gpu.paired_audit "$GGUF_REPORT" --tokenizer "$QWEN_TOKENIZER"
+```
+
+The optional tokenization check uses `tokenizers` and `jinja2`. Both
+commands run offline. The two-study command requires the same device
+alias, implementation and prompt digests. Qualification of the 35B service
+still requires its own accuracy checks, two controls and both orders.
+
+## W4 startup memory
+
+A W4 dispatch table can send many token widths to the same packed tensor.
+Each matching weight matrix may keep a separate copy. The dense GGUF
+[planner](../ironmule/w4_memory.py) counts all matching tensors once per
+shape. It rounds free memory down to whole GiB and reserves the model,
+the larger tuning KV format, workspace and headroom. It tries a smaller
+physical batch before dropping shapes. It keeps the most weight bytes
+that fit, with the original calibrated rows for each retained shape. This
+criterion estimates coverage. Only the serving test can establish speed.
+
+The [startup check](../ironmule_product/w4_startup.py) applies to managed
+packed W4 loads on one CUDA device. An externally supplied table requires
+`IRONMULE_W4_MEMORY=auto` to opt in. This path excludes the separate MQ1,
+KG5 and MoE experiments. It checks every retained winner across three
+rounds, binds the calibration to the device, compiler, model, library and
+source, and verifies the selected table again in the worker. A stock retry
+disables automatic W4 attachment and packing. The product still requires a
+successful local quality check. An inability to qualify either path stops
+the server.
+
+The `ggml.w4_memory` entry in the local health report separates the
+proposal from the selected mode and the bytes observed after startup.
+A missing allocation reading means unknown. A zero is an observed count.
+The timer covers the HTTP requests after warmup. A loaded table, its
+permitted token widths and its memory use do not prove which kernel
+processed an individual token.
+
+```sh
+python -m lab.portable_gpu.paired_memory "$CALIBRATION" "$GGUF_REPORT"
+python -m lab.portable_gpu.paired_memory "$CALIBRATION" "$GGUF_REPORT" --awq "$AWQ_REPORT"
+```
+
+The extra audit verifies the calibration widths, the error limit, the
+table and each server's actual binding. It rejects missing rounds,
+substituted tables, unexplained changes of mode or observed copies above
+the plan. It never grants production or generation approval. For a new
+comparison, `--stop-on-failure` on the same-file runner preserves the
+partial record and stops at the first technical failure.
+
+## Reusing local GGML checks
+
+IronMule caches two decisions in the local state directory. The quality
+check chooses a passing set of engine settings. The width check measures
+how many sequences fit and how much throughput they deliver. A completed
+quality stage can also survive an interrupted startup. The next launch
+rechecks the evidence for that stage before using it.
+
+An upgrade from the older unsigned format requires fresh measurements.
+Allow time for a cold start. IronMule keeps the old records. For an older
+readable directory owned by the current account, it creates a private
+subdirectory if the parent is safe. It never uses a shared writable
+directory as evidence. A failed measurement cannot produce a new passing
+decision.
+
+A [local authenticator](../ironmule/ggml_cache.py) binds records to their
+role, path and decision code. The key stays with the local account in
+a separate private directory. The checks include the model, backend,
+hardware, CPU affinity and execution options. The quality check also
+binds the tokenizer assets. A change to the set of feasible widths
+requires a new width check. A missing key, stale context, edited result
+or interrupted write cannot authorize a different configuration.
+IronMule rechecks the context before and after each trial. A new local
+API key leaves the compute settings intact. A change to CPU threads
+invalidates them. Recovery from a damaged signing key needs a fresh
+successful measurement.
+
+Keep the entire state directory private, including its hidden files.
+Export only the documented redacted evidence. An attacker who controls
+the local account and its key can also change the program. These checks
+cannot authenticate a machine compromised in that way.
+
+The [restart tests](../tests/engine/test_ggml_cache.py) simulate changes
+to a device, model, tokenizer, runtime, stage output and local key. The
+A40 comparison on 30 December used the earlier cache format. Its timings
+do not establish the cost of the new checks.
+
+## Keeping a W4 comparison stable across launches
+
+Normal automatic serving can reconsider the W4 table as free memory
+changes. For a comparison that already supplies a locally calibrated
+W4 library, dispatch table and packed execution, set
+`IRONMULE_W4_MEMORY=repeatable` on the comparison process. This
+explicit mode rounds total device bytes down to a whole GiB and then
+subtracts two GiB. That leaves an extra bucket beyond the one crossed
+in the [rejected A40 study](LAB.md#2026-12-30--a40-restart-changed-the-w4-table).
+The normal KV, scratch and allocator reserves still apply.
+
+The planner refuses an insufficient memory reading, an unusable table
+or an unqualified generated path. It cannot fall back to another engine
+inside this mode. The normal server still has its stock recovery path.
+After warmup both comparison programs check the machine, code, table,
+resident bytes and selected width before timing a restarted engine.
+Health reports the observed free bucket separately from the fixed
+ceiling. Extra free bytes confer no authority to load more shapes.
+
+The engine continues to measure which token counts benefit from each
+kernel on startup. The observed masks belong to the autonomous policy.
+They can differ even with one fixed table. A mask alone cannot prove
+that a particular request executed a particular GPU instruction.
+The independent replay with `--require-repeatable` on
+`python -m lab.portable_gpu.paired_memory` requires all of the new
+capacity evidence. It separately reconstructs the dispatch and requires
+the byte counter to match the prediction on every launch.
+
+When the two comparisons must have independent histories, use fresh
+sibling directories for `--agent-dir` under one private session directory
+(mode `0700`). Setting `IRONMULE_W4_SHARED_CHECKS=1` together with
+`IRONMULE_W4_MEMORY=repeatable` lets the second process reuse the
+installed plan, local authentication key and signed startup checks in
+the sibling `.w4-qualification`. The usual device, model, code, settings
+and signature checks still apply. The session, both roots and the cache
+must belong to the same user. Do not copy the cache to another path.
+The agent, admission experience, traffic and grades stay separate. This
+option is off by default.

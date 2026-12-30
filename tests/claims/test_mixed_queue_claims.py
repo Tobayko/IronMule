@@ -7,6 +7,8 @@ import re
 from itertools import takewhile
 from pathlib import Path
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = "lab/portable_gpu/results/rtx-a6000-mixed-queue-20261219.json"
 RESULTS_SHA256 = "bf174cb56e9ed49458604ba17ca9aa00609c0999bf35a6362b5e93191b88061d"
@@ -216,5 +218,5 @@ def test_mixed_queue_numbers_and_vetoes():
     assert study["promotions"] == promotions
     assert type(study["audit_verified"]) is bool
     assert study["rollback_verified"] is (study["audit_verified"] and promotions > 0)
-    _assert_table((ROOT / "README.md").read_text(), rows, readme=True)
+    _assert_table(study_history(ROOT), rows, readme=True)
     _assert_table((ROOT / "docs/LAB.md").read_text(), rows)

@@ -2,13 +2,15 @@
 import json
 from pathlib import Path
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "lab/portable_gpu/results"
 
 
 def test_measured_shares_and_limitations():
     doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
-    readme = (ROOT / "README.md").read_text().split("Where the A6000 spends time on a prompt", 1)[1].split("####", 1)[0]
+    readme = study_history(ROOT).split("Where the A6000 spends time on a prompt", 1)[1].split("####", 1)[0]
     data = json.loads((RESULTS / "rtx-a6000-cupti-20261221.json").read_bytes())
     assert data["seeds"] == [44021, 44117]
     assert data["http_comparison"] is data["serving_authorized"] is data["kernel_speedup_measured"] is False
@@ -61,7 +63,7 @@ def test_j8_replication_recompute_each_comparison_against_the_faster_control():
     import statistics
 
     doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
-    readme = (ROOT / "README.md").read_text().split("Two CUDA kernels on three RTX A6000 cards", 1)[1].split("####", 1)[0]
+    readme = study_history(ROOT).split("Two CUDA kernels on three RTX A6000 cards", 1)[1].split("####", 1)[0]
     panel = json.loads((RESULTS / "rtx-a6000-j8-20261222.json").read_bytes())
     assert panel["http_comparison"] is panel["serving_authorized"] is False
     assert panel["distributions"] == "synthetic" and panel["replays"] == 41 and panel["warmups"] == 8
@@ -110,7 +112,7 @@ def test_fixed_depth_savings_include_every_26_row_measurement():
     import statistics
 
     doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
-    readme = (ROOT / "README.md").read_text().split("Faster prompt matrix multiplication", 1)[1].split("####", 1)[0]
+    readme = study_history(ROOT).split("Faster prompt matrix multiplication", 1)[1].split("####", 1)[0]
     panel = json.loads((RESULTS / "rtx-a6000-j8-fixed-20261222.json").read_bytes())
     original = json.loads((RESULTS / "rtx-a6000-j8-20261222.json").read_bytes())
     for name in ("columns", "prompt_rows", "orders", "capture", "warmups", "replays", "distributions"):
@@ -131,7 +133,7 @@ def test_fixed_depth_savings_include_every_26_row_measurement():
 
 
 def test_fixed_depth_http_record_keeps_both_controls_and_vetoes():
-    readme = (ROOT / 'README.md').read_text().split('35B service test with the new CUDA kernel', 1)[1].split('####', 1)[0]
+    readme = study_history(ROOT).split('35B service test with the new CUDA kernel', 1)[1].split('####', 1)[0]
     record = json.loads((RESULTS / 'rtx-a6000-j8-35b-20261222.json').read_bytes())
     assert record['columns'] == ['A', 'B', 'AA'] and record['orders'] == ['A,B,AA', 'B,A,AA']
     assert record['matched_vllm'] is record['release_authorized'] is False
@@ -196,7 +198,7 @@ def test_dual_screen_medians_and_missed_pairs_are_reproducible():
 
 def test_dual_http_vetoes_use_fresh_g1_and_direct_regroup_has_no_http_credit():
     data = json.loads((RESULTS / "rtx-a6000-dual-35b-20261222.json").read_bytes())
-    summary = (ROOT / "README.md").read_text().split("Combined CUDA trial", 1)[1].split("####", 1)[0]
+    summary = study_history(ROOT).split("Combined CUDA trial", 1)[1].split("####", 1)[0]
     assert data["matched_vllm"] is data["release_authorized"] is False
     assert data["columns"] == ["A", "B", "AA"] and data["orders"] == ["A,B,AA", "B,A,AA"]
     assert data["qualified_generations"] == 1 and "vLLM" in summary
@@ -276,7 +278,7 @@ def test_dense_decode_rejections_follow_every_paired_timing():
 
     data = json.loads((RESULTS / "rtx-a6000-dense-20261222.json").read_bytes())
     doc = (ROOT / "docs/KERNEL_PROFILE.md").read_text()
-    readme = (ROOT / "README.md").read_text().split("Two more decode kernels tested in isolation")[1].split("####")[0]
+    readme = study_history(ROOT).split("Two more decode kernels tested in isolation")[1].split("####")[0]
     assert data["g2"] is data["http_comparison"] is data["serving_authorized"] is data["matched_vllm"] is False
     assert data["isolated_pick"] is None and "vLLM" in readme and "G1" in readme
     assert data["inputs"] == "synthetic" and data["warmups"] == 8 and data["replays"] == 41

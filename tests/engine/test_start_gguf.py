@@ -60,6 +60,7 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     assert cli.start(["--state-dir", str(store.root), "--gguf", str(gguf), "--port", "0", *flags]) == 0
     assert pinned == (["cpu"] if auto else [])
     assert len(launches) == 1
+    assert launches[0]["thinking"] is False
     gate = launches[0]["ggml_gate"]
     assert gate["passes"] and launches[0]["engine_configuration"] == "ggml"
     assert ("agent" in gate) == switches
@@ -108,3 +109,15 @@ def test_gguf_gate_failure_never_announces_chat(tmp_path, monkeypatch, capsys):
     assert cli.dispatch("start", ["--state-dir", str(tmp_path / "state"), "--gguf", str(gguf)]) == 1
     output = capsys.readouterr()
     assert "did not pass the quality gate" in output.err and "Chat ready" not in output.out
+
+def test_gpu_chat_keeps_the_gguf_template_default(tmp_path, monkeypatch):
+    gguf = tmp_path / "chat.gguf"
+    gguf.write_bytes(b"fixture")
+    monkeypatch.setattr(cli, "_cpu_only", lambda: False)
+    command = []
+    def launch(argv, **kwargs):
+        command.extend(argv)
+        return 0
+    monkeypatch.setattr(cli, "serve", launch)
+    assert cli.start(["--state-dir", str(tmp_path / "state"), "--gguf", str(gguf), "--no-browser"]) == 0
+    assert "--gguf" in command and "--no-thinking" not in command

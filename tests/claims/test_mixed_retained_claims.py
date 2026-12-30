@@ -8,6 +8,8 @@ from itertools import takewhile
 from pathlib import Path
 from statistics import median
 
+from measurement_archive import study_history
+
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = "lab/portable_gpu/results/rtx-a6000-mixed-retained-20261220.json"
 RESULTS_SHA256 = "96f2d3d4c1ea9b925d2d795e0fc2b23c8bc137d6699d275a2409304a0291f627"
@@ -514,5 +516,5 @@ def test_mixed_retained_numbers_and_vetoes():
     assert study["promotions"] == promotions
     assert type(study["audit_verified"]) is bool
     assert study["rollback_verified"] is (study["audit_verified"] and promotions > 0)
-    _assert_table((ROOT / "README.md").read_text(), rows, readme=True)
+    _assert_table(study_history(ROOT), rows, readme=True)
     _assert_table((ROOT / "docs/LAB.md").read_text(), rows)

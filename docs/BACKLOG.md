@@ -14,50 +14,662 @@ Qwen3-32B and SmolLM2 measurements are recorded in the [lab notebook](LAB.md#202
 The remaining end-to-end target is higher output throughput with first-token latency
 and answer quality preserved at each measured load against both reference servers.
 
+The [paired clock audit](PERFORMANCE_MODEL.md#where-the-55-token-pair-spent-time)
+puts the Q4 gate and up projections first for the 55 + 55 prefill on the
+recorded RTX A6000. Verify the proposed address calculation across every
+routed expert and tail before selecting a device candidate. Include
+the writer once and check numerical output on both sides of the
+activation. Leave the tile forecast and the learned ranker in research.
+Neither beat its simpler control on the full retained population.
+
+The [first complete A40 comparison](LAB.md#2026-12-30--a40-restart-changed-the-w4-table)
+completed both weight formats but changed the W4 dispatch table at
+restart. Preserve all discarded rows. A new measurement needs the
+[repeatable memory profile](COMPARE.md#keeping-a-w4-comparison-stable-across-launches),
+all six loads, three rotating rounds, the original TTFT definitions and
+fresh grades. Reuse no timed batch. This comparison carries no authority
+to adopt a 35B generation.
+
 For Qwen3.5-35B-A3B on RTX A6000, [V18 and V19](WIDTH_HANDOFF.md) leave
 G2 open. Test the new two- and four-row reduction independently and
 requalify G1 locally. Measure the final two-request wave separately when
 diagnosing mixed throughput. Keep both controls and all latency gates.
 
-The [V42 prefix panel](LAB.md#2026-12-23--the-paired-prefix-j8-veto-on-rtx-a6000)
-stopped at 194/198. Investigate launch order first at 29 rows and
-retain the 60- and 35-row losses. Keep the 41 timings per arm, both
-orders and both controls. Require all 198 J8 and 18 J16 comparisons
-before any new HTTP test. Measure the first 16 mixed requests as well
-as the final 55/26 pair. No G2 or serving change was established.
+The [two isolated panels](LAB.md#2026-12-26--two-isolated-kernels-on-one-rtx-a6000)
+passed on the same RTX A6000. Preserve the [earlier four losses](LAB.md#2026-12-23--the-paired-prefix-j8-veto-on-rtx-a6000)
+and the 41 timings per arm in both orders. The 29-row remainder still has
+the smallest J8 margin. Check high-percentile first-token latency as well
+as medians and throughput in the mixed wave and at two and four clients.
 
-The [live-column prototype](LAB.md#2026-12-23--j8-timing-runs-and-live-columns)
-replays all 24,354 V42 timings. Each loss includes at least eight
-consecutive slow B calls. Test the new J8 transfer separately from
-V44, with its own code identity, verified descriptor bounds and fresh
-numerical checks on SM86. Keep all losses and the original panel gates.
-The new variant has only compile and host evidence.
+V598 follow-up · Try a packed integer dot product on lightly used
+experts. Keep both output channels in the recorded arithmetic order.
+Charge setup, empty routes and all unaffected groups. Stop on any
+numerical or dispatch failure. Profile cache, alignment and concurrency
+before a new host qualification. Test a fallback for stale search
+history on future data. The eight lost inspections came from one family.
+A result on those eight cannot justify enabling the new policy.
 
-The [broadcast guard](LAB.md#2026-12-23--live-y-broadcast-routing)
-excludes the equal-slot four-expert shape in the pinned initializer.
-The CPU mapper agreed with an independent oracle on 429 synthetic maps.
-Confirm runtime eligibility and actual submission for each active shape
-on the target stack. Retain the original panel and separate the new
-routing diagnostics from any performance record.
+V590 follow-up · Check every live expert projection on the fresh CPU
+inputs. Rebind the actual permutation, table, packed activation and Q4
+slabs to a reference for each layer and validate scatter coverage.
+The existing reader test uses 68 archived real groups and 52 synthetic
+groups. The 159 new maps test the writer and price the reader by width.
+A prompt-repeat cache misses all ordinary inputs in the two surveys.
+The unresolved risks are register dependencies, cache misses and real
+latency. Keep the service and the generation gate unchanged.
 
-The [live-Y graph witnesses](LAB.md#2026-12-23--live-y-graph-witnesses)
-bind the isolated binary and each control position to a fresh study.
-A simulated final-control veto survived restart. Check the distinct live
-manifest and actual native response on SM86 before a nomination. Keep the
-35B service submission check independent of the isolated graph test.
+V570 follow-up · The instruction excess on the old 55-token pairs has
+been removed in the trace model. Freeze the new rule before exposing it
+to fresh expert assignments. Trace the table writer as well as the reader
+on both spread and concentrated workloads. Look for an independent method
+to reduce the extra instructions in the paired branch. Avoid choosing a
+branch on the basis of its byte count alone. GPU speed and G2 remain open.
 
-The [live-Y submission audit](LAB.md#2026-12-23--live-y-paired-prefix-submissions)
-now distinguishes the 52 then 29 prefix from two serial prompts with
-the same aggregate. Verify these counters in a mapped complete candidate
-and confirm that both controls lack them. No service activation follows
-from a host test or a single linked Q4_K unit.
+V552 follow-up · The combined reader meets the structural checks and
+retains the input savings. The largest extra instruction count starts
+before the reduction on the single-tile path. Investigate this setup and
+work repeated in the reduction. At unchanged allocation and producer cost,
+saving four sites per iteration only on singles would still regress four
+of 87 maps. Require every map and both paths. Keep V531 and the V512
+paired control. Investigate real cache hits and stalls separately.
 
-The [J16 follow-up](LAB.md#2026-12-23--j16-after-the-live-y-screen)
-binds the paired challenge to the successful J8 review, study and card.
-The local restart and veto checks used synthetic frames. A real supervised
-transport still needs independent receipt anchors for both archives,
-bounded execution and shutdown. Retain all 198 and 18 comparisons and
-the synchronized 52 then 29 checks for a future 35B service candidate.
+V531 follow-up · Compiling the same read earlier in the source still
+left it behind every asynchronous copy in all 128 paired steps.
+Vary address lifetimes independently of data layout. Reject any loss
+of overlap, extra load or register spill. Keep both earlier readers,
+the [stronger unpaired candidate](LAB.md#using-the-high-four-bits-directly)
+and the older selector as controls. Additional training gave lower
+utility on this intervention.
+
+V512 follow-up · When the required load order changed, the pretrained
+selector lost four points against a cold start on both held-out branches
+of an [offline screen](LAB.md#sharing-quantization-work-in-a-warp).
+Compare calibration and regret using only earlier outcomes. Fix the
+strategy before measuring a fresh search space. Keep the unpaired reader
+as a control for the additional input savings from pairing.
+
+V494 follow-up · The [J8 reader study](LAB.md#sharing-expert-weights-across-two-tiles)
+found a repeated cost in the inner reduction. Test converting the same
+activation scales once per cooperative group. Vary pairing independently,
+preserve the row and column mapping, and account for extra shared memory,
+barriers, bank conflicts and instruction count. Keep the existing binary
+available. A local G1 and both G2 orders are still required.
+
+V477 follow-up · Reconstruct the short-pair time budget from the archived
+GPU calls. Count overlapping work once and separate the widths and weight
+formats before generating another candidate. The [register study](LAB.md#when-using-fewer-registers-adds-work)
+exhausted its three schedules at two bounds. This leaves the device limit open.
+
+V467 follow-up · Test the [J16 register limit](LAB.md#issuing-and-committing-a-tile)
+by shortening the live ranges of matrix fragments. Preserve the output
+tree, load counts and the distinction between issuing and committing.
+The J8 reader retained 7 instruction reductions. No GPU activation.
+
+V458 follow-up · The [compact data paths](LAB.md#compact-q8-weight-access)
+reduced replicated storage. The preselected program failed the primary isolation gate.
+The evidence does not justify an integrated trial of this program.
+Keep all held-out vetoes and separate operator timing from request timing.
+Test the exact predecessor locally before evaluating a new service mode.
+
+V453 follow-up · The [paired CPU timelines](LAB.md#following-both-cpu-workers)
+now distinguish overlapping work from synchronization. Require evidence
+on the selected shape and an intervention distinct from row grouping,
+column pairing and chunk ownership. Keep the uninstrumented engine and
+both controls. A smaller isolated cost still needs an independent
+whole-path test with fresh prompts.
+
+V449 follow-up · The [two-width staging experiment](LAB.md#overlapping-the-next-expert-tile)
+found useful instruction windows and extra instructions. Keep the two
+rotation vetoes. Measure the unexplained portion of the CPU prefill
+timeline before spending more on compiler experiments. Any new GPU
+study still needs the two local G1 controls and the full G2 trial.
+
+V439 follow-up · Test the [Q4 staging plan](LAB.md#exchanging-rounded-coefficients) with independent address, epoch and arithmetic checks on both right operand widths. Compare reserved memory alone, buffer rotation, prefetch and last-use barriers separately. Keep the 55-pair, the 55/26 mix and the 149-pair. The shorter address expression alone gives no speed ranking.
+
+V431 follow-up · [When an isolated win disappears](INFERENCE_PROFILE.md#separating-a-local-saving-from-an-engine-loss). Use the deadline analysis to localize expensive work in the failed CPU windows. Require a different intervention, a fresh validation panel and proof that it acts on inputs where the row detector cannot save a tile. Keep all six research controls and the independent service gates.
+
+V423 follow-up · [Q4 layout ablation](LAB.md#moving-q4-coefficients) found two candidate maps. Preserve the existing controls and all adverse effects. Before a device trial, verify the active J=8 fraction and device isolation. Screen arithmetic, synchronization and spills separately. Keep every research-only register constraint out of the service. An A6000 result still requires a new local G1 qualification and the full two-order study.
+
+V409 follow-up · [Crossing prefill and decode](LAB.md#one-request-two-answers) localizes the earlier discrepancy to prefill grouping on one CPU input. Keep the paired predecessor as the authority for that load. Target the expensive multiply without changing arithmetic order or silently switching the comparison. Recheck on unknown inputs, all layers, local hardware and the complete service.
+
+V402 follow-up · [Arrival traces](LAB.md#separating-waiting-from-work) found a different second token on one identical 55-token input. Isolate prefill composition, slot, KV state and decode width by intervention and restoration. Check full logits against the unmodified engine before timing a schedule or changing admission. Preserve output identity and qualify every serving change on the target device.
+
+V396 follow-up · [Row assignment](LAB.md#letting-workers-claim-more-rows) failed to remove the projection vetoes. Keep the negative results in Dream. Measure availability, admission and work ahead of each client with identical tokens and an unchanged-code control. Include 7+9, 10+6, 2+14 and unseen groups. Record which callbacks see each request. Require a separate on-device proof for any inference change.
+
+V386 follow-up · Keep both input-pair promotions empty. At least two of the four vetoes require changing row ownership or reducing worker charge. Compare a bounded dynamic work distribution with static ownership on entirely new tasks, verify each output row and charge the coordination overhead. Test staggered admission separately. Keep device qualification and the independent gates intact.
+
+V335 follow-up · The [arithmetic transfer](LAB.md#2026-12-28--from-one-matrix-to-two-replies)
+failed against the grouped predecessor after the earlier
+[copy intervention](LAB.md#2026-12-28--packet-reuse-and-restart).
+Keep both vetoes. V339 separates dense and routed down projections,
+including tiled and short experts, by actual execution. Require new
+code, fresh inputs and both control orders before another transfer.
+
+V322 follow-up · Keep startup faults separate from kernel labels.
+Require a clean, independently observed device probe before any new
+CUDA measurement. The code 304 at initialization leaves the operating
+system failure unexplained. Preserve both filters, all resource limits
+and both service controls. See the [failure record](LAB.md#2026-12-27--cuda-startup-and-journal-recovery).
+
+V314 follow-up · Separate the effect of reading a large expert bank
+from arithmetic in [the native trial](LAB.md#2026-12-27--native-q8-expert-projections).
+Measure new operands, preserve the grouped control and account for
+both individual latency spikes and the cost of the second proposal.
+A short-pair regression still blocks a general recommendation.
+
+V306 follow-up · Measure the [native Q8_K contract](LAB.md#2026-12-27--output-rows-in-parallel)
+with separately held routes. Test the cost of packing once and keeping
+the weights resident. Track numerical savings and rare vetoes separately.
+The frozen V300 test set is exhausted. Keep the CPU strategy advisory.
+
+V297 follow-up · Compare the [wide Q4 read](LAB.md#2026-12-27--reading-q4-scales-together)
+with both its packed predecessor and the original. Include the
+four-read control to distinguish layout arithmetic from instruction
+width. Count actual J8 dispatches and memory traffic before attributing
+any time to coalescing. Keep the pair exchange as a distinct trade-off.
+Test whether earlier CPU timing data can guide new CPU choices. Keep
+the hardware scopes and qualification decisions independent.
+
+V291 follow-up · [The device trial](LAB.md#2026-12-27--a-stopped-device-study)
+ended before the worker started. Do not retry the same booking or
+score its kernels. Reconcile all debits against per-resource and
+aggregate provider data first. Explore traffic of the original Q4
+block layout locally. Count unique data separately from requested
+memory sectors. A new experiment needs an independent reason, its
+own confirmed coverage and the same hard time and safety bounds.
+
+V282 follow-up · [V275 and V277](LAB.md#2026-12-27--packed-weights-in-the-matrix-loop)
+demonstrated two ways an intermediate representation can mislead
+the optimizer. The compiler already removed redundant conversions,
+and one padded layout uses wider coefficient transfers. Use the
+machine instructions to plan the next ablation. Validate the real
+Gate and Up dispatch, masked tails and fused output before measuring
+device time. Hold route order, weights, DS4 input and the original
+fallback fixed. Keep all existing budget, quality and service gates.
+
+V272 follow-up · The [local CPU contrasts](LAB.md#2026-12-27--which-work-disappears-on-the-cpu)
+identified scalar scale and minimum extraction as a useful target in the
+strip test. The standard CUDA implementation already processes packed
+fields in parallel. Inspect the actual target instructions before
+investing in a device intervention. Require independent input, output
+and resource checks and reject any proposal that depends on transferring
+the CPU speed ratio. Keep the existing service and budget protections.
+
+V262 follow-up · Test the [expert pairing rule](LAB.md#2026-12-27--sharing-an-expert-across-two-tiles)
+on Q4_K arithmetic. Separate the cost of deciding which tiles to pair
+from the work saved by sharing weights. Include inputs with no usable
+pairs. The compiled SM86 candidate increases register demand. Confirm
+addresses, real output, occupancy and execution before assessing
+latency. Keep the two budget ledgers separate and protect unresolved
+charges.
+
+V257 follow-up · The complete [observer image](LAB.md#2026-12-27--loading-the-complete-observer)
+passed a private stub load. Before device use, bind the exact live
+driver, real GGML registry, recorder and scope to the same worker.
+Require independent budget coverage and shutdown. A passive diagnostic
+cannot replace fresh G1 qualification or count toward G2.
+
+V253 follow-up · Before transferring the [one-route observer](LAB.md#2026-12-27--one-route-through-both-projections),
+establish independent cost coverage and check the complete diagnostic
+image, actual recorder and input eligibility. Require separate controls,
+disposable workers and a fresh supervisor challenge. Preserve the
+performance pause and keep instrumented runs out of qualification.
+
+V249 follow-up · Bind the [connected arithmetic check](LAB.md#2026-12-27--following-an-expert-route)
+to an offline-compiled passive observer with verified route and device
+operand identity. Include DS4 group sums. Reject partial data, crossed
+routes and stale records. Keep capture separate from timing. No transfer
+of decode evidence to prefill and no change to the performance pause.
+
+V245 follow-up · Connect the [instrumented writer](LAB.md#2026-12-27--observing-both-swiglu-inputs)
+to packed Gate and Up results, DS4 quantization and Down. Check argument
+order, scale, sum and codes independently. Preserve the signed pause
+and keep host arithmetic evidence separate from CUDA observations.
+
+V241 follow-up · The [packed arithmetic diagnostic](LAB.md#2026-12-27--paired-packed-projections)
+stops before GLU. Check the internal Up/Gate operands independently
+before applying any inverse permutation and prove complete output
+coverage over the actual row strides. Keep device math and transfer
+unresolved until measured. Preserve the performance pause.
+
+V237 follow-up · The [integer probe](LAB.md#2026-12-27--sharing-a-weight-fragment)
+preserves every destination in simulation. Verify full-K accumulation,
+the scale and minimum terms and the interleaved gate/up output layout
+before considering any transfer. Preserve a separate proof for Q5_K.
+Pair counts do not measure the effect on time or memory bandwidth.
+
+V233 follow-up · The [DS4 checks](LAB.md#2026-12-27--ds4-zero-groups)
+do not certify GPU behavior under fast math. Audit the scope for reducing
+the 268.851 ms of expert matrix work across the twelve archived 55 + 55
+windows. Keep dispatch geometry, logical work and observed memory traffic
+separate. No candidate search or serving rights follow from arithmetic.
+
+V229 follow-up · The [quantization check](LAB.md#2026-12-27--quantization-and-output-placement)
+covers the CPU repair with real ranks and synthetic operands. Keep the
+zero-block metadata check distinct from output equality. Examine CUDA
+Q8_1 DS4 independently, including all-zero groups before rounding,
+warp participation and scatter destinations. No timing transfer,
+performance search or deployment follows from this CPU result.
+
+V225 follow-up · The [isolated repair](LAB.md#2026-12-27--repairing-four-row-rounding)
+matches both references on all constructed inputs. Before any
+service claim, validate the actual quantizer and repacking layout,
+expert routing and output placement independently. The older
+four-row timings do not apply to the generated code. Keep the
+pause on performance ranking, activation and repeated trials.
+
+V221 follow-up · [The CPU precision witness](LAB.md#2026-12-27--a-rounding-counterexample)
+rules out unconditional bit equivalence for this four-row code.
+A numerical repair would have to match the single-row accumulation
+order for the full 256 entries, including the minimum term, over
+different channel scales. Keep any check isolated and preserve the
+pause on performance selection.
+
+V220 follow-up · [The archived controls](LAB.md#2026-12-27--timing-the-same-operation)
+do not identify why CPU charges vary. Retire the imbalance forecast.
+Keep the original timings. An independent intervention would need
+to separate elapsed time, other work and host effects. Preserve the
+pause. Check numerical coverage before considering a new computation
+path on real activations.
+
+V216 follow-up · The [held CPU cases](LAB.md#2026-12-27--four-rows-per-expert)
+show charged CPU variation as well as elapsed time variation.
+Investigate common timing drift using the retained adjacent warmups
+and controls. Preserve the frozen scoring rule. No re-ranking,
+repeat timing or model inference based on these medians.
+
+V212 follow-up · Obtain a real single-owner launch capture with
+independent process and backend identity, thread binding, flush,
+dropped-record checks and the complete unmodified comparison. The
+offline SDK experiment cannot recover discarded V77 correlations.
+Keep the existing pause. No further repeats of the simulated series
+as performance evidence.
+
+V208 follow-up · Verify a complete graph-free backend and independent
+trace collection with loss accounting before treating any producer
+receipt as live. The archive separates selection time from matrix time
+but lacks the selected IDs. Compare instrumented and untouched images
+to bound observer effects. Keep synthetic sessions out of performance
+training, preserve the V115 pause and require budget clearance.
+
+V204 follow-up · Require ordered expert choices, device intervals and
+output checks tied to the same call before assigning the early Q4 gap.
+The CPU observations rule out treating the V197 inputs as representative
+of those projections. Investigate controls that preserve individual
+expert loads and client ownership for permutation tests. Preserve
+negative results and keep constructed choices outside model execution.
+
+V200 follow-up · Establish which controlled assignments could actually
+occur in a live marker. Before interpreting timings, require independently
+verified routes, event coverage and controls for drift between sequences.
+The [new inputs](LAB.md#2026-12-27--crossed-routing-controls) separate two
+logical counters. They cannot establish GPU time or a cache effect.
+
+V196 follow-up · Require independent origin, event-loss accounting
+and same-pass clocks before interpreting the new observer. Separate
+active tiles, concentration and presentation order using conflicting
+predictions. Repeating the three fixed inputs cannot distinguish them.
+
+V192 follow-up · Record active tiles, concentration and timing together
+before assigning the [early excess](LAB.md#2026-12-27--early-expert-cost)
+to a route. The historical label maps and timed windows are separate.
+Use the invariant prefix only in diagnostic replay. Require a genuinely
+new signal before retraining this mixture or requesting new experiments.
+
+V188 follow-up · Keep both payload and address checks for future
+device diagnostics. [The synthetic writer](LAB.md#2026-12-27--expert-writeback)
+can expose misrouting even with perfect coverage. Resolve the real
+end-to-end timing attribution and independent launch provenance before
+inferring any A6000 performance or proposing another service trial.
+
+V184 follow-up · Verify actual writeback independently of both mapper
+arrays and link it to pre-routing row identity. The [paired observer](LAB.md#2026-12-27--paired-expert-maps)
+checks intended addresses only. Keep the offline image out of serving.
+The original host transport failure remains unresolved.
+
+V180 follow-up · Bind both mapper inputs to submitted rows and check
+the down scatter independently. Account for the random-routing override
+and cache remapping. The [tagged CPU graph](LAB.md#2026-12-27--following-expert-rows)
+exposed downstream faults even when the earlier projections agreed.
+Keep the paused performance trials closed.
+
+V176 follow-up · Trace the token permutation from the host submission
+through GGML microbatch splitting and the input to each expert mapper.
+An unverified permutation can invalidate even a complete expert histogram.
+Keep [mixed-tile attribution](LAB.md#2026-12-27--shared-expert-tiles)
+conditional. Do not retry the paused trials.
+
+V172 follow-up · The [reuse experiment](LAB.md#2026-12-27--expert-reuse-distance)
+showed why a favorable synthetic direction cannot be credited twice.
+Before considering GPU transfer, check the actual archived CUDA path
+for expert routing, address reuse and available evidence per launch.
+Keep the timing pause. No further CPU grouping reruns.
+
+V168 follow-up · The [placement experiment](LAB.md#2026-12-27--worker-placement)
+found no transferable rule from guest cache groups. Keep the timing
+pause. Use an independent fixed-work arithmetic and streaming control
+to distinguish variation in instruction execution from data supply
+before considering further changes. Do not select favorable reruns.
+
+V164 follow-up · The [GGML ablation](LAB.md#2026-12-27--inside-the-ggml-worker-pair)
+shortened worker 1's barrier in six comparisons. Preparation lost
+one of them. Separate evaluation CPU cost from time without CPU
+charge on fixed inputs. Preserve the excluded panel, the V115 pause
+and all unchanged qualification rules.
+
+V160 follow-up · The [worker calibration](LAB.md#2026-12-27--worker-time-and-tile-work)
+separates wall overlap from CPU consumption. Check exact GGML observer
+placement, stale or crossed worker receipts, and observer overhead on
+model-free controls. No model retry or ranking change. The archived
+55+55 GPU routes are still unknown.
+
+V156 follow-up · The [launch API check](LAB.md#2026-12-27--profiler-loss-and-launch-identity)
+detects positional drift even when six totals agree. Common loss
+and physical GPU waiting remain unresolved. Check what the original
+clock enclosures can prove about leading, interior and trailing
+gaps before any new timing. Preserve V115 and the strict Watcher.
+
+V152 follow-up · The [dense reduction check](LAB.md#2026-12-27--dense-stream-k-reductions)
+found no whole empty fixup under the stock geometry. Preserve the
+ambiguous classes. Before any new device timings, check for missing
+activity records independently of the shape census. Keep the V115 veto.
+
+V148 follow-up · The [metadata intervention](LAB.md#2026-12-27--hybrid-cache-restoration)
+restored deterministic cells after two interruption modes. Measure
+matrix work independently of cache history. Keep device placement,
+loss counters, inference correctness and fresh G1 qualification open.
+Keep V115 paused and preserve the original library.
+
+V145–V148 · Inspect the stock hybrid cache after each applied segment.
+Compare submitted sequences with both K/V inputs, positions and recurrent
+copy sources. Test prefix removal and discarded preparation independently.
+Preserve the pause, Watcher and planner.
+
+V144 follow-up · The [ID fault](LAB.md#2026-12-27--sequence-identity-through-the-last-token)
+now fails in the unprofiled synthetic control. Independently check the
+cache mapping actually applied after planning and bound profiler loss
+at the source. Keep all controls and the existing pause.
+
+V141–144 · Close the gap between estimated group widths and actual sequence
+identities at the host boundary. Test the scheduler and allocator separately
+from inference, link every call to the existing six-pass capture and retain
+the prior pause. Physical cache placement and profiler losses remain open.
+
+V140 follow-up · The [archive reconstruction](LAB.md#2026-12-27--decode-groups-and-empty-slots)
+matched both seeds. Capture physical sequence IDs independently before
+attributing device time to split execution. Check profiler loss at source.
+Keep the existing pause. No change to serving or release criteria.
+
+V137–V140 · Test whether gaps between surviving sequence IDs predict
+the variable decode kernel traces at the same width. Audit the stock
+batch allocator in isolation. Use independent request histories and
+full kernel sequences. Count overlapping time once and reject ambiguous
+coverage. Keep the existing pause, controls, Watcher and service unchanged.
+
+V136 follow-up · The [common-omission test](LAB.md#2026-12-27--missing-launches-in-the-55-token-pair)
+caught the missing launch pair in every synthetic arm. Check independent
+profiler loss accounting and decode completeness before any interpretation
+of new timings. Keep the existing pause. No speed or service claim.
+
+V133–V136 · Verify the loaded AM1 and registry call targets without
+starting a registry or model. Check all graph-free launch pairs before
+projection, cross-check marker clocks and compare prompt coverage with
+the complete archived V77 order. Refuse ambiguous traces. Keep the
+pause, frozen predictions, independent Watcher and service unchanged.
+
+V132 follow-up · The [offline link and loader checks](LAB.md#2026-12-27--checking-the-observer-itself)
+passed. The next open question is whether the diagnostic observes
+the actual graph-free device path without changing its cost or dropping
+events. The simulated copy delay supplies no GPU timing evidence.
+Keep the existing pause until independently authorized and funded.
+
+V129–V132 · Check whether the V125 capture code can be linked into
+one coherent graph-free CUDA library. Audit routing stride and separate
+the observer's own cost in controlled diagnostic replays. Preserve the
+pause and keep production, qualification and model training unchanged.
+
+V128 follow-up · Offline compilation and simulation passed. The
+[matching study](LAB.md#2026-12-27--matching-expert-choices-to-matrix-calls)
+still needs verified backend linkage, a control for observer overhead
+and approval for new device data. Do not reuse the 240 decode events
+as prompt measurements or infer routes from matching row counts.
+
+V125–V128 · Under the existing pause, prepare a joint diagnostic of
+routing and event timing on an isolated backend. Require a complete
+same-stream capture, verified token references and independently checked
+maps. Reject legacy joins and partial captures. Keep service dispatch,
+the Watcher and the reference sources unchanged.
+
+V124 closed the [input coverage review](LAB.md#2026-12-27--expert-routing-and-synthetic-control-times).
+Preserve the pause. A future study needs actual expert maps paired
+with kernel timings, held-out shapes and counterbalanced pattern order.
+The new broadcast fixtures currently verify indexing only.
+
+V121–V123 · Offline diagnostic only. Test whether the isolated J8
+fixtures cover observed CPU routing histograms and whether active tiles
+explain relative control cost across prior panels. Require frozen
+out-of-sample scoring, preserve the veto and stop on unsupported inputs.
+No new model or GPU execution and no change of the active generation.
+
+V117–V120 closed on archived observations. The [cost forecast](LAB.md#2026-12-27--archived-cpu-and-gpu-costs)
+failed on every 110-row marker. Keep it disabled. Preserve separate
+MMQ, reduction and conversion clocks. No new candidate while paused.
+
+V117 and V118 · Two read-only diagnostics under the V115 pause.
+Bound per-worker CPU accounting on the existing V113 trace and compare
+the priority of dense Q8_0 and Q5_K operations on the separate V77
+CUPTI archive. Check all eligible markers and both seeds, including
+uncovered time and concurrent activity. Existing observations only,
+no new model run, no release, zero paid hours. External ledger outstanding.
+
+V115 and V116 closed locally. The prefix check halted this search.
+The [factorial comparison](LAB.md#2026-12-27--two-optimizations-on-the-same-pair)
+and held-out replay both veto promotion. The archived
+V113 intervals identify dense Q8_0 and Q5_K as large contributors.
+Resolve timing variability before any further intervention. Preserve the controls and individual clocks.
+
+V115 · Pre-registered local factorial study. The grouped Q4_K and
+two-row Q6_K changes have never been combined on this path. Use the
+unmodified algorithms, each change separately and both together, with
+two local CPU workers on six fresh cold pairs including 55, 47 and 64.
+Require both local orders against dedicated controls for each change.
+Check the full prefix before the first intervention and the later prefix
+for the head alone. Test whether both changes reduce time to first token
+and completion, with no individual regression. Estimate below 0.15 local
+compute hour. Zero paid hours. No activation. External ledger outstanding.
+
+V113 and V114 closed locally. Dense Q8_0 accounted for the largest
+remaining median share. The new compact layout failed two controls
+and improved relative margins in only 2/10 comparisons. Retire this
+layout. The next open question is whether sharing expert weights and
+the two-row output projection help together. Compare both components
+and their combination on fresh pairs against unchanged arithmetic.
+Keep all first-token and finish clocks. No adoption or GPU authorization.
+
+V114 · Pre-registered CPU ablation derived from V113. Five fresh pairs
+of lengths 55, 48, 61, 39 and 64. Isolate the last 2048 × 8192 Q8_0
+operation in the prefill. Keep the grouped expert path fixed. Compare
+V106 and a new compact activation panel to native arithmetic in both
+orders with both controls. Include preparation. Expect the compact
+layout to improve the relative margin in every comparison. Require
+all outputs identical and all margins positive for further research.
+No deployment or GPU use. Expected local compute under 0.1 hour.
+The external research ledger remains outstanding.
+
+V113 · Pre-registered local diagnosis. One CPU panel of fresh pairs at
+55, 47, 59, 64 and 43 tokens, cold KV, two generated tokens per client,
+four blocks. Check original outputs and bounds. Measure observer cost
+on original arithmetic, then compare grouped Q4_K against both controls
+in A B AA and B A AA order. Keep all first and finish clocks. Expect
+the output projection to dominate after the sixth full expert operation.
+Use the largest median remaining family share for the next diagnosis.
+No approval possible. Less than 0.1 local compute hour expected, zero
+paid hours. The external research ledger remains outstanding.
+
+[V110–V112](LAB.md#2026-12-27--sharing-expert-weights)
+isolated the expert matrix. Keep the veto on the 47 and 64 token pairs.
+Use fresh operands to separate CPU service time and descheduling after
+the sixth full projection. Check which intervals grow before assigning a
+cause. Verify both CUDA variants on a device before any performance claim.
+
+[V107–V109](LAB.md#2026-12-27--output-projection-by-width)
+closed the isolated width comparison and the direct versus earlier
+intervention. Check unchanged
+pre-intervention clocks by order before attributing changes to the
+treatment. Do not equate the CPU and GPU tensor identities. Preserve the original serving path, and remeasure
+the relevant share at full depth before transferring any CPU finding.
+The existing independent qualification and rollback requirements apply.
+
+[V105 and V106](LAB.md#2026-12-26--inside-the-delayed-pair)
+closed the request for a paired prefill profile. Retire both Q8_0
+implementations. Isolate Q6_K across output widths on new operands
+and check how much of the cost remains at full depth. Track Q8_0
+separately for initial and late prompt latency. The four-block CPU
+profile does not justify a GPU trial.
+
+[V104](LAB.md#2026-12-26--who-waits-after-a-delayed-admission)
+found a repeatable transfer of wait time from the 26-token follower to
+both 55-token followers on a CPU excerpt. Keep the paired prefill first.
+Profile its internal work on fresh inputs before proposing one isolated
+implementation change. No further order-only trial on this evidence.
+
+[V103](LAB.md#2026-12-26--load-switching-and-measurement-order)
+found no recurring, separated one-factor crossover. Keep the current
+fallback. Separate order effects from candidate effects at 10+6 with
+fresh controls and release-relative request clocks before attributing
+any loss to a scheduler or kernel.
+
+[V102](LAB.md#2026-12-26--testing-the-decision-objective) checked the
+two objectives. The new decisions match one fixed layer. Require a
+fresh test with a real change of preferred action before attributing
+any benefit to adaptation. The isolated Q5_K host oracle is ready for
+a future guarded device check. Actual device execution is pending.
+
+[V101](LAB.md#2026-12-26--direct-tiles-in-a-q5_k-projection) found
+lower mean error and worse layer selection. Test a training objective
+based on decision loss on fresh data before changing any prior. Keep
+the Q5_K host ablation isolated until actual live device arguments,
+memory bounds, outputs, graph replay and timing are verified. Preserve
+the original fallback on 52+29.
+
+[V100](LAB.md#2026-12-26--testing-the-work-inside-a-prompt) rejected
+both inner widths. Do not retry the same split. Profile other operators
+on the longer prompts and isolate later calls at 26 tokens before
+assigning a cause. For joint 55+26 record actual row counts and both
+slots, including the 52+29 split. Keep identical query budgets and
+report compute charged to each policy.
+
+[V99](LAB.md#2026-12-26--when-the-second-command-is-ready) separated
+the real input receiver from the first slot claim. Both retries
+paired the late jobs but delayed the leader. Do not retry the same
+two rules. For 55+26 the short job already had a slot. Target the
+work it must wait through and compare against prior prefill attempts
+before scheduling any new study. Preserve individual clocks and both
+controls.
+
+[V98](LAB.md#2026-12-26--sharing-work-before-the-first-token) found no
+reliable improvement from sharing cold prefixes in paired 55/26 CPU
+prefills. The two-client 35B veto occurred without a paired call. Trace
+the earliest point at which the second 149-token request could have
+been admitted. Separate arrival delay from native prefill and preserve
+the latency cost of any wait. Do not retry the same sharing policy.
+
+[V97](LAB.md#2026-12-26--what-can-a-faster-reader-change) retired the
+CPU logit reader experiment. Avoid duplicating a fixed reader under a
+learned name. Separate prefill from the native decode interval on fresh
+jobs and test a change that can actually precede the first output.
+Keep device argmax and CPU results separate.
+
+[V96](LAB.md#2026-12-26--which-candidate-deserves-another-measurement)
+keeps the CPU ranking offline. Preserve first-order promotion as the
+strong baseline. Measure a new intervention in the first 16 at the
+actual execution boundary. Hold the final pair and copy controls
+fixed. Do not rank new candidates on the same archived menus again.
+
+[V95](LAB.md#2026-12-26--did-the-intervention-precede-the-gain)
+found a training improvement that arose before the change. Require a
+fresh treatment boundary and unchanged prefix controls on new inputs
+before assigning credit. Keep time-to-first and terminal vetoes intact.
+Do not recycle the four panels to claim a better learned search.
+
+[V94](LAB.md#2026-12-26--can-one-clock-predict-the-end-of-a-mixed-wave)
+retired the shared first-pick rule. Separate fresh prompt work from later
+native decoding before choosing a new intervention. Require untreated
+controls, new held inputs and the original copy and mixed Watcher gates.
+Never charge observed timing differences to instrumentation by default.
+
+[V93](LAB.md#2026-12-26--which-mixed-intervals-must-move-together)
+points to the first wave as a whole. Capture both the final prompt return
+and the individual visible outputs before attributing a speedup. Preserve
+two-client, four-client and aggregate copy controls. No kernel nomination
+or fresh G2 may follow from interval arithmetic alone.
+
+[V92](LAB.md#2026-12-26--which-decisions-did-dream-get-wrong)
+retires the corrected ranking. Screen new fixed search orders on training
+prices before spending a holdout. Require distinct affordable choices
+under both caps. Preserve the two-request decode and mixed HTTP clocks
+separately. No single-metric explanation fits eleven of twelve vetoes.
+
+[V91](LAB.md#2026-12-26--which-path-did-each-block-take)
+compiled four diagnostic workers and rejected a learned check
+selection rule. For a future funded experiment bind complete
+per-block traces to the four images and separate nonces on the
+same device. Require the exact 8/9 boundary in every qualifying
+layer. Cross-check the raw device outputs across variants.
+Time only the original uninstrumented workers after correctness
+passes. A tracer receipt alone cannot establish the path taken
+by a different binary or authorize a service change.
+
+[V90](LAB.md#2026-12-26--which-projection-tiles-can-use-eight-columns)
+compiled the 298-row width and load ablations. The CPU opportunity
+predictor failed on repetitive inputs and matched cold UCB1 decisions.
+Keep it retired. For the next funded device check require full native
+expert IDs and the same output mapping on every layer. Compare
+stock, fixed J16 and all four variants in isolation. Keep mixed
+55 and 26 as negative controls. Check actual dispatch, finite outputs,
+scatter, graph replay, tail latency and throughput before considering
+a service trial. Require a newly qualified G1 and both independent
+G1 controls. The 35B Watcher rules remain unchanged.
+
+[V89](LAB.md#2026-12-26--where-does-splitting-a-prompt-change-the-result)
+isolated the first numerical change in a CPU down projection. No
+tested layer mask restores the unmodified 55-token path after a
+cut. Keep 55 and 26 intact as in the two A6000 tails. Keep the two
+149-token copy requests together where the archive did. Prioritize
+the routed Q4_K projection in these actual shapes. Require exact
+expert assignments, per-call dispatch, native controls and fresh
+device evidence. Do not reuse the CPU threshold or the layer and
+position rule to schedule requests on CUDA. Keep the rejected
+plain-storage timings excluded. Require native Q4 dispatch and exact
+intermediate controls in any fresh private measurement. The CUDA path
+still needs its own rank, dispatch, correctness and timing evidence.
+Preserve the disjoint case and both local controls.
+
+[Dream's device-held-out replay](LAB.md#2026-12-26--dream-prediction-and-selection-on-archived-35b-runs)
+improved predictions and tied grid search on selection. Preserve the frozen split.
+A further claim needs unused devices, a fresh time and cost ledger and paired HTTP
+evidence. Test the two-client fallback alone against unchanged dispatch while
+holding mixed arrivals fixed. Check tail latency at four clients and in both mixed
+orders. Report a loss even when the average improves.
+
+[V67](LAB.md#2026-12-26--g1-veto-at-two-clients) stopped at fresh G1.
+[V68](LAB.md#2026-12-26--testing-the-first-empty-worker-take) rejected
+a two-millisecond retry on the small CPU fixture. For the next experiment
+preserve the immediate first take. Investigate work already pending
+before the worker starts the long prefill. Measure first and second
+request waits separately and include genuine singletons. Keep the 55/26
+case separate. A new performance study needs an independent time and
+cost envelope, both controls and fresh card qualification.
+
+The [live worker and receiver](GENERATIONS.md#live-kernel-admission-and-mixed-load-feedback)
+now check the two panel receipts, the generated header, the cold 52/29
+split and the separate screen digest. Exercise the full handoff on one
+newly verified GPU with its own panels and external supervisor anchors.
+Check the independent stop, cost and transfer limits before provisioning.
+Keep both controls free of candidate exports.
+Measure the first 16 mixed requests, the last two requests separately
+and the entire workload against freshly qualified G1. Require both
+orders and all accuracy, latency and throughput rules before promotion.
 
 The [V44 bounded Y copy](LAB.md#2026-12-23--j8-bounded-y-copies-after-the-v42-veto)
 passed the local compile and host checks. The [V45 protocol](LAB.md#2026-12-23--native-j8-experiment-and-fixed-j8-variability)
@@ -569,6 +1181,138 @@ history has it.
 | MOLE1 | An MCP comparison for a package that is not in this repository | Dropped |
 
 ## Tier 0 — measured and rejected. Re-open only under the rule below.
+
+- **V121–V124, 2026-12-27, isolated expert cost model**.
+  Both 110-row errors exceeded the raw tile rule on the held-out
+  A6000 panels. Reconsider only with matched inputs, comparable clocks
+  and independent panel evidence. Do not retrain on these ten panels.
+
+- **V118–V120, 2026-12-27, CPU priority and early GPU forecast**.
+  The CPU ranking did not predict any of the twelve 110-row MMQ
+  comparisons. The learned forecast also missed all twelve suffixes.
+  Require independent traces and a predeclared test before reconsideration.
+
+- **V115–V116, 2026-12-27, combined expert and head path and length-only ranking**.
+  The combined path failed five of twelve strict comparisons and the
+  prefix alarm fired. The ranker lost to uniform search on both budgets.
+  Reopen only on new evidence about the unexplained intervals and a
+  prospectively defined independent validation set. No GPU transfer.
+- **V114, 2026-12-27, compact dense panel**.
+  Two local losses and only two of ten predicted relative wins. Require
+  a distinct mechanism and new operands before further experiments.
+
+- **V81, 2026-12-26, prefill order with fixed admission**.
+  Both worker interventions [failed](LAB.md#2026-12-26--holding-worker-admission-fixed).
+  Reopen only for a mechanism that can help both requests. For the separate
+  Q4_K expert candidate, check device correctness and separate expert overlap
+  from activation reuse before any service study. The CPU search replay
+  provides no basis for changing the search policy.
+
+- **V80, 2026-12-26, worker admission and prompt order**.
+  In the [CPU traces](LAB.md#2026-12-26--two-http-streams-from-arrival-to-completion)
+  a short request already admitted by the engine waited through
+  the long prefill. Fix the two initial submissions or first poll
+  admission using the observed 14 cases before varying native work.
+  Reject comparisons on any unexpected dispatch, token or state change.
+  Keep client timing and CPU worker costs distinct.
+
+- **V79, 2026-12-26, paired completion losses**.
+  Both answers missed the completion limit even when only one missed
+  first content. Isolate event collection overhead before tracing
+  enqueue, worker take, both prompt phases and stream completion.
+  Cross both prompt orders and seeds. Require exact answers and
+  unchanged dispatch. [Evidence](LAB.md#2026-12-26--first-content-and-stream-completion).
+
+- **V78, 2026-12-26, direct CPU verification**.
+  The [32-row loop](LAB.md#2026-12-26--direct-state-update-and-paired-prompt-cost)
+  preserved serialized state and failed the timing gate. Retire this
+  forecast and panel. Rotate all three positions in future independent
+  triplets. For the 35B question, isolate the first output delay on
+  matched G1 requests. Keep time to first output distinct from total
+  work for two prompts. No serving change or transfer to the GPU.
+
+- **V77, 2026-12-26, Gated Delta Net**.
+  Only [32-row state updates](LAB.md#2026-12-26--gated-delta-net-and-search-cost)
+  used less thread time in every isolated comparison. Test a stand-alone
+  cold implementation with two stock controls on fresh requests. Check
+  state and answer identity before considering any engine gain. The
+  adaptive forecast and search failed their transfer tests. Keep the
+  service and ranking unchanged. Investigate GPU prompt work separately.
+
+- **V76, 2026-12-26, fixed slots and cold prefill**.
+  The first output was later in every [paired call](LAB.md#2026-12-26--two-cold-prompts-in-fixed-slots).
+  Profile the GATED_DELTA_NET operation separately from synchronization
+  with fresh inputs. Require an untouched control and first-output,
+  completion and total time checks. Keep the ranking frozen. The existing
+  trace cannot identify a matching bottleneck on the A6000.
+
+- **V75, 2026-12-26, crossing an arrival boundary**.
+  [The shared call](LAB.md#2026-12-26--sharing-the-fourth-prompt-call)
+  held back the waiting leader. Forecasts transferred worse than a
+  zero-change assumption. Keep the existing ranking. Investigate work
+  inside cold prompt evaluation with the same two FIFO identities and
+  controlled order. Keep the first request's own deadline in view.
+  Do not repeat this schedule on the held-out panel or extrapolate to 35B.
+
+- **V74, 2026-12-26, HTTP timing and arrival**.
+  [The new trace](LAB.md#2026-12-26--where-nine-followers-wait) maps
+  each HTTP response to the actual model calls. The failed short-copy
+  instrument is retired. Test whether taking a follower at a prefill
+  boundary helps only if it can share work or change the execution order.
+  Moving a timestamp alone cannot change time to first content. Retain the
+  original copy suite and keep this CPU panel out of future selection.
+
+- **V73, 2026-12-26, first-wave diagnosis**.
+  [Matched control and CPU studies](LAB.md#2026-12-26--which-clocks-must-change)
+  reject queue depth as a reliable cross-card trigger. Keep the two
+  controls and both orders. Link each request's readiness to the shared
+  calls on the actual HTTP path before assigning blame to a kernel.
+  Future comparisons need copy loads as well as both mixed waves.
+  The two CPU profiles have been spent. Use fresh prompts and devices.
+
+- **V72, 2026-12-26, control variation and the first mixed wave**.
+  [The control trial and archive replay](LAB.md#2026-12-26--which-mixed-wave-needs-repair)
+  ruled out repairing the last 55/26 pair alone for every examined
+  attempt with all other timings held fixed. Trace the five 55-token
+  requests in the first 16 alongside the rest of the wave. Separate
+  arrival, prefill, first pick, decode and final delivery. Preserve
+  copy controls at every concurrency. No admission change, no retry of
+  the CPU sweep and no short-cut around fresh G1 qualification.
+
+- **V71, 2026-12-26, short-only CPU dispatch**.
+  [The new crossed study](LAB.md#2026-12-26--selective-cpu-dispatch-on-new-task-pairs)
+  rejected all three routes. Twelve regressions on the earlier request
+  preceded the first changed operation. Measure control variability and
+  process scheduling before assigning those losses to the kernel.
+  Keep both timing controls, every failure and the original forecast.
+  No repeat on these tasks and no ranking or service change.
+
+- **V70, 2026-12-26, CPU matrix tiling**.
+  The [24-row kernel](LAB.md#2026-12-26--generated-cpu-matrix-kernels-for-55-and-26-tokens)
+  transferred to the 26-token first call only. Keep the two-shape policy
+  rejected. A future short-only ablation needs fresh held-out prompts,
+  a separately graded reference, unchanged long calls and two controls.
+  Keep all failed references in the history. No CUDA or serving approval.
+
+- **V69, 2026-12-26, two ready requests on CPU**.
+  [Four split-context treatments](LAB.md#2026-12-26--two-ready-requests-on-separate-contexts)
+  failed all 32 cells each. Even immediate dispatch with the same measured
+  first-call cost would lose the lead request. Test reducing the work
+  inside the first call with the original thread budget. Require distinct
+  short tasks, counterbalanced directions and a new evaluation set.
+  Keep the 26-token signal local to the diagnosis. No ranking or serving change.
+
+- **V68, 2026-12-26, CPU mechanism and retrospective ranking**.
+  The [bounded second take](LAB.md#2026-12-26--testing-the-first-empty-worker-take)
+  lost first-member latency in every recovered pair. Do not retry a fixed wait
+  with the same evidence. The [ranking challenger](LAB.md#2026-12-26--rejecting-an-unreliable-ranking-change)
+  failed both training gates. Preserve the comparison cards for evaluation.
+  Neither result changes the service. No external ledger update was made.
+
+- **V67, 2026-12-26, local G1 on RTX A6000**. Study `79855e946756`.
+  [Two-client p95 regressions](LAB.md#2026-12-26--g1-veto-at-two-clients)
+  blocked the live kernel screen. The follow-up diagnosis is post hoc.
+  It cannot change the gate. The external research ledger entry remains outstanding.
 
 - **The ggml engine at 1.2x `llama-server` with llama.cpp's options and on larger models (2026-11-11).** Experiments
   GG3-F and GG3-Q (this container, commit `d330998`; see GG3 above): against `llama-server` with the same options,

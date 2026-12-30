@@ -438,3 +438,161 @@ def test_no_profile_survives_two_tuning_ooms(tmp_path, monkeypatch):
         )
     assert os.environ.copy() == before and source.read_bytes() == TABLE
     assert attempts == [(str(lib), "1", None), (None, "0", "0")]
+
+
+def test_repeatable_binding_is_stable_across_observed_buckets_but_rejects_a_shortfall(
+    tmp_path, monkeypatch
+):
+    from ironmule import ggml_binary
+
+    model, source, lib = configured(monkeypatch, tmp_path)
+    monkeypatch.setenv("IRONMULE_W4_MEMORY", "repeatable")
+    monkeypatch.setattr(engine, "available", lambda: None)
+    monkeypatch.setattr(engine, "gpu_layers", lambda: 999)
+    monkeypatch.setattr(engine, "cuda_kernel_device", lambda: True)
+    monkeypatch.setattr(ggml_binary, "cuda_kg1_hook", lambda: True)
+    args = SimpleNamespace(
+        agent="on", gguf=model, draft_gguf=None, speculate="off", model=None
+    )
+    before = os.environ.copy()
+    actions = []
+
+    def gate(*a, **kw):
+        actions.append(
+            ("gate", os.environ[w4_startup.MARKER], os.environ["IRONMULE_W4_TABLE"])
+        )
+        assert os.environ["IRONMULE_KG_LIB"] == str(lib)
+        return {"passes": True, "settings": {"flash_attn": True}}
+
+    def width(*a, **kw):
+        actions.append(("width", kw["extra_bytes"]))
+        return {"sequences": 16}
+
+    monkeypatch.setattr(engine, "gate", gate)
+    monkeypatch.setattr(engine, "choose_sequences", width)
+
+    def start(free):
+        monkeypatch.setattr(engine, "gpu_memory_bytes", lambda: (free, TOTAL))
+        return cli._local_ggml_options(
+            args, SimpleNamespace(snapshot_path=model), SimpleNamespace(root=tmp_path)
+        )
+
+    records = []
+    for free in [44 << 30, (44 << 30) - 1, 42 << 30]:
+        config = start(free)
+        launch = config["ggml_gate"]
+        assert launch["w4_capacity"] == {
+            "policy": "repeatable",
+            "ceiling": 42 << 30,
+            "observed_bucket": free // ram.GIB * ram.GIB,
+        }
+        records.append(launch["w4_memory"])
+        assert os.environ.copy() == before and source.read_bytes() == TABLE
+    assert actions[:2] == actions[2:4] == actions[4:]
+    assert records[0] == records[1] == records[2]
+    assert records[0]["proposal"]["free_bucket"] == 42 << 30
+    with pytest.raises(InvalidRequest, match="repeatable W4 capacity"):
+        start((42 << 30) - 1)
+    assert len(actions) == 6 and os.environ.copy() == before
+    for k, v in config["ggml_worker_env"].items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("IRONMULE_KG_LIB", config["ggml_kernel_library"])
+    w4_startup.verify(records[0], model)
+    monkeypatch.setenv("IRONMULE_W4_MEMORY", "auto")
+    with pytest.raises(InvalidRequest):
+        w4_startup.verify(records[0], model)
+
+
+def test_repeatable_comparison_stops_instead_of_qualifying_a_different_engine(
+    tmp_path, monkeypatch
+):
+    from ironmule import ggml_gate_diagnostics
+
+    model, _, lib = configured(monkeypatch, tmp_path)
+    monkeypatch.setenv("IRONMULE_W4_MEMORY", "repeatable")
+    attempted = []
+
+    def fail(*a, **kw):
+        attempted.append(os.environ.get("IRONMULE_KG_LIB"))
+        return {
+            "passes": False,
+            "diagnostic": ggml_gate_diagnostics.make(
+                "tuning", "out_of_memory", status=-6
+            ),
+        }
+
+    monkeypatch.setattr(engine, "gate", fail)
+    with pytest.raises(InvalidRequest, match="tuning: out_of_memory"):
+        cli._qualify_ggml_kernels(model, model, tmp_path)
+    assert attempted == [str(lib)]
+    lib.write_bytes(b"replaced")
+    with pytest.raises(InvalidRequest, match="repeatable W4 capacity"):
+        w4_startup.prepare(model, tmp_path, managed=False)
+
+
+def test_only_authenticated_startup_checks_may_cross_private_comparison_roots(
+    tmp_path, monkeypatch
+):
+    from ironmule import ggml_binary
+    from ironmule_product.errors import StateError
+
+    model, _, _ = configured(monkeypatch, tmp_path)
+    parent = tmp_path / "session"
+    parent.mkdir(mode=0o700)
+    a, b = [parent / k for k in ("first", "second")]
+    for p in (a, b):
+        p.mkdir(mode=0o700)
+    (a / "agent.json").write_text("private history")
+    monkeypatch.delenv("IRONMULE_W4_SHARED_CHECKS", raising=False)
+    assert w4_startup.qualification_root(a) == a
+    monkeypatch.setenv("IRONMULE_W4_SHARED_CHECKS", "1")
+    with pytest.raises(InvalidRequest):
+        w4_startup.qualification_root(a)
+    monkeypatch.setenv("IRONMULE_W4_MEMORY", "repeatable")
+    parent.chmod(0o750)
+    with pytest.raises(StateError):
+        w4_startup.qualification_root(a)
+    parent.chmod(0o700)
+    output = parent / ".w4-qualification"
+    output.symlink_to(a)
+    with pytest.raises(StateError):
+        w4_startup.qualification_root(b)
+    output.unlink()
+    assert (
+        w4_startup.qualification_root(a) == w4_startup.qualification_root(b) == output
+    )
+    with pytest.raises(InvalidRequest):
+        w4_startup.qualification_root(output)
+    monkeypatch.setattr(engine, "available", lambda: None)
+    monkeypatch.setattr(engine, "gpu_layers", lambda: 999)
+    monkeypatch.setattr(engine, "cuda_kernel_device", lambda: True)
+    monkeypatch.setattr(ggml_binary, "cuda_kg1_hook", lambda: True)
+    paths = []
+    histories = []
+
+    def gate(*a, **kw):
+        paths.append(kw["cache"])
+        return {"passes": True, "settings": {"flash_attn": True}}
+
+    def width(*a, **kw):
+        paths.append(kw["cache"])
+        histories.append(kw["experience_root"])
+        return {"sequences": 16}
+
+    monkeypatch.setattr(engine, "gate", gate)
+    monkeypatch.setattr(engine, "choose_sequences", width)
+    args = SimpleNamespace(
+        agent="on", gguf=model, draft_gguf=None, speculate="off", model=None
+    )
+    seen = []
+    for root in (a, b):
+        config = cli._local_ggml_options(
+            args, SimpleNamespace(snapshot_path=model), SimpleNamespace(root=root)
+        )
+        seen.append(config["ggml_worker_env"])
+        assert config["ggml_gate"]["admission_state_root"] == str(root)
+    assert seen[0] == seen[1] and paths == [output / "ggml-gate"] * 4
+    assert histories == [a, b]
+    assert (a / "agent.json").read_text() == "private history"
+    assert not (output / "agent.json").exists() and not (b / "agent.json").exists()
+    assert Path(seen[0]["IRONMULE_W4_TABLE"]).parent == output / "w4-plans"
