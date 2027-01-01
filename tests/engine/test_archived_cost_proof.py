@@ -1,13 +1,42 @@
 """Bounded historical replay must never approve an unrecorded successor."""
 
+import hashlib
 from pathlib import Path
 
 import pytest
 
 from lab.portable_gpu import archived_cost_proof as proof
+from lab.portable_gpu import dream_stream_study
 from lab.portable_gpu import epyc_parent
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.parametrize("name", [
+    "ironmule/ggml_engine.py",
+    "ironmule_product/worker.py",
+    "ironmule_product/ggml_bridge.py",
+    "ironmule_product/service.py",
+])
+def test_release_replays_exact_epyc_sources_but_rejects_relabelled_edits(name, tmp_path, monkeypatch):
+    """Compare with the sealed HTTP capture, independent of the splice table."""
+    earlier = dream_stream_study.read("http")["source"][name]
+    current = (ROOT / name).read_bytes()
+    actual = hashlib.sha256(current).hexdigest()
+    assert actual != earlier
+    assert epyc_parent.scope({name: actual}) == {name: earlier}
+    path = tmp_path / name
+    path.parent.mkdir()
+    monkeypatch.setattr(epyc_parent, "ROOT", tmp_path)
+    edited = current + b"\n"
+    path.write_bytes(edited)
+    for claimed in (actual, hashlib.sha256(edited).hexdigest(), earlier):
+        with pytest.raises(ValueError, match="unknown runtime source"):
+            epyc_parent.scope({name: claimed})
+    path.unlink()
+    path.symlink_to(ROOT / name)
+    with pytest.raises(ValueError, match="redirected source"):
+        epyc_parent.scope({name: actual})
 
 
 def test_the_journal_and_engine_recover_exact_earlier_bytes_for_the_read_only_checks():
