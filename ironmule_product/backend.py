@@ -23,6 +23,7 @@ from typing import Any
 
 from .errors import BackendUnavailable, InvalidRequest, ProductError, RequestTimeout
 from .types import GenerationRequest, ModelSpec
+from . import width_monitor
 
 
 PROTOCOL_VERSION = 2  # 2: a grouped request too long to run is rejected alone (`rejected` frame)
@@ -119,7 +120,8 @@ class MLXWorkerClient:
         self.speculation_status: dict[str, Any] | None = None  # SP2: the policy's last summary a request reported
         self.pilot_status: dict[str, Any] | None = None  # PI1: the Pilot, as its last request saw it
         self.draft_model_status: dict[str, Any] | None = None  # DM1: the draft model, as its last request saw it
-        self.ggml_agent_status: dict[str, Any] | None = None  # AG10: the ggml engine's agent, as its last request saw it
+        self._width_snapshot = None
+        self._last_width: dict[str, Any] | None = None
         self.ggml_kg4_scope: dict[str, Any] | None = None
         self.ggml_kg4_placement: dict[str, Any] | None = None
         self.ggml_trial_status: dict[str, Any] | None = None
@@ -227,6 +229,13 @@ class MLXWorkerClient:
         """The device the ready worker reported (OPS1): gpu or cpu; None before readiness."""
         payload = self._ready_payload
         return None if payload is None else payload.get("device")
+
+    @property
+    def ggml_agent_status(self):
+        process = self._process
+        if process is not None and process.poll() is None:
+            return width_monitor.latest(self._width_snapshot, self._last_width)
+        return None
 
     @property
     def admission_learning_status(self):
@@ -631,13 +640,17 @@ class MLXWorkerClient:
                 if self.execution_variant == "automatic":
                     arguments += ["--selection-evidence", json.dumps(
                         self.selection_evidence, ensure_ascii=False, separators=(",", ":"), allow_nan=False)]
-                self._process = subprocess.Popen(
-                    arguments,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    env=environment,
-                )
+                observe_width = bool((self.ggml_gate or {}).get("agent"))
+                with width_monitor.channel(environment, enabled=observe_width) as (view, descriptors):
+                    self._process = subprocess.Popen(
+                        arguments,
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        env=environment,
+                        **({"pass_fds": descriptors} if descriptors else {}),
+                    )
+                    self._width_snapshot = view
             except (OSError, ValueError) as exc:
                 self._mark_unusable()
                 raise BackendUnavailable("backend worker could not start") from exc
@@ -737,6 +750,7 @@ class MLXWorkerClient:
     def _mark_unusable(self, reason: str | None = None) -> None:
         self._usable = False
         process, self._process = self._process, None
+        self._width_snapshot = self._last_width = None
         self._ready_payload = None
         with self._stderr_lock:
             self.ggml_kg4_placement = None
@@ -1095,7 +1109,7 @@ class MLXWorkerClient:
                         if isinstance(engine, dict) and isinstance(engine.get("draft_model"), dict):
                             self.draft_model_status = engine["draft_model"]  # DM1: shown under /health
                         if isinstance(engine, dict) and isinstance(engine.get("ggml_agent"), dict):
-                            self.ggml_agent_status = engine["ggml_agent"]  # AG10: shown under /health
+                            self._last_width = engine["ggml_agent"]  # fallback when the idle worker cannot publish
                         if isinstance(engine, dict) and isinstance(engine.get("kg4_scope"), dict):
                             self.ggml_kg4_scope = engine["kg4_scope"]
                         if isinstance(engine, dict) and isinstance(engine.get("argmax_rows"), dict):

@@ -418,6 +418,21 @@ def _local_learning(service, summary):
     return result
 
 
+def _width_view(agent: dict):
+    if not agent:
+        return None
+    result = {}
+    if agent.get("context") in ("serving", "switching", "restoring", "recovering", "trial", "unavailable"):
+        result["context"] = agent["context"]
+    if agent.get("persistence") in ("new", "disabled", "restored", "traffic_only", "rejected"):
+        result["persistence"] = agent["persistence"]
+    if type(agent.get("save_error")) is bool:
+        result["save_error"] = agent["save_error"]
+    if type(agent.get("requests")) is int and 0 <= agent["requests"] < 2**53:
+        result["requests"] = agent["requests"]
+    return result or None
+
+
 def runtime(service):
     if service is None:
         return {"status": "detached", "samples": []}
@@ -426,12 +441,16 @@ def runtime(service):
     ready = health.get("ready") is True
     state = ("running" if active or queued else "idle") if ready else "not_ready"
     agent = (health.get("ggml") or {}).get("agent") or {}
+    if not isinstance(agent, dict):
+        agent = {}
     decisions = []
-    for entry in (agent.get("last_decisions") or [])[-5:]:
-        if entry.get("action") in ("switch", "stay", "revert", "watch", "keep"):
-            dest = str(entry.get("to", ""))
+    recent = agent.get("last_decisions")
+    for entry in recent[-5:] if isinstance(recent, list) else ():
+        if isinstance(entry, dict) and entry.get("action") in ("switch", "stay", "revert", "watch", "keep", "rebuild_failed"):
+            dest = entry.get("fallback" if entry["action"] == "rebuild_failed" else "to")
             decisions.append({"at": number(entry.get("at")), "action": entry["action"],
-                              "to": dest if CONFIG.fullmatch(dest) else None})
+                              "to": dest if isinstance(dest, str) and CONFIG.fullmatch(dest) else None})
+    serving = agent.get("serving")
     shards = getattr(service, "shards", [service])
     history, window = _history(shards)
     samples = [{k: number(s.get(k)) for k in ("at", "completion_tokens", "tokens_per_second", "ttft_ms",
@@ -445,7 +464,8 @@ def runtime(service):
             "backend": label(health.get("backend")), "device": label(health.get("device")),
             "active": active, "queued": queued, "completed": number(health.get("completed_requests")),
             "failed": number(health.get("failed_requests")), "samples": samples, "window": window, "decisions": decisions,
-            "config": label(agent.get("serving")) or label(group_agent.get("serving")),
+            "config": serving if isinstance(serving, str) and CONFIG.fullmatch(serving) else label(group_agent.get("serving")),
+            "width_agent": _width_view(agent),
             "planner": group_agent.get("planner") if group_agent.get("planner") in ("idle", "running") else None,
             "schedule_width": number(schedule.get("max_width")),
             "schedule_order": schedule.get("order") if schedule.get("order") in ("fifo", "sjf") else None,

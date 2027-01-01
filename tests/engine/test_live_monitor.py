@@ -131,6 +131,23 @@ def test_provider_setup_is_projected_without_operator_logs(tmp_path):
     assert benchmark(path)["provider"]["event"] is None
 
 
+def test_width_recovery_view_excludes_free_form_checkpoint_and_error_fields():
+    health = {"ready": True, "ggml": {"agent": {"serving": "w8-fa", "requests": 70, "config_path": "private",
+              "persistence": "traffic_only", "save_error": True, "context": "recovering",
+              "recovery": {"serving": "w8-fa", "since": 68, "reason": "private"},
+              "last_decisions": [{"action": "rebuild_failed", "at": 3, "to": "private",
+                                  "attempted": "w16", "fallback": "w8-fa"}]}}}
+    service = SimpleNamespace(health=lambda: health)
+    sample = runtime(service)
+    assert "private" not in json.dumps(sample)
+    assert sample["width_agent"] == {"context": "recovering", "persistence": "traffic_only",
+                                     "save_error": True, "requests": 70}
+    assert sample["decisions"] == [{"at": 3., "action": "rebuild_failed", "to": "w8-fa"}]
+    health["ggml"]["agent"].update(context="private", serving="private", persistence="private",
+                                   last_decisions=[1], requests=True)
+    assert "private" not in json.dumps(runtime(service))
+
+
 def test_runtime_projects_status_recent_requests_and_width_decisions():
     health = {"ready": True, "active_requests": 0, "queued_requests": 0, "completed_requests": 33,
               "ggml": {"gate": {"passes": True}, "agent": {"serving": "w4", "last_decisions": [

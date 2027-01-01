@@ -9,6 +9,7 @@ import threading
 import time
 from typing import Any, Callable, Sequence
 
+from . import width_monitor
 from .engine_bridge import EngineBridgeResult
 
 
@@ -435,6 +436,7 @@ class _TrialGguf:
 class GgmlBridge:
     configuration = "ggml"
     _context_fault = False
+    _width_channel = None
 
     def __init__(self, gguf: str, tokenizer: Any, *, speculate: bool, gate: dict[str, Any] | None = None,
                  _trial: _TrialGguf | None = None):
@@ -521,6 +523,9 @@ class GgmlBridge:
         except BaseException:
             self._engine.close()
             raise
+        self._width_channel = width_monitor.attach()
+        self._activation_requests = self._agent.requests if self._agent else 0
+        self._publish_width()
         self._idle_thread = None
         if (self._agent is not None or getattr(getattr(self._engine, "pilot", None), "learning", None) is not None
                 or self._admission is not None and self._admission.enabled):
@@ -621,12 +626,24 @@ class GgmlBridge:
         if self._context_fault:
             raise RuntimeError("no verified GGML context remains, restart the worker")
 
-    def _switch(self, name: str, *, idle_epoch: int | None = None) -> None:
+    def _publish_width(self, phase: str | None = None) -> None:
+        if self._agent is None or self._width_channel is None:
+            return
+        report = self._agent.status()
+        if self._context_fault:
+            report["serving"] = None
+        report["context"] = phase or ("unavailable" if self._context_fault else
+                                      "trial" if self._agent.trial else
+                                      "recovering" if self._agent.recovery else "serving")
+        width_monitor.publish(self._width_channel, report)
+
+    def _switch(self, name: str, *, idle_epoch: int | None = None) -> bool:
         with self._run_lock:
             self._require_context()
             if idle_epoch is not None and (self._interrupted() or idle_epoch != self._arrival_epoch
                                            or time.monotonic() - self._last_run < 3.0):
-                return  # the next idle decision sees the arrivals that interrupted this one
+                return False  # the next idle decision sees the arrivals that interrupted this one
+            self._publish_width("switching")
             started = time.perf_counter()
             try:
                 self._open_context(name)
@@ -637,18 +654,20 @@ class GgmlBridge:
                 agent = self._agent
                 fallback = agent.incumbent if agent.recovery or name == agent.current else agent.current
                 agent.switch_failed(name, fallback)
+                self._publish_width("restoring")
                 try:
                     self._open_context(fallback)
                 except Exception:
                     raise RuntimeError("no verified GGML context remains, restart the worker") from None
                 self._context_fault = False
                 agent.switched(fallback)
-                return
+                return True
             elapsed = time.perf_counter() - started
             self._agent.switched(name, seconds=elapsed if self._engine.gpu_layers else None)
+            return True
 
     def _idle_loop(self) -> None:
-        dreamt_at = -1  # dream again only after new traffic: a quiet server spends no CPU on it
+        dreamt_at = getattr(self, "_activation_requests", 0)  # restored traffic alone is not a new arrival
         while not self._stop.wait(1.0):
             if self._context_fault:
                 return
@@ -685,11 +704,14 @@ class GgmlBridge:
             try:
                 epoch = self._arrival_epoch
                 target = self._agent.idle()
-                if target is not None and target != self._agent.current and not self._run_lock.locked():
-                    self._switch(target, idle_epoch=epoch)
+                if target is not None and target != self._agent.current:
+                    if self._run_lock.locked() or not self._switch(target, idle_epoch=epoch):
+                        dreamt_at = -1  # an intervening probe may have completed without adding any traffic
             except Exception:  # a failed recovery stays unavailable until the worker is replaced
                 if self._context_fault:
                     return
+            finally:
+                self._publish_width()
 
     def _interrupted(self) -> bool:
         with self._demand_lock:

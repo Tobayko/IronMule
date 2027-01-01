@@ -122,6 +122,7 @@ main{padding:16px 13px 32px}
 <div class="title"><h1 id="title">Inference</h1><span class="state" id="state"><i class="dot"></i><span id="stateText">Connecting</span></span></div>
 <p class="context" id="context">Waiting for the first update</p>
 <p class="notice" id="provider" hidden></p>
+<p class="notice" id="widthNotice" role="status" hidden></p>
 <section class="hero" aria-labelledby="rateLabel"><div><div id="rateLabel" class="kicker">Last completion throughput</div><div class="big"><strong id="rate">—</strong><span>tok/s</span></div><small class="herotext" id="scope"></small></div><div class="chart"><canvas id="plot" aria-hidden="true"></canvas><small id="plotLabel"></small></div></section>
 <div class="cards" id="cards"></div>
 <section class="panel" id="windowPanel" aria-labelledby="windowTitle" hidden>
@@ -436,8 +437,21 @@ function draw() {
   renderAdmission(isBench ? null : r.admission_learning, r.workers);
   renderWindow(isBench ? null : r.window);
   renderLearner(isBench ? null : r.learning);
+  $("widthNotice").hidden = true;
   if (!isBench) {
-    status(r.status);
+    const width = r.width_agent;
+    const notice = width?.context === "unavailable"
+      ? "The worker lost its context. Check worker recovery before sending more requests."
+      : width?.context === "restoring"
+        ? "The width change failed. Restoring the previous context."
+        : width?.save_error
+          ? "The width agent could not save its checkpoint. Check free space and state directory permissions."
+          : null;
+    if (notice) {
+      txt("widthNotice", notice);
+      $("widthNotice").hidden = false;
+    }
+    status(width?.context === "unavailable" ? "not_ready" : r.status);
     txt("title", "Inference");
     txt(
       "context",
@@ -480,16 +494,27 @@ function draw() {
       r.gate === true ? "Quality gate passed" : r.gate === false ? "Quality gate failed" : ""
     );
     const decision = (r.decisions || []).at(-1);
+    const phases = { serving: "Serving", switching: "Switching width", trial: "Trial running",
+      restoring: "Restoring context", recovering: "Collecting fresh traffic", unavailable: "Context lost" };
+    const memory = { restored: "Restored", traffic_only: "Traffic only", disabled: "Off",
+      new: "Fresh start", rejected: "Rejected checkpoint" };
+    const action = decision?.action === "rebuild_failed" ? "Rebuild failed" : decision?.action;
     details([
       ["Reported configuration", r.config],
-      ["Latest width decision", decision ? [decision.action, decision.to].filter(Boolean).join(" → ") : null],
+      ...(width ? [
+        ["Width agent", phases[width.context] || "Last response"],
+        ["Memory at start", memory[width.persistence]],
+        ["Observed requests", present(width.requests) ? fmt(width.requests, 0) : null],
+        ...(width.save_error ? [["Checkpoint", "Save failed"]] : [])
+      ] : []),
+      ["Latest width decision", decision ? [action, decision.to].filter(Boolean).join(" → ") : null],
       ["Decision time", decision ? at(decision.at) : null],
-      ["Engine", r.backend],
-      ["Planner", r.planner],
+      ...(r.backend ? [["Engine", r.backend]] : []),
+      ...(r.planner ? [["Planner", r.planner]] : []),
       ["Failed requests", fmt(r.failed, 0)],
-      ["Queue order", r.schedule_order ? r.schedule_order.toUpperCase() : null],
-      ["Queue width limit", fmt(r.schedule_width, 0)],
-      ["Observed workload windows", fmt(r.live_windows, 0)],
+      ...(r.schedule_order ? [["Queue order", r.schedule_order.toUpperCase()]] : []),
+      ...(present(r.schedule_width) ? [["Queue width limit", fmt(r.schedule_width, 0)]] : []),
+      ...(present(r.live_windows) ? [["Observed workload windows", fmt(r.live_windows, 0)]] : []),
       ...(present(r.decision_us) ? [["Mean scheduler decision", fmt(r.decision_us) + " µs"]] : [])
     ]);
   } else {

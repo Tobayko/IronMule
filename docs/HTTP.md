@@ -194,6 +194,12 @@ The API returns these values in `runtime.window` and keeps raw monotonic
 timestamps private. The numbers describe recent traffic and confer no approval
 on a scheduler.
 
+**Watching width changes.** With the [GGML width agent](AGENT.md) running, *Controller*
+shows idle decisions, trials and recovery without needing a new request. An interrupted or
+unavailable status update falls back to the last completed response. The private snapshot
+is discarded with the worker. A warning near the top reports checkpoint or context failures.
+After a rollback the agent collects fresh traffic before exploring another width.
+
 **Watching learning.** With [live learning](LIVE_LEARNING.md) enabled, the
 scheduling panel separates real transitions from simulated Dream steps in
 the learner's current hourly budget window. It shows the last Dream state,
