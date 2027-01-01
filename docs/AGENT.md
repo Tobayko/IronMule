@@ -531,6 +531,11 @@ ironmule serve --agent on --gguf Qwen3-4B-Q8_0.gguf  # the GGUF's own tokenizer 
 model, the length model's `lengths` block, the planner, the candidate and its triplets, and decision counts and
 times. `POST /v1/ironmule/dispatch` with `{"action": "off"}` withdraws and pauses every agent, and `"on"` resumes
 learning. Each binding has its own checkpoint in `agent/signed-v1/` in the state directory.
+The group agent saves these controls immediately. Its private receipt records the latest
+checkpoint and the pause flag. Losing, truncating or replacing the checkpoint alone cannot
+undo a saved pause. A second worker that tries to replace a newer checkpoint falls back
+to the reference and pauses. Restart it to load the latest decision. Check `reason` if
+saving fails. As with the width agent, the private `.local-auth` directory must stay intact.
 On Linux the [device assignment](LIVE_LEARNING.md#install-the-learning-libraries-on-linux)
 is part of the binding for both the group agent and the GGML width agent. Group decisions
 also follow the server and worker source identities. A saved decision from a different

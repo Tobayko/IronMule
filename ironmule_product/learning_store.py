@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 import secrets
 import stat
@@ -112,7 +113,17 @@ def checkpoint_lock(path: Path):
     return state._locked(path.parent)
 
 
-def current_receipt(path: Path) -> str | None:
+@dataclass(frozen=True)
+class CheckpointReceipt:
+    digest: str
+    paused: bool | None = None
+
+
+class Superseded(StateError):
+    """A second writer advanced this local binding."""
+
+
+def current_receipt(path: Path) -> CheckpointReceipt | None:
     """Local high-water mark, separate from the replaceable checkpoint. Caller holds checkpoint_lock."""
     folder = _local(path)
     state._ensure_directory(folder)
@@ -123,28 +134,35 @@ def current_receipt(path: Path) -> str | None:
         record, _ = verify(path, signed)
         digest = record.get("checkpoint")
         if (record.get("schema") == "ironmule.local_current.v1" and type(digest) is str
+                and ("paused" not in record or type(record["paused"]) is bool)
                 and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
-            return digest
+            return CheckpointReceipt(digest, record.get("paused"))
     raise StateError("invalid local checkpoint receipt")
 
 
-def write_current(path: Path, record: dict, expected: str | None) -> str:
+def write_current(path: Path, record: dict, expected: CheckpointReceipt | None) -> CheckpointReceipt:
     """Reject delayed writers. A crash between replacements leaves a mismatch, never a new approval."""
     signed = seal(path, record)
     digest = signed[_FIELD]["observations"]
+    head = {"schema": "ironmule.local_current.v1", "checkpoint": digest}
+    if "paused" in record:
+        if type(record["paused"]) is not bool:
+            raise StateError("invalid pause state")
+        head["paused"] = record["paused"]
     with checkpoint_lock(path):
         if current_receipt(path) != expected:
-            raise StateError("another worker advanced this checkpoint")
+            raise Superseded("another worker advanced this checkpoint")
         write(path, signed)
-        receipt = seal(path, {"schema": "ironmule.local_current.v1", "checkpoint": digest})
+        receipt = seal(path, head)
         state._atomic_write(_local(path) / f"{path.stem}.current.json", receipt)
-    return digest
+    return CheckpointReceipt(digest, head.get("paused"))
 
 
-def verify_current(path: Path, expected: str | None) -> dict:
+def verify_current(path: Path, expected: CheckpointReceipt | None) -> dict:
     signed = read(path)
     record, _ = verify(path, signed)
-    if signed[_FIELD]["observations"] != expected:
+    if (expected is None or signed[_FIELD]["observations"] != expected.digest
+            or record.get("paused") is not expected.paused):
         raise StateError("stale or interrupted learning checkpoint")
     return record
 

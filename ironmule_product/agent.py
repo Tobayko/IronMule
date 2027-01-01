@@ -868,6 +868,7 @@ class Agent:
         self._dirty_since: float | None = None
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()  # one writer of the state file at a time (idle and close)
+        self._receipt = None
         self._closed = False
         self._table: dict[tuple[int, int], tuple[bool, int | None]] | None = None  # the serving policy, compiled
         self._table_sha256: str | None = None
@@ -1461,6 +1462,8 @@ class Agent:
             self._dirty()
         if action == "off":
             self._stop_planner()
+        # A successful control must not wait for idle time or a graceful shutdown.
+        self.save(force=True)
         return self.status()
 
     # ---- the planner process ----
@@ -1605,7 +1608,14 @@ class Agent:
                 return
             self._dirty_since = None
         try:
-            learning_store.write(self.path, learning_store.seal(self.path, snapshot))
+            self._receipt = learning_store.write_current(self.path, snapshot, self._receipt)
+        except learning_store.Superseded:
+            # Do not revoke a policy in the new owner's checkpoint. This process
+            # must stop serving its obsolete copy and restart before learning again.
+            with self._lock:
+                self.paused = True
+                self.policy = self.evidence = self.candidate = self.audit = None
+                self.reason = "another worker saved newer state. Restart this worker to resume."
         except learning_store.ERRORS:
             self.reason = "its state was not saved"
             self._dirty()
@@ -1613,10 +1623,20 @@ class Agent:
     def _load(self) -> None:
         """Resume this binding's learning; a foreign, corrupt or unknown state starts fresh, and a serving
         policy resumes only with evidence that names it and this binding."""
+        try:
+            with learning_store.checkpoint_lock(self.path):
+                self._receipt = learning_store.current_receipt(self.path)
+                self._load_locked()
+        except learning_store.ERRORS:
+            self.paused = True
+            self.reason = "its local checkpoint receipt is unavailable. Learning is paused."
+
+    def _load_locked(self) -> None:
         if not os.path.lexists(self.path):
+            self.paused = bool(self._receipt and self._receipt.paused)
             return
         try:
-            state, _ = learning_store.verify(self.path, learning_store.read(self.path))
+            state = learning_store.verify_current(self.path, self._receipt)
             if state.get("schema") != STATE_SCHEMA or state.get("binding_sha256") != self.binding_sha256:
                 raise ValueError("it belongs to another setup")
             self.world = WorldModel.from_json(state["world"])
@@ -1651,7 +1671,9 @@ class Agent:
         except (*learning_store.ERRORS, KeyError, AttributeError, IndexError, ArithmeticError) as exc:
             learning_store.quarantine(self.path, time.time())
             self._reset()
-            self.reason = f"its saved state was set aside ({type(exc).__name__}). Learning starts fresh."
+            self.paused = bool(self._receipt and self._receipt.paused)
+            action = "Learning remains paused." if self.paused else "Learning starts fresh."
+            self.reason = f"its saved state was set aside ({type(exc).__name__}). {action}"
 
     def close(self) -> None:
         """Stop for good: no idle work or plan starts after this, the planner is stopped, the state saved."""

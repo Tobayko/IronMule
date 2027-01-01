@@ -361,6 +361,55 @@ def test_restart_resumes_this_binding_and_sets_aside_a_tampered_or_foreign_state
     assert list(again.path.parent.glob(again.path.name + ".rejected-*"))
 
 
+def test_agent_off_and_on_survive_an_immediate_restart_without_idle_or_close(tmp_path):
+    agent = _agent(tmp_path)
+    _feed(agent, 5)
+    _promote(agent)
+    assert agent.active
+    agent.control("off")
+    stopped = _agent(tmp_path)
+    assert stopped.paused and not stopped.active and len(stopped.traffic) == 5
+    stopped.control("on")
+    resumed = _agent(tmp_path)
+    assert not resumed.paused and not resumed.active and len(resumed.traffic) == 5
+
+
+@pytest.mark.parametrize("damage", ["stale", "missing", "incomplete"])
+def test_restoring_a_checkpoint_cannot_undo_an_operator_pause(tmp_path, damage):
+    agent = _agent(tmp_path)
+    _feed(agent, 8)
+    agent.save(force=True)
+    old = agent.path.read_bytes()
+    agent.control("off")
+    agent.close()
+    if damage == "missing":
+        agent.path.unlink()
+    else:
+        agent.path.write_bytes(old if damage == "stale" else old[:15])
+    stopped = _agent(tmp_path)
+    assert stopped.paused and not stopped.active and not stopped.traffic
+    stopped.control("on")
+    stopped.close()
+    assert not _agent(tmp_path).paused
+
+
+def test_a_delayed_agent_cannot_overwrite_the_operators_newer_checkpoint(tmp_path):
+    owner, stale = _agent(tmp_path), _agent(tmp_path)
+    _feed(owner, 12)
+    owner.control("off")
+    owner.close()
+    saved = owner.path.read_bytes()
+    _feed(stale, 3)
+    _promote(stale)
+    assert stale.active
+    stale.save(force=True)
+    assert stale.paused and not stale.active and "another" in stale.reason
+    stale.close()
+    assert owner.path.read_bytes() == saved
+    stopped = _agent(tmp_path)
+    assert stopped.paused and len(stopped.traffic) == 12
+
+
 def test_rehashed_agent_evidence_cannot_authorize_another_policy(tmp_path):
     agent = _agent(tmp_path)
     _promote(agent)
