@@ -17,7 +17,7 @@ message selects a fault:
 Anything else is served normally: max_tokens tokens whose text derives only from the message, so
 outputs are comparable across workers. `FAKE_STAB1_CONTROL` names a JSON file read at start:
 {"fail_start": true} exits before the handshake, {"start_delay": S} waits S seconds first (STAB3),
-{"digest": "<64 hex>"} changes the source identity.
+{"digest": "<64 hex>"} changes the source identity, {"allocation": "<64 hex>"} the device assignment.
 """
 
 from __future__ import annotations
@@ -88,6 +88,7 @@ def main() -> int:
     emit({"type": "ready", "protocol_version": 2, "model_id": spec["model_id"], "revision": spec["revision"],
           "device": "gpu", "stop_handling": "parent", "context_limit": 8192, "execution_variant": "current_engine",
           "engine": control.get("engine", _engine_metadata(args)),
+          "allocation_sha256": control.get("allocation", "f" * 64),
           "sources_sha256": control.get("digest", "a" * 64)})
     commands: queue.Queue = queue.Queue()
     joins: queue.Queue = queue.Queue()

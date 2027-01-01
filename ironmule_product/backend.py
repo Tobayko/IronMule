@@ -710,11 +710,10 @@ class MLXWorkerClient:
             ):
                 self._mark_unusable()
                 raise BackendUnavailable("backend readiness event is invalid")
-            digest = event.get("sources_sha256")
-            if digest is not None and (not isinstance(digest, str) or len(digest) != 64
-                                       or any(c not in "0123456789abcdef" for c in digest)):
-                self._mark_unusable()
-                raise BackendUnavailable("backend source identity is invalid")
+            for key, kind in (("sources_sha256", "source"), ("allocation_sha256", "device")):
+                if key in event and (not isinstance(event[key], str) or re.fullmatch("[0-9a-f]{64}", event[key]) is None):
+                    self._mark_unusable()
+                    raise BackendUnavailable(f"backend {kind} identity is invalid")
             if self.execution_variant == "automatic" and type(event.get("automatic_batch_qualified")) is not bool:
                 self._mark_unusable()
                 raise BackendUnavailable("backend automatic readiness is invalid")

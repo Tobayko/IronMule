@@ -39,6 +39,13 @@ Source checkouts can still use
 The [GGML backend](HTTP.md#from-the-installed-command) runs GGUF models.
 It is a separate build from these CPU learning libraries.
 
+On Linux the worker also fingerprints its local device assignment, CPU affinity, thread settings
+and visible CPU quota. A GPU fingerprint includes the ordered NVIDIA board identities, driver
+and device masks. Only the digest enters the learning binding. A different card with the same
+model name starts fresh. If the machine or GPU cannot be identified, the scope lasts for this
+worker only. An automatic replacement must match the initial worker. Restart the service to
+qualify a changed configuration. Hardware checks identify the setup and confer no approval.
+
 ## Start it
 
 For a new server and a model already in the local cache, run

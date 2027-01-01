@@ -1556,8 +1556,13 @@ def main(argv: list[str] | None = None) -> int:
         if engine_bridge is not None and args.engine_configuration in STREAMED_BATCH_CONFIGURATIONS:
             _detokenizer_pool(tokenizer).prepare(STREAM_WIDTH)  # GG2: before the first request, not during it
         telemetry = _startup_telemetry(mx, startup_started)
+        from ironmule_devices import learning_scope
+
+        # Inspect the worker after device selection. Its visibility can differ from the parent.
+        allocation = learning_scope("gpu" if device == mx.gpu else "cpu")
         ready = {
             "type": "ready", "protocol_version": PROTOCOL_VERSION,
+            **({"allocation_sha256": allocation["local_scope_sha256"]} if allocation else {}),
             "model_id": spec.get("model_id"), "revision": spec.get("revision"),
             # OPS1: the device MLX actually computes on (CPU4 serves on the CPU device), not a constant.
             "device": "gpu" if device == mx.gpu else "cpu", "stop_handling": "parent", "context_limit": CONTEXT_LIMIT,

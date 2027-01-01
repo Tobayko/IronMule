@@ -23,6 +23,42 @@ def test_inventory_recognizes_google_tpu_pci_not_arbitrary_google_device(tmp_pat
     assert rows[0]["model"] == "v5e"
 
 
+@pytest.mark.skipif(os.uname().sysname != "Linux", reason="Linux worker identity")
+def test_learning_scope_tracks_the_allocation_without_reporting_identifiers(monkeypatch):
+    observed = {"machine-id": "d" * 32, "cpu.max": "400000 100000"}
+    monkeypatch.setattr(devices, "_read", lambda path: observed.get(path.name, ""))
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {1, 2, 3, 4})
+    a = "GPU-12345678-9abc-4def-b012-3456789abc00"
+    b = a[:-2] + "ff"
+    boards = ["00000000:3D:00.0, " + a + ", 123.45", "00000000:3E:00.0, " + b + ", 123.45"]
+    calls = []
+
+    def query(*args, **kwargs):
+        calls.append(1)
+        return devices.subprocess.CompletedProcess(args, 0, stdout="\n".join(boards))
+
+    monkeypatch.setattr(devices.subprocess, "run", query)
+    cpu = devices.learning_scope("cpu", threads=2)
+    assert cpu["identity_verified"] and cpu != devices.learning_scope("cpu", threads=4)
+    observed["cpu.max"] = "200000 100000"
+    assert cpu != devices.learning_scope("cpu", threads=2)
+    assert not calls
+    gpu = devices.learning_scope("gpu", a)
+    assert gpu["identity_verified"] and gpu == devices.learning_scope("gpu", a)
+    assert all(value not in json.dumps(gpu) for value in (a, b, observed["machine-id"]))
+    boards.reverse()
+    assert gpu != devices.learning_scope("gpu", a)
+    boards.reverse()
+    observed["machine-id"] = "e" * 32
+    assert gpu != devices.learning_scope("gpu", a)
+    boards[:] = [boards[0], boards[0]]
+    assert not devices.learning_scope("gpu", a)["identity_verified"]
+    boards[:] = ["00000000:3D:00.0, [N/A], 123.45"]
+    assert not devices.learning_scope("gpu", a)["identity_verified"]
+    observed.clear()
+    assert devices.learning_scope("cpu") != devices.learning_scope("cpu")
+
+
 def test_gpu_cache_uses_provider_model_and_masks_but_not_free_memory(monkeypatch):
     monkeypatch.setattr(devices, "host_accelerators", list)
     monkeypatch.setattr(devices, "_nvidia_identity", list)

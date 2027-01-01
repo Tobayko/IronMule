@@ -82,16 +82,56 @@ def host_accelerators(sysfs: Path = Path("/sys")) -> list[dict]:
     return devices
 
 
-@lru_cache(maxsize=1)
-def _nvidia_identity():
+def _nvidia_boards():
     # The registry's CUDA0 is a visible index and may be remapped across workers;
     # bus IDs and UUIDs keep physical boards and MIG allocation masks distinct.
     try:
         result = subprocess.run(["nvidia-smi", "--query-gpu=pci.bus_id,uuid,driver_version",
                                  "--format=csv,noheader"], capture_output=True, text=True, timeout=3, check=True)
-        return sorted(result.stdout.strip().splitlines())
-    except (OSError, subprocess.SubprocessError):
+        return result.stdout.strip().splitlines()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         return []
+
+
+@lru_cache(maxsize=1)
+def _nvidia_identity():
+    return sorted(_nvidia_boards())
+
+
+def learning_scope(device: str, selected: str | None = None, threads: int | None = None) -> dict:
+    """Local Linux learner identity. Never persist raw host IDs, board UUIDs or visibility masks.
+
+    The marketing name alone cannot identify a replacement card. Without a local identity, give
+    this learner a new private scope so an unknown assignment cannot resume a previous decision.
+    """
+    if sys.platform != "linux":
+        return {}
+    import json
+
+    host = _read(Path("/etc/machine-id"))
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", host) or host == "0" * 32:
+        host = _read(Path("/proc/sys/kernel/random/boot_id"))
+    try:
+        affinity = sorted(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        affinity = None
+    cpu_env = ("IRONMULE_GGML_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    local = {"schema": 1, "host": host, "device": device, "threads": threads, "affinity": affinity,
+             "cpu_max": _read(Path("/sys/fs/cgroup/cpu.max")),
+             "cpu_env": {key: os.environ.get(key) for key in cpu_env}}
+    known = bool(host and affinity) and device in ("cpu", "gpu")
+    if device == "gpu":
+        boards = _nvidia_boards()  # fresh and ordered even if runtime_binding cached an earlier inventory
+        identifiers = [line.split(",")[1].strip() for line in boards if line.count(",") == 2]
+        known = (known and bool(boards) and len(boards) == len(set(identifiers))
+                 and all(re.fullmatch(r"GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", uid)
+                         for uid in identifiers))
+        local.update(boards=boards, selected=selected, visibility={
+            name: os.environ.get(name) for name in (*VISIBLE, "CUDA_DEVICE_ORDER")})
+    if not known:
+        local["one_session"] = os.urandom(24).hex()
+    return {"local_scope_sha256": hashlib.sha256(json.dumps(local, sort_keys=True).encode()).hexdigest(),
+            "identity_verified": bool(known)}
 
 
 def runtime_binding(devices: tuple[dict, ...]) -> dict:

@@ -283,9 +283,10 @@ def test_recovery_stops_after_three_failed_restarts_and_says_why(tmp_path, monke
 
 
 @pytest.mark.parametrize("change, key", [({"digest": "b" * 64}, "sources_sha256"),
+                                         ({"allocation": "c" * 64}, "allocation_sha256"),
                                          ({"engine": {"configuration": "current_profile", "profile": 2}}, "engine")])
 def test_a_replacement_with_another_identity_is_never_used(tmp_path, monkeypatch, change, key):
-    """Changed sources on disk, or another tuned profile than the one the learner is bound to."""
+    """Changed sources, device assignment or tuned profile must not inherit the learner's binding."""
     store, spec = _setup(tmp_path, monkeypatch)
     control = tmp_path / "control.json"
     monkeypatch.setenv("FAKE_STAB1_CONTROL", str(control))

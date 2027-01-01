@@ -972,14 +972,32 @@ def _serve(args, *, agent_chooses: bool, calibration_minutes: float | None,
 def _runtime_versions() -> dict[str, str | None]:
     """Experience is bound to the software that produced it, not only to the model."""
     from importlib import metadata
+    from ironmule_cli import _ironmule_version
 
-    out = {}
-    for name in ("ironmule", "mlx", "mlx-lm"):
+    out = {"ironmule": _ironmule_version()}
+    for name in ("mlx", "mlx-lm"):
         try:
             out[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             out[name] = None
     return out
+
+
+def _learning_hardware(backend: Any, card: str | None = None) -> dict[str, Any]:
+    import hashlib
+    from ironmule_devices import learning_scope
+    from .readiness import hardware_identity
+
+    hardware = hardware_identity()
+    selected = card if card is not None else getattr(backend, "cuda_device", None)
+    threads = getattr(backend, "cpu_threads", None)
+    worker = (getattr(backend, "ready_payload", None) or {}).get("allocation_sha256")
+    if worker:
+        assignment = json.dumps([worker, selected, threads]).encode()
+        scope = {"local_scope_sha256": hashlib.sha256(assignment).hexdigest()}
+    else:
+        scope = learning_scope(backend.device, selected, threads)
+    return {"chip_name": hardware["chip_name"], "gpu_devices": hardware["gpu_devices"], **scope}
 
 
 def _blas_binding(backend: Any) -> dict[str, Any]:
@@ -992,12 +1010,10 @@ def _blas_binding(backend: Any) -> dict[str, Any]:
 def _live_learning(store: ProductStore, service: Any, spec: ModelSpec, args: Any) -> Any:
     """RSI3-LIVE learner bound to this hardware, model, plan and schedule; see live_learning."""
     from .live_learning import LiveLearning
-    from .readiness import hardware_identity
 
     backend = service.backend
-    hardware = hardware_identity()
     payload = backend.ready_payload or {}
-    binding = {"hardware": {"chip_name": hardware["chip_name"], "gpu_devices": hardware["gpu_devices"]},
+    binding = {"hardware": _learning_hardware(backend),
                "device": backend.device, "model": {"id": spec.model_id, "revision": spec.revision},
                "plan": {"execution_variant": backend.execution_variant,
                         "engine_configuration": backend.engine_configuration, "engine": payload.get("engine"),
@@ -1056,19 +1072,21 @@ def _agent(store: ProductStore, service: Any, spec: ModelSpec, card: str | None 
     """AG1: the agent bound to this hardware, model, plan and software; its learning lives in the state directory.
     On several GPUs each card gets its own (`card`, AG2), so their learning and evidence never mix."""
     from .agent import Agent
-    from .readiness import hardware_identity
+    from .code_identity import sources_digest
 
     backend = service.backend
     if getattr(backend, "reuses_slots", False) is True:
         raise InvalidRequest("--agent prices one group at a time; the dense plan's slot reuse is not modelled yet")
-    hardware = hardware_identity()
-    binding = {"hardware": {"chip_name": hardware["chip_name"], "gpu_devices": hardware["gpu_devices"]},
+    hardware = _learning_hardware(backend, card)
+    payload = getattr(backend, "ready_payload", None) or {}
+    binding = {"hardware": hardware, "server_sources_sha256": sources_digest(),
+               "worker_sources_sha256": payload.get("sources_sha256"),
                "device": backend.device, "model": {"id": spec.model_id, "revision": spec.revision},
                "plan": {"execution_variant": backend.execution_variant,
                         "engine_configuration": backend.engine_configuration, "compute_dtype": backend.compute_dtype,
                         "chat_reuse": backend.chat_reuse, "thinking": backend.thinking, **_blas_binding(backend)},
                "runtime": _runtime_versions()}
-    if card is not None:
+    if card is not None and card.isdecimal():
         binding["card"] = card
     policy = service.policy
     capacity = service._batch_capacity()

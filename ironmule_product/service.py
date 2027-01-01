@@ -25,7 +25,7 @@ MAX_GROUP_MEMBERS = 32  # initial requests per batch command
 _STREAM_AFTER_WAIT = object()  # paid window closed before any suffix was inspected
 RESTART_BACKOFF_S = (0.0, 5.0, 20.0)  # before the 1st, 2nd and 3rd attempt: device memory may free late
 # What a replacement must report as the first worker did; `engine` holds the tuned profile the learner is bound to.
-_IDENTITY_KEYS = ("model_id", "revision", "device", "execution_variant", "sources_sha256", "engine")
+_IDENTITY_KEYS = ("model_id", "revision", "device", "execution_variant", "sources_sha256", "allocation_sha256", "engine")
 
 
 def _identity_of(backend: Any) -> dict[str, Any]:

@@ -875,14 +875,15 @@ def test_a_stream_cancelled_during_a_fallback_rerun_may_end_short_of_what_it_str
         stream.finish(SimpleNamespace(tokens=[9], finish_reason="cancelled"))
 
 
+@pytest.mark.parametrize("field", ["sources_sha256", "allocation_sha256"])
 @pytest.mark.parametrize("digest,ok", [("0" * 64, True), ("not-a-digest", False), (5, False)])
-def test_ready_handshake_carries_a_valid_source_identity(tmp_path, monkeypatch, digest, ok):
-    """RSI3-LIVE (f): the worker reports the digest of every source file it loaded."""
+def test_ready_handshake_carries_a_valid_source_identity(tmp_path, monkeypatch, digest, ok, field):
+    """The worker reports digests of the loaded source files and its actual device allocation."""
     processes = []
     real_popen = backend_module.subprocess.Popen
     spec = _spec(tmp_path)
     ready = {"type": "ready", "protocol_version": 2, "model_id": spec.model_id, "revision": spec.revision,
-             "stop_handling": "parent", "device": "gpu", "sources_sha256": digest}
+             "stop_handling": "parent", "device": "gpu", field: digest}
 
     def fake_popen(*args, **kwargs):
         body = f"import json, sys, time; print(json.dumps({ready!r}), flush=True); time.sleep(5)"
@@ -896,7 +897,7 @@ def test_ready_handshake_carries_a_valid_source_identity(tmp_path, monkeypatch, 
     try:
         if ok:
             client.start()
-            assert client.ready_payload["sources_sha256"] == digest
+            assert client.ready_payload[field] == digest
         else:
             with pytest.raises(BackendUnavailable):
                 client.start()

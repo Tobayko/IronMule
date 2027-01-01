@@ -461,6 +461,82 @@ def test_pause_stops_learning_and_discards_an_open_comparison(tmp_path, library)
     assert learner.status()["learning"]["real_updates"] > updates
 
 
+@pytest.mark.skipif(os.uname().sysname != "Linux", reason="Linux device assignment")
+def test_real_learner_resumes_only_on_its_local_card_and_cpu_allocation(tmp_path, library, monkeypatch):
+    """Keep the native learner real and change only reported hardware. No GPU execution."""
+    import ironmule_devices as devices
+    from ironmule_product import cli, live_learning, readiness
+    from ironmule_product.serving_policy import ServingPolicy
+
+    hardware = {"chip_name": "same cpu", "gpu_devices": [{"model": "same GPU"}]}
+    monkeypatch.setattr(readiness, "hardware_identity", lambda: hardware)
+    monkeypatch.setattr(live_learning, "default_library_path", lambda: library)
+    monkeypatch.setattr(live_learning, "sources_digest", lambda: "e" * 64)
+    board_a = "GPU-12345678-9abc-4def-b012-3456789abc00"
+    board_b = board_a[:-2] + "ff"
+    inventory = ["00000000:3D:00.0, " + board_a + ", 123.45"]
+    monkeypatch.setattr(devices, "_nvidia_boards", lambda: list(inventory))
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    backend = SimpleNamespace(ready_payload={"sources_sha256": "a" * 64}, device="gpu", cuda_device="0",
+                              execution_variant="stock", engine_configuration=None, compute_dtype="fp16",
+                              chat_reuse=False, thinking=False, streams_batches=True, batch_capacity=8)
+    service = SimpleNamespace(backend=backend, policy=ServingPolicy(), settings={"max_pending": 8, "request_timeout_s": 30})
+    spec = SimpleNamespace(model_id="example/local", revision="f" * 40)
+    options = SimpleNamespace(learning="active", no_dreaming=False, no_replay=False)
+
+    def open_learner():
+        return cli._live_learning(SimpleNamespace(root=tmp_path), service, spec, options)
+
+    before = open_learner()
+    before.control("pause")
+    before.close()
+    assert board_a not in before.path.read_text()
+    again = open_learner()
+    assert again.restored and again.binding_sha256 == before.binding_sha256
+    again.close()
+
+    def fresh():
+        changed = open_learner()
+        try:
+            assert not changed.restored and changed.binding_sha256 != before.binding_sha256
+            assert changed.active is None and changed.trials_used == 0
+        finally:
+            changed.close()
+
+    inventory[0] = inventory[0].replace(board_a, board_b)
+    fresh()  # replacement with the same model, ordinal and PCI location
+    inventory[0] = inventory[0].replace(board_b, board_a)
+    backend.cuda_device = "1"
+    fresh()
+    backend.cuda_device = "0"
+    with monkeypatch.context() as m:
+        m.setenv("NVIDIA_VISIBLE_DEVICES", board_a)
+        fresh()
+    with monkeypatch.context() as m:
+        m.setattr(os, "sched_getaffinity", lambda _: {50000})
+        fresh()
+    inventory.clear()
+    unknown = open_learner()
+    assert not unknown.restored
+    unknown.control("pause")
+    unknown.close()
+    unidentified = open_learner()
+    assert not unidentified.restored
+    unidentified.close()
+    # A worker may have a private CUDA mask. Its reported digest is authoritative
+    # even when the parent cannot inspect the boards.
+    backend.ready_payload["allocation_sha256"] = "b" * 64
+    reported = open_learner()
+    assert not reported.restored
+    reported.control("pause")
+    reported.close()
+    resumed = open_learner()
+    assert resumed.restored
+    resumed.close()
+    backend.ready_payload["allocation_sha256"] = "c" * 64
+    fresh()
+
+
 def test_restart_resumes_only_the_same_identity_and_quarantines_tampering(tmp_path, library):
     CLOCK[0] = 0
     learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])

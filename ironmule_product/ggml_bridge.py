@@ -535,11 +535,13 @@ class GgmlBridge:
             return
         from ironmule.ggml_agent import GgmlAgent
         from ironmule.ggml_engine import ENGINE_VERSION, machine_key
+        from ironmule_devices import learning_scope
 
         configs, incumbent = plan["configs"], plan["incumbent"]
         if incumbent not in configs:
             return
-        binding = {"gguf": self._gguf_sha256, "machine": machine_key(), "engine": ENGINE_VERSION,
+        scope = learning_scope("gpu" if self._engine.gpu_layers else "cpu", threads=getattr(self._engine, "threads", None))
+        binding = {"gguf": self._gguf_sha256, "machine": machine_key(), "engine": ENGINE_VERSION, **scope,
                    "gpu_layers": self._engine.gpu_layers}
         if "experience_sha256" in plan:
             binding["width_experience"] = plan["experience_sha256"]

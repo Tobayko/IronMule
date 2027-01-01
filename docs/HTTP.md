@@ -431,6 +431,9 @@ file private like the rest of the state directory. New request, stability and le
 owner-only permissions. The server skips redirected files, discards incomplete final lines on the
 next append and bounds reads even if a log was replaced with a larger file. Logging is best effort.
 An unavailable log does not stop inference or count as evidence for a new schedule.
+On Linux the replacement worker must report the original device allocation digest. A changed
+GPU assignment or CPU allocation requires a fresh service start. When a physical GPU identity
+is unavailable, automatic recovery cannot establish this match.
 
 ## CUDA memory (MEM2)
 
