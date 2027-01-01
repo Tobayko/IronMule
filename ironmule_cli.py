@@ -348,6 +348,7 @@ _COMMAND_GROUPS = (
         ("start", "Chat with a local GGUF (--gguf FILE) or an MLX model in your browser"),
         ("autopilot", "Measure, tune and keep optimising this machine and model, then answer"),
         ("doctor", "Check MLX and the device it computes on (Metal, CUDA or CPU)"),
+        ("ggml", "Build or check a local GGUF backend on Linux"),
     )),
     ("Serve", (
         ("serve", "Serve a local GGUF or a registered model through HTTP/SSE"),
@@ -779,6 +780,9 @@ def _dispatch(argv: list[str] | None) -> int:
         return learn_main(rest)
     if command == "doctor":
         return doctor(rest)
+    if command == "ggml":
+        from ironmule_product.ggml_install import main as ggml_main
+        return ggml_main(rest)
     if command == "plans":
         return _run_plans(rest)
     if command == "compare-watch":

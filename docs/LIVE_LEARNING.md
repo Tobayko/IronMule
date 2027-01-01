@@ -318,6 +318,10 @@ python tools/rsi3_live_smoke.py --model mlx-community/gemma-3-1b-it-4bit --state
 
 ## llama-cpp-python 0.3.38
 
+With the installed CLI, follow the [GGML build instructions](HTTP.md#from-the-installed-command)
+and pass the resulting `--ggml-dir` to `serve`. The manual alternative below
+is also useful for testing the engine directly.
+
 For the modern stock GGML path on Linux CPU, build the llama.cpp library from the vendor tree of an unpacked `llama_cpp_python-0.3.38` source release. Set the bindings and shared-library paths as a pair so ctypes uses the matching native ABI. Run the following from the IronMule checkout with its Python dependencies installed.
 
 ```sh

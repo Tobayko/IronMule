@@ -314,6 +314,30 @@ def _qualify_ggml_kernels(snapshot, gguf, cache):
     return result
 
 
+@contextlib.contextmanager
+def _startup_phase(args, description: str):
+    """Keep long first-start checks visible without claiming a completion percentage."""
+    if not getattr(args, "chat_progress", False):
+        yield
+        return
+    print(f"{description}...", file=sys.stderr, flush=True)
+    started = time.monotonic()
+    done = threading.Event()
+
+    def report():
+        while not done.wait(60):
+            elapsed = int(time.monotonic() - started)
+            print(f"{description}... {elapsed} s elapsed", file=sys.stderr, flush=True)
+
+    progress = threading.Thread(target=report, name="ggml-startup", daemon=True)
+    progress.start()
+    try:
+        yield
+    finally:
+        done.set()
+        progress.join()
+
+
 def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     """Qualify the GGUF on the devices actually visible in this process."""
     from ironmule.ggml_engine import available
@@ -322,7 +346,8 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
 
     reason = available()
     if reason is not None:
-        raise InvalidRequest(f"--engine ggml: {reason}")
+        hint = " On Linux, run ironmule ggml build --help to install a backend." if sys.platform == "linux" else ""
+        raise InvalidRequest(f"--engine ggml: {reason}.{hint}")
     from ironmule.ggml_engine import cuda_kernel_device
     from ironmule.ggml_engine import gpu_layers as ggml_gpu_layers
 
@@ -399,7 +424,8 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
     if memory:
         print(json.dumps({"ggml_w4_memory": memory["proposal"]}), flush=True)
     w4_startup.verify(memory, args.gguf)
-    checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, checks / "ggml-gate")
+    with _startup_phase(args, "Checking GGUF answer quality on this machine"):
+        checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, checks / "ggml-gate")
     memory = w4_startup.after_gate(memory, checked)
     if memory is not None:
         w4_startup.verify(memory, args.gguf)
@@ -415,9 +441,10 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
 
         # DM1: the draft model's weights (packed once more by the AMX kernels) and its few sequences
         overhead = draft_bytes + w4_startup.width_cost(memory)
-        width = choose_sequences(args.gguf, checked.get("settings"), cache=checks / "ggml-gate",
-                                 extra_bytes=overhead, **({"experience_root": Path(store.root)}
-                                     if layers and args.agent == "on" else {}))
+        with _startup_phase(args, "Checking parallel request capacity"):
+            width = choose_sequences(args.gguf, checked.get("settings"), cache=checks / "ggml-gate",
+                                     extra_bytes=overhead, **({"experience_root": Path(store.root)}
+                                         if layers and args.agent == "on" else {}))
         os.environ["IRONMULE_GGML_SEQS"] = str(width["sequences"])  # the worker and its client follow it
         checked = {**checked, "sequences": width}
         if checked.get("streams_serving") and int(width["sequences"]) < STREAMS_MIN:
@@ -481,6 +508,8 @@ def _pinned_ggml_options(device: str, args, spec: ModelSpec, store: ProductStore
     from .placement_devices import worker_environment
     environment = worker_environment(device)
     options = {k: getattr(args, k) for k in ("gguf", "draft_gguf", "speculate", "agent", "model")}
+    if getattr(args, "chat_progress", False):
+        options["chat_progress"] = True
     payload = {"options": options, "spec": spec.as_dict(), "root": str(store.root), "pinned": device not in ("cpu", "local")}
     if device.startswith("rocm:"):
         payload.update(pinned=False, rocm_bus=device.removeprefix("rocm:"))
@@ -501,6 +530,7 @@ def _pinned_ggml_options(device: str, args, spec: ModelSpec, store: ProductStore
 
 
 def _agent_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--ggml-dir", type=Path, help="with --gguf, use a backend built by ironmule ggml build")
     parser.add_argument("--agent", choices=("off", "on"),
                         help="Enable local learning on the model worker. With GGUF, test prompt budgets and "
                              "eligible worker settings. With MLX, the agent can choose a qualified engine and "
@@ -637,11 +667,25 @@ def serve(argv: list[str], *, calibration_minutes: float | None = None,
         parser.error("--dispatch-policy and --learning both decide groups; use one")
     if args.agent == "on" and (args.learning != "off" or args.dispatch_policy is not None):
         parser.error("--agent decides groups itself; use it without --learning and --dispatch-policy")
+    args.chat_progress = on_ready is not None
+    backend_scope = contextlib.nullcontext()
+    if args.ggml_dir is not None:
+        if args.gguf is None:
+            parser.error("--ggml-dir requires --gguf FILE")
+        from .ggml_install import selected
+        backend_scope = selected(args.ggml_dir)
+    with backend_scope:
+        return _serve(args, agent_chooses=agent_chooses, calibration_minutes=calibration_minutes, on_ready=on_ready)
+
+
+def _serve(args, *, agent_chooses: bool, calibration_minutes: float | None,
+           on_ready: Callable[[int], None] | None) -> int:
     from .backend import MLXWorkerClient
     from .calibration import CalibrationFailure, model_lease
     from .http_server import create_server
     from .service import ProductService
 
+    auto_place = args.placement == "auto"
     store = ProductStore(args.state_dir)
     if auto_place:
         store.setup("server", only_if_missing=True)
@@ -1066,6 +1110,8 @@ def start(argv: list[str]) -> int:
         # A standalone worker detects the tokenizer from the resolved snapshot path.
         if args.gguf.resolve().suffix.lower() != ".gguf":
             raise InvalidRequest("the local file must have a .gguf extension")
+    elif args.ggml_dir is not None:
+        parser.error("--ggml-dir requires --gguf FILE")
     elif args.placement == "auto" or args.engine == "ggml":
         parser.error("--placement auto and --engine ggml require --gguf FILE")
     elif args.agent == "on" and args.learning != "off":
@@ -1081,6 +1127,8 @@ def start(argv: list[str]) -> int:
     state = ["--state-dir", str(store.root)]
     if args.gguf is not None:
         command = ["--gguf", str(args.gguf.resolve()), "--placement", args.placement]
+        if args.ggml_dir is not None:
+            command.extend(["--ggml-dir", str(args.ggml_dir)])
         if cpu_only:
             # Give local files the same CPU chat default as registered models.
             # The template sets the mode. Do not edit the generated answer.
@@ -1096,11 +1144,15 @@ def start(argv: list[str]) -> int:
         # Announce the actual bound address, even after long calibration or a request for port zero.
         url = f"http://127.0.0.1:{port}/"
         print(f"Chat ready at {url}  Press Ctrl+C to stop IronMule.", flush=True)
+        print(f"Live monitor at {url}live", flush=True)
         if not args.no_browser:
             import webbrowser
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
     print(f"Loading {command[1]}...", flush=True)
+    if args.gguf is not None:
+        print("First-time GGUF checks can take several minutes. Wait for the chat address.",
+              file=sys.stderr, flush=True)
     return serve([*command, "--port", str(args.port), *state], on_ready=show_chat)
 
 

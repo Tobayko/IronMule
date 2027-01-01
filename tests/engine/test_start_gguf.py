@@ -73,7 +73,10 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
         assert store.settings()["request_timeout_s"] == cli.CPU_REQUEST_TIMEOUT_S
     assert len(ports) == 1 and ports[0] > 0
     url = f"http://127.0.0.1:{ports[0]}/"
-    assert url in capsys.readouterr().out
+    output = capsys.readouterr()
+    assert url in output.out and f"Live monitor at {url}live" in output.out
+    assert "Checking GGUF answer quality" in output.err
+    assert "Checking parallel request capacity" in output.err
     if browser:
         assert opened.get(timeout=2) == url
     assert opened.empty()
@@ -109,6 +112,8 @@ def test_gguf_gate_failure_never_announces_chat(tmp_path, monkeypatch, capsys):
     assert cli.dispatch("start", ["--state-dir", str(tmp_path / "state"), "--gguf", str(gguf)]) == 1
     output = capsys.readouterr()
     assert "did not pass the quality gate" in output.err and "Chat ready" not in output.out
+    assert "Checking GGUF answer quality" in output.err and "Live monitor at" not in output.out
+    assert "Checking parallel request capacity" not in output.err
 
 def test_gpu_chat_keeps_the_gguf_template_default(tmp_path, monkeypatch):
     gguf = tmp_path / "chat.gguf"

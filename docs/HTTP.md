@@ -14,7 +14,45 @@ The chat starts with a 1,024-token reply limit. A shorter limit may truncate the
 
 ## Build the GGML backend on Linux
 
-For the Linux CPU build, you need Python 3.10 or newer, a C/C++ toolchain, CMake, Git, `patch` and a local GGUF with a chat template. This example uses Python 3.12. Replace the model path in the last command.
+### From the installed command
+
+For Qwen3.5 and other recent GGUFs, install a C/C++ compiler, Make and CMake.
+Run the following as your regular user. Choose a **new directory** on a local
+filesystem that permits shared libraries. Building and the first model
+qualification can each take several minutes.
+
+```bash
+ironmule ggml build --download --output ./ggml-cpu
+ironmule ggml check ./ggml-cpu
+ironmule start --ggml-dir ./ggml-cpu --gguf /path/to/chat.gguf --port 0
+```
+
+Replace the last path with a local model that has a chat template. Use the
+printed chat and monitor links after startup. Keep passing `--ggml-dir` to
+`start` or `serve` in later sessions. You can move the whole private directory
+on this machine. Build afresh on a different machine.
+
+- **Offline build** — Replace `--download` with
+  `--archive /path/to/llama_cpp_python-0.3.38.tar.gz`. Both paths check the
+  same [pinned source and SHA-256](../ironmule_product/ggml_install.py) before
+  extraction. Only `--download` fetches the 79 MB source archive. Neither
+  command downloads a model. Use `--jobs 1` for a lower-memory build.
+- **CUDA** — With a compatible local toolkit and GPU, add `--cuda 86` for an
+  RTX A6000 and use a separate output directory. This builds the stock
+  upstream CUDA backend. The check must execute on CUDA. It makes no claim
+  about speed or the optional kernels in the patched build below.
+- **Verification** — Build and check run a small F32 addition in a child
+  process. Start and serve recheck the file inventory and the device before
+  the model's own quality gate. Use only a directory you built yourself.
+  The local receipt can detect damage, but cannot authenticate a replacement
+  directory. If verification fails, build in a new directory. No existing
+  install is replaced.
+
+### Patched backend from a checkout
+
+For the earlier patched GGML backend based on llama-cpp-python 0.3.16, you
+also need Git and `patch`. This example uses Python 3.12. Replace the model
+path in the last command.
 
 ```bash
 git clone https://github.com/Tobayko/IronMule.git
@@ -28,6 +66,7 @@ ironmule start --gguf /path/to/chat.gguf
 ```
 
 In a new terminal, source both `.venv/bin/activate` and `.venv/ggml.env` before starting IronMule.
+Omit `--ggml-dir` to use these bindings and libraries.
 For accelerator builds, add `--auto` to the build command above. The build can fall back to CPU.
 Check the active device at [`/health`](#routes).
 
