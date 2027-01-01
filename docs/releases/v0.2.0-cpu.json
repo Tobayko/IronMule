@@ -1,0 +1,62 @@
+{
+  "schema": "ironmule.release.cpu-diagnostic.v1",
+  "date_utc": "2027-01-01",
+  "version": "0.2.0",
+  "scope": "Additional local chat checks on a shared Linux CPU. No performance comparison or deployment approval.",
+  "model": "Qwen3.5-0.8B Q4_K_M",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "wheel_sha256": "d420dbfc09fb9ac2742a4e066a8452113eff81863c85638e1a63f101f60f57a6",
+  "workload_sha256": "3a7285cde6c3b071ce77422618d2d853805f81106aee0a6af9a1ee1f2b9a96a0",
+  "ggml_backend": "stock",
+  "cpu_threads_requested": 2,
+  "fixed_slots": 3,
+  "context_tokens_per_slot": 2048,
+  "learning": "active",
+  "serving_policy": "reference",
+  "temperature": 0,
+  "max_output_tokens": 20,
+  "rule": "Exact trimmed decimal result and stop finish reason on every request.",
+  "desktop": {
+    "queue_limit": 8,
+    "exact_before_burst": 18,
+    "burst": 16,
+    "admitted": 10,
+    "http_429": 6,
+    "stopped_on_rejection": true
+  },
+  "server": {
+    "queue_limit": 64,
+    "requests_per_run": 93,
+    "mixed_exact": 87,
+    "single_exact": 87,
+    "mixed_all_correct": false,
+    "single_all_correct": false,
+    "order": "Mixed groups first. Then, after restart, the same inputs one at a time.",
+    "min_gap_between_waves_ms": 200,
+    "client_overlap_confirmed_for_staggered_waves": true,
+    "single_mismatches": {
+      "different_integer": 4,
+      "different_format": 2
+    },
+    "limitation": "Mixed checks retained group counts only. Matching totals cannot establish per-request agreement or causation."
+  },
+  "recovery": {
+    "desktop_real_updates_restored": 27,
+    "server_started_with_real_updates": 0,
+    "server_real_updates_restored": 13,
+    "server_synthetic_updates_before_restart": 0,
+    "dream_waiting_at_5_and_7_seconds": true
+  },
+  "groups": [
+    {"arrivals": [2], "inputs_by_token_count": {"55": 2}, "mixed_exact": 2, "single_exact": 2},
+    {"arrivals": [2], "inputs_by_token_count": {"55": 1, "26": 1}, "mixed_exact": 2, "single_exact": 2},
+    {"arrivals": [2], "inputs_by_token_count": {"26": 1, "55": 1}, "mixed_exact": 2, "single_exact": 2},
+    {"arrivals": [4], "inputs_by_token_count": {"26": 2, "55": 2}, "mixed_exact": 4, "single_exact": 4},
+    {"arrivals": [8], "inputs_by_token_count": {"55": 4, "26": 4}, "mixed_exact": 8, "single_exact": 8},
+    {"arrivals": [16], "inputs_by_token_count": {"26": 8, "55": 8}, "mixed_exact": 15, "single_exact": 15},
+    {"arrivals": [7, 9], "inputs_by_token_count": {"26": 8, "55": 8}, "mixed_exact": 15, "single_exact": 15},
+    {"arrivals": [10, 6], "inputs_by_token_count": {"55": 8, "26": 8}, "mixed_exact": 14, "single_exact": 14},
+    {"arrivals": [2, 14], "inputs_by_token_count": {"55": 8, "26": 8}, "mixed_exact": 15, "single_exact": 15},
+    {"arrivals": [3, 5, 3], "inputs_by_token_count": {"31": 6, "49": 5}, "mixed_exact": 10, "single_exact": 10}
+  ]
+}

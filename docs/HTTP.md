@@ -297,7 +297,10 @@ With `--port 0` the port can change after each restart.
 - **No samples yet** can be normal. Send a message in chat, open the
   inference tab and allow two seconds for an update. The monitor polls
   `/v1/ironmule/live`. Completed samples remain visible for the last
-  32 requests. Pausing updates leaves the server running.
+  32 requests. An HTTP response can arrive before its worker finishes
+  the group. When checking totals, wait for the active and queued counts
+  to fall to zero and the completed count to catch up. Pausing updates
+  leaves the server running.
 - **Still disconnected** after a restart can mean the page is polling the
   old port. Reopen the link from the new chat. Use the benchmarks tab to
   check recorded experiments separately from current requests.
@@ -315,22 +318,36 @@ python -m lab.portable_gpu.gguf_restart /path/to/Qwen_Qwen3-0.6B-Q4_K_M.gguf
 
 ## Concurrency
 
-Requests are **queued, not rejected while busy**. The queue depth is the mode's:
-`8` in `desktop`, `64` in `server`. With the reference engine, generation is
-serialised through one permit, so four simultaneous requests complete in arrival
-order rather than interleaving through one engine. `--engine tuned` streams up to
-eight waiting requests as one group (SERVE4); with `--learning`, how wide a group
-may be and how long it waits for company is decided by the live learner.
+**The queue holds 8 waiting requests in `desktop` mode and 64 in `server` mode.**
+Batch size is a separate limit. A GGUF worker with three slots can generate
+for up to three requests at once while others wait. A larger queue can absorb
+bursts, but it can also increase the wait for the first token.
 
-Two things do return `HTTP 429`:
+To try a larger queue without changing your desktop settings, use a new
+state directory for both commands. The first launch checks the model again.
 
-- more than 64 accepted sockets at once, rejected in the accept loop before a worker
-  thread exists, and
-- a full request queue.
+```bash
+ironmule setup --mode server --state-dir ./server-state
+ironmule start --state-dir ./server-state --ggml-dir ./ggml-cpu --gguf /path/to/chat.gguf --port 0
+```
 
-A load balancer in front of this should treat `429` as backpressure, not as failure.
-Past the accept limit the server sends the `429` and closes at once, so a client still
-sending its request may see a connection reset instead; that request was never accepted.
+`setup` sets a 120-second request timeout. Reuse the same directory on
+restart. Moving a saved quality check to a different directory invalidates
+it. Changing the queue limit also changes the identity of the live learner,
+so a scheduling decision from the other mode cannot carry over.
+
+The MLX reference engine generates one reply at a time. With `--engine tuned`
+it can stream up to eight waiting requests as one group (SERVE4). The optional
+live learner can choose a group size and a wait time within the worker's limits.
+
+Two limits can trigger **HTTP 429**.
+
+- The server rejects a connection beyond 64 accepted sockets before creating a worker thread.
+- A new request arrives when the waiting queue is full.
+
+When a client receives `429`, reduce concurrency and back off before retrying.
+Past the socket limit the server sends `429` and closes immediately. A client
+still sending its request may see a connection reset.
 
 ## Several GPUs (HW1)
 
