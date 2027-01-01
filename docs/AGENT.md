@@ -261,6 +261,11 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    A restart marks a break in the trace. A simulation window never spans that unknown gap. Initial
    decisions need at least 48 arrivals from sessions containing full 32-request windows, including
    a full window from the current session.
+   The latest authenticated checkpoint has a separate receipt in the private `.local-auth`
+   directory. A stale writer cannot overwrite a newer decision. If the receipt and checkpoint
+   disagree after an interrupted save or a restore from backup, the gated startup width serves.
+   This protects against replacing the checkpoint alone. It assumes the user controls that
+   directory and cannot detect a rollback of the entire private state including its receipts.
 4. *Dreaming:* after 3 s without a request, and only when new traffic came since the last dream, windows of 32
    recorded arrivals run through a simulation of continuous batching under every configuration's price, on the same
    windows. The agent compares the latest block with earlier nonoverlapping blocks by average prompt length, uncached

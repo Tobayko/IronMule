@@ -107,6 +107,48 @@ def write(path: Path, signed: dict) -> None:
     state._atomic_write(path, signed, compact_limit=LIMIT)
 
 
+def checkpoint_lock(path: Path):
+    prepare(path.parent)
+    return state._locked(path.parent)
+
+
+def current_receipt(path: Path) -> str | None:
+    """Local high-water mark, separate from the replaceable checkpoint. Caller holds checkpoint_lock."""
+    folder = _local(path)
+    state._ensure_directory(folder)
+    signed = state._read_json(folder / f"{path.stem}.current.json", max_bytes=1024)
+    if signed is None:
+        return None
+    if type(signed) is dict:
+        record, _ = verify(path, signed)
+        digest = record.get("checkpoint")
+        if (record.get("schema") == "ironmule.local_current.v1" and type(digest) is str
+                and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
+            return digest
+    raise StateError("invalid local checkpoint receipt")
+
+
+def write_current(path: Path, record: dict, expected: str | None) -> str:
+    """Reject delayed writers. A crash between replacements leaves a mismatch, never a new approval."""
+    signed = seal(path, record)
+    digest = signed[_FIELD]["observations"]
+    with checkpoint_lock(path):
+        if current_receipt(path) != expected:
+            raise StateError("another worker advanced this checkpoint")
+        write(path, signed)
+        receipt = seal(path, {"schema": "ironmule.local_current.v1", "checkpoint": digest})
+        state._atomic_write(_local(path) / f"{path.stem}.current.json", receipt)
+    return digest
+
+
+def verify_current(path: Path, expected: str | None) -> dict:
+    signed = read(path)
+    record, _ = verify(path, signed)
+    if signed[_FIELD]["observations"] != expected:
+        raise StateError("stale or interrupted learning checkpoint")
+    return record
+
+
 def _reviews(path: Path) -> Path:
     return _local(path) / f"{path.stem}.reviews.json"
 

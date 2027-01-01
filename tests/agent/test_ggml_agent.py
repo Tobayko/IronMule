@@ -211,8 +211,9 @@ def test_ggml_state_cannot_install_an_edited_width_or_partial_fit(tmp_path, dama
             saved["costs"]["w16"]["p"] = [[-1]]
         else:
             saved["history"].append(42)
-        saved = learning_store.seal(agent.path, saved)
-    agent.path.write_bytes(b'{"version":' if damage == "truncated" else json.dumps(saved).encode())
+        learning_store.write_current(agent.path, saved, agent._receipt)
+    if damage not in ("matrix", "bad_tail"):
+        agent.path.write_bytes(b'{"version":' if damage == "truncated" else json.dumps(saved).encode())
     again = GgmlAgent(tmp_path, agent.binding, agent.configs, "w16")
     assert again.current == "w16" and again.requests == 0 and not again.memory
     assert not again.trial and not again.rejected and not again.history
@@ -248,6 +249,53 @@ def test_ggml_state_writes_use_private_files_and_never_redirect(tmp_path, kind):
         assert not list(folder.iterdir())
     else:
         assert agent.path.samefile(target)
+
+
+def test_a_stale_worker_cannot_replace_newer_traffic_or_start_an_untracked_trial(tmp_path):
+    first = make_agent(tmp_path, light(120))
+    stale = make_agent(tmp_path, heavy(200))
+    assert first.idle() is None
+    valid = first.path.read_bytes()
+    assert stale.idle() is None
+    assert stale.save_error and stale.current == "w16" and stale.trial is None
+    assert first.path.read_bytes() == valid
+    assert make_agent(tmp_path, []).memory == first.memory
+
+
+def test_an_old_authentic_width_cannot_undo_a_later_recovery(tmp_path):
+    agent = make_agent(tmp_path, light(120))
+    agent.switched("w32-kv8")
+    previous = agent.path.read_bytes()
+    assert make_agent(tmp_path, []).current == "w32-kv8"
+    agent.switch_failed("w32-kv8", "w16")
+    agent.switched("w16")
+    agent.path.write_bytes(previous)  # correctly signed, but superseded by a recovery
+    resumed = make_agent(tmp_path, [])
+    assert resumed.persistence == "rejected" and resumed.current == "w16"
+    assert not resumed.history and not resumed.requests
+    resumed.observe_request(1, 26, 3)
+    resumed.flush()
+    assert not resumed.save_error and make_agent(tmp_path, []).requests == 1
+
+
+def test_interrupted_receipt_cannot_activate_a_replacement_on_restart(tmp_path, monkeypatch):
+    from ironmule_product import state
+
+    agent = make_agent(tmp_path, light(120))
+    agent.flush()
+    atomic = state._atomic_write
+
+    def interrupt(path, *args, **kwargs):
+        if path.name.endswith(".current.json"):
+            raise OSError("no space for receipt")
+        return atomic(path, *args, **kwargs)
+
+    monkeypatch.setattr(state, "_atomic_write", interrupt)
+    agent.switched("w32-kv8")
+    assert agent.save_error
+    recovered = make_agent(tmp_path, [])
+    assert recovered.current == "w16" and recovered.persistence == "rejected"
+    assert recovered.trial is None and not recovered.history
 
 
 def test_trial_requires_its_recovery_point_to_be_written(tmp_path, monkeypatch):

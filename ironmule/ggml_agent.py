@@ -339,6 +339,7 @@ class GgmlAgent:
         key = hashlib.sha256(json.dumps(state_key, sort_keys=True).encode()).hexdigest()[:20]
         self.incumbent = incumbent
         self.path = self._traffic_path = None
+        self._receipt = None
         self._traffic_saved = 0
         self.persistence = "disabled" if root is None else "new"
         self.save_error = False
@@ -708,7 +709,7 @@ class GgmlAgent:
                  "observations": list(self.observations), "costs": {k: c.to_json() for k, c in self.costs.items()},
                  "history": self.history[-20:]}
         try:
-            learning_store.write(self.path, learning_store.seal(self.path, state))
+            self._receipt = learning_store.write_current(self.path, state, self._receipt)
             self.save_error = False
         except learning_store.ERRORS:
             self.save_error = True
@@ -723,11 +724,22 @@ class GgmlAgent:
     def _load(self) -> None:
         if self.path is None:
             return
+        try:
+            with learning_store.checkpoint_lock(self.path):
+                self._receipt = learning_store.current_receipt(self.path)
+                self._load_locked()
+        except learning_store.ERRORS:
+            self.persistence = "rejected"
+
+    def _load_locked(self) -> None:
         path = self.path if os.path.lexists(self.path) else self._traffic_path
         if not os.path.lexists(path):
             return
         try:
-            state, _ = learning_store.verify(path, learning_store.read(path))
+            if path == self.path:
+                state = learning_store.verify_current(path, self._receipt)
+            else:
+                state, _ = learning_store.verify(path, learning_store.read(path))
             if state.get("version") != VERSION or state.get("binding") != self.binding:
                 raise ValueError("foreign width state")
             requests, memory = state["requests"], state["memory"]
