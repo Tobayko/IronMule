@@ -29,6 +29,24 @@ def _digest(value):
     return type(value) is str and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
+def stream_digest(ids, prompt_tokens, completion_tokens, finish):
+    """Include tokens which produced no visible text. Missing frames cannot prove equality."""
+    if (type(ids) is not list or type(completion_tokens) is not int or len(ids) != completion_tokens
+            or not ids or any(type(token) is not int or not 0 <= token < 2**64 for token in ids)
+            or type(prompt_tokens) is not int or prompt_tokens < 1 or finish not in ("stop", "length")):
+        return None
+    return canonical_sha256([ids, prompt_tokens, completion_tokens, finish])
+
+
+def output_digest(rows, texts):
+    """One ordered digest for an entire replay window, including per-request token counts."""
+    if (not rows or len(texts) != len(rows) or not all(type(text) is str and text for text in texts)
+            or any(not _digest(r.get("token_stream_sha256")) or type(r.get("tokens")) is not int
+                   or r["tokens"] < 1 for r in rows)):
+        return None
+    return canonical_sha256([[text, r["tokens"], r["token_stream_sha256"]] for text, r in zip(texts, rows)])
+
+
 def measure(result, weight, penalty):
     """Summarize a synthetic replay without retaining any answer or request text."""
     rows, texts, span = result["rows"], result["texts"], result["span_s"]
@@ -40,16 +58,14 @@ def measure(result, weight, penalty):
     tokens = [r["tokens"] for r in rows]
     # Preserve comparison reports for failed replays, but make incomplete
     # timing or output evidence ineligible for qualification.
-    complete = (n > 0 and len(texts) == n and all(type(text) is str and text for text in texts)
-                and all(type(r["tokens"]) is int and r["tokens"] > 0 and _number(r["ttft_s"])
-                        and _number(r["e2e_s"]) and r["ttft_s"] <= r["e2e_s"] <= span
-                        and (r["tokens"] == 1 or _number(r["itl_s"])) for r in rows))
+    complete = all(_number(r["ttft_s"]) and _number(r["e2e_s"]) and r["ttft_s"] <= r["e2e_s"] <= span
+                   and (r["tokens"] == 1 or _number(r["itl_s"])) for r in rows)
     costs = [r["e2e_s"] + weight * (r["ttft_s"] or 0.) + (penalty if r["outcome"] != "ok" else 0.)
              for r in rows]
     out = {"cost": sum(costs) / max(n, 1), "requests": n, "failed": failed, "tokens": sum(tokens),
            "span_s": span, "mean_itl_s": statistics.fmean(itls) if itls else None,
            "tok_s": sum(tokens) / max(span, 1e-9), "requests_s": n / max(span, 1e-9),
-           "outputs_sha256": canonical_sha256([texts, tokens]) if complete else None}
+           "outputs_sha256": output_digest(rows, texts) if complete else None}
     for key, values in (("ttft_s", ttfts), ("e2e_s", ends)):
         out["mean_" + key] = statistics.fmean(values) if values else None
         out["p50_" + key] = statistics.median(values) if values else None

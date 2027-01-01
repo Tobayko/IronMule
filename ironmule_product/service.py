@@ -114,6 +114,8 @@ class _Session:
     group: int | None = None     # STAB1: the scheduler group that served it
     error: str | None = None     # STAB1: the error code delivered to the caller, if any
     order_values: dict | None = None  # AG2, replay only: the recorded limit and prediction it is sorted by
+    replay_token_ids: list[int] | None = None  # ephemeral, replay only, before text filtering
+    replay_finish: str | None = None
 
 
 def _is_foreground(session):
@@ -1036,6 +1038,7 @@ class ProductService:
         """
         from .learned_dispatch import SJF_AGE_S
         from .live_learning import filler
+        from .live_watcher import stream_digest
 
         if (self.backend is None or not self.backend.ready or self.spec is None
                 or (self.learning is not None and self.learning.replay_blocked)
@@ -1045,7 +1048,8 @@ class ProductService:
         deadline = time.monotonic() + timeout + (trace[-1][0] if trace else 0.0)
         sessions = [_Session(GenerationRequest(self.spec.model_id, (("user", filler(row[1])),), max_tokens=row[2],
                                                request_id=f"replay-{index}-{time.monotonic_ns()}"), deadline,
-                             order_values=None if len(row) < 5 else {"limit": row[3], "predicted": row[4]})
+                             order_values=None if len(row) < 5 else {"limit": row[3], "predicted": row[4]},
+                             replay_token_ids=[])
                     for index, row in enumerate(trace)]
         texts: dict[str, list[str]] = {item.request.request_id: [] for item in sessions}
         stop, aborted = threading.Event(), threading.Event()
@@ -1188,6 +1192,8 @@ class ProductService:
                  "itl_s": (None if item.first_ns is None or item.tokens < 2
                            else (item.end_ns - item.first_ns) / 1e9 / (item.tokens - 1)),
                  "e2e_s": (item.end_ns - item.submitted_ns) / 1e9, "tokens": item.tokens,
+                 "token_stream_sha256": stream_digest(item.replay_token_ids, item.prompt_tokens,
+                                                      item.tokens, item.replay_finish),
                  "outcome": item.outcome} for item in sessions]
         return {"rows": rows, "texts": ["".join(texts[item.request.request_id]) for item in sessions],
                 "span_s": (end - start) / 1e9}
@@ -1382,6 +1388,8 @@ class ProductService:
                 prompt_tokens = event.get("prompt_tokens", prompt_tokens)
                 if session.first_ns is None:
                     session.first_ns = time.monotonic_ns()
+                if session.replay_token_ids is not None:
+                    session.replay_token_ids.append(event.get("token_id"))
                 text = stop_filter.feed(event.get("text", ""))
                 if text and not self._emit(session, {**event, "text": text}):
                     raise RequestCancelled("response delivery interrupted")
@@ -1424,6 +1432,8 @@ class ProductService:
             self._completed += _is_foreground(session)
             self._unproven_restarts = 0  # STAB3: a served request proves the worker serving now
         session.outcome = "ok"
+        if session.replay_token_ids is not None:
+            session.replay_finish = finish
         session.tokens = int(done.get("completion_tokens", generated) or 0)
         session.prompt_tokens = int(done.get("prompt_tokens", prompt_tokens) or 0)
         session.end_ns = time.monotonic_ns()

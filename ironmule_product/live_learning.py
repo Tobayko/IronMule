@@ -59,7 +59,7 @@ _DECISIONS = frozenset({"saved_unix", "active", "stable", "candidate", "compare"
                         "active_window", "active_failed_windows", "frozen"})
 ARMS = ("reference", "best_fixed", "queue_rule", "rl", "rl_dream")
 CONTRACT = {
-    "schema": "ironmule.live_learning.contract.v4",
+    "schema": "ironmule.live_learning.contract.v5",
     "watcher": live_watcher.RULE,
     # Reward per decision interval, lower cost is better: request-seconds in the system, plus
     # ttft_weight x summed time to first content, plus a penalty per failed, cancelled, timed-out
@@ -105,7 +105,7 @@ CONTRACT = {
                       "trace_requests": 16, "max_gap_s": 2.0, "max_tokens_cap": 128,
                       "holdout": "arrivals recorded after the candidate froze",
                       "cost": "mean per request of e2e + ttft_weight x ttft + penalty x failed",
-                      "correct": "identical outputs per request in A, B and AA; no failed request in B",
+                      "correct": "matched text, token ids, prompt and completion counts, finish reason in all arms",
                       "replay_s_per_hour": 600, "start_after_idle_s": 5.0},
     "compare": {"holdout_traces": 4, "selection": "one window per fixed catalogue action on the last trace "
                 "recorded before the request", "queue_rule": "width 1 alone, else min(4, capacity); no gather",

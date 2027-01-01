@@ -569,6 +569,39 @@ def test_replay_runs_the_agents_order_and_teaches_the_world_model(tmp_path):
         service.close()
 
 
+def test_replay_identity_includes_invisible_token_ids_and_stop_reasons(tmp_path, monkeypatch):
+    """Two workers can send identical visible text and counts but different underlying tokens."""
+    from ironmule_product import live_watcher
+
+    service, backend, _ = _service(tmp_path)
+    original = backend.complete_batch
+
+    def replay(token, finish):
+        def batch(requests, *, on_event, **kwargs):
+            def emit(rid, event):
+                if event["type"] == "token" and event["token_id"] == 0:
+                    event = {**event, "text": "", "token_id": token}
+                if event["type"] == "done":
+                    event = {**event, "finish_reason": finish}
+                on_event(rid, event)
+            return original(requests, on_event=emit, **kwargs)
+
+        monkeypatch.setattr(backend, "complete_batch", batch)
+        result = service._replay_window([(0., 10, 3)] * 2, lambda *args: (2, 0, False), lambda: False)
+        assert all(r["tokens"] == 3 and r["outcome"] == "ok" for r in result["rows"])
+        return result["texts"], live_watcher.measure(result, 1., 1.)["outputs_sha256"]
+
+    try:
+        visible, first = replay(8, "length")
+        assert first and replay(8, "length") == (visible, first)
+        for token, finish in ((9, "length"), (8, "stop")):
+            texts, other = replay(token, finish)
+            assert texts == visible and other and first != other
+        assert replay(None, "length") == (visible, None)
+    finally:
+        service.close()
+
+
 def test_the_cli_refuses_the_agent_beside_another_decision_owner():
     from ironmule_product.cli import serve
     with pytest.raises(SystemExit):

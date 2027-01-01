@@ -165,6 +165,7 @@ class Plant:
             t = first + decode
             for g in group:
                 rows[g["index"]] = {"ttft_s": first - g["arrive"], "itl_s": decode / max(g["tokens"] - 1, 1),
+                                    "token_stream_sha256": hashlib.sha256(f"fake {g['index']}".encode()).hexdigest(),
                                     "e2e_s": t - g["arrive"], "tokens": g["tokens"], "outcome": "ok"}
         wrong = self.wrong_outputs and other
         texts = [f"answer {k}" + ("!" if wrong else "") for k in range(len(items))]
@@ -308,6 +309,7 @@ def test_different_outputs_veto_a_candidate_whatever_its_speed(tmp_path, library
 def _proof(learner):
     def window(index, scale):
         rows = [{"ttft_s": .25 * scale, "e2e_s": .75 * scale, "itl_s": .5 * scale,
+                 "token_stream_sha256": hashlib.sha256(b"synthetic tokens").hexdigest(),
                  "outcome": "ok", "tokens": 2} for _ in range(16)]
         observed = learner._window({"rows": rows, "texts": ["answer"] * 16, "span_s": scale})
         return dict(observed, trace_sha256=hashlib.sha256(str(index).encode()).hexdigest())
