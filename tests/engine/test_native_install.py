@@ -36,12 +36,44 @@ def built(tmp_path, monkeypatch):
     return directory
 
 
+def test_doctor_reports_both_failures_and_suppresses_private_paths(built, tmp_path, monkeypatch, capsys):
+    """A missing backend must not hide a second fault in the learning libraries."""
+    calls = []
+    monkeypatch.setattr(native, "_probe", lambda directory: calls.append(directory))
+    monkeypatch.setattr(ironmule_cli, "_doctor_checks", lambda: pytest.fail("unselected MLX"))
+    cmd = ["doctor", "--json", "--native-dir", str(built)]
+    assert ironmule_cli.main(cmd) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ready"] and len(data["checks"]) == 1 and data["checks"][0]["ok"]
+    monkeypatch.setenv(native.ENV, str(tmp_path / "irrelevant default"))
+    (built / "runtime" / native.LIBS["serving_learner"]).write_bytes(b"wrong")
+    assert ironmule_cli.main([*cmd, "--ggml-dir", str(tmp_path / "missing")]) == 1
+    raw = capsys.readouterr().out
+    data = json.loads(raw)
+    assert str(tmp_path) not in raw and not data["ready"]
+    assert [row["ok"] for row in data["checks"]] == [False, False]
+    assert calls == [built]
+
+
 def test_only_explicitly_selected_libraries_supersede_the_checkout(built, monkeypatch):
     for name, lookup in LOOKUPS.items():
         assert lookup() == built / "runtime" / native.LIBS[name]
     monkeypatch.delenv(native.ENV)
     for name, lookup in LOOKUPS.items():
         assert lookup() == native.ROOT / "native" / name / "target/release" / native.LIBS[name]
+
+
+def test_doctor_refuses_a_timed_out_native_probe_after_a_valid_receipt(built, monkeypatch, capsys):
+    """A file match alone is insufficient and the command line can contain private paths."""
+    def timeout(directory):
+        raise native.subprocess.TimeoutExpired(["check", str(directory)], 60)
+
+    monkeypatch.setattr(native, "_probe", timeout)
+    assert ironmule_cli.main(["doctor", "--json", "--native-dir", str(built)]) == 1
+    raw = capsys.readouterr().out
+    assert str(built) not in raw
+    data = json.loads(raw)
+    assert not data["ready"] and "ironmule native check" in data["checks"][0]["detail"]
 
 
 @pytest.mark.parametrize("damage", ["truncated", "extra", "receipt", "shared", "modified", "old_version", "machine"])
@@ -129,7 +161,8 @@ def test_probe_has_empty_private_state_and_no_account_environment(built, monkeyp
     monkeypatch.setenv("CARGO_HOME", "sensitive")
     folders = []
 
-    def run(command, *, cwd, env, stdin, timeout):
+    def run(command, *, cwd, env, stdin, stdout, timeout):
+        assert stdout == native.subprocess.DEVNULL
         assert command[1:3] == ["-I", "-B"] and 0 < timeout <= 60
         assert env["HOME"] == cwd == env["TMPDIR"] and env[native.ENV] == str(built)
         assert "sensitive" not in env.values() and stdin == native.subprocess.DEVNULL

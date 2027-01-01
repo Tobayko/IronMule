@@ -59,6 +59,33 @@ def directory(archive, monkeypatch, tmp_path):
     return output
 
 
+@pytest.mark.parametrize("cuda", [None, "86"])
+def test_doctor_checks_the_selected_build_and_refuses_a_provider_mismatch(directory, monkeypatch, capsys, cuda):
+    """Do not send users of the new builder to an unrelated system installation."""
+    bundle = directory / "runtime"
+    if cuda:
+        (bundle / "lib/libggml-cuda.so").write_bytes(b"fixture")
+        (bundle / install.RECEIPT).write_text(json.dumps(install._receipt(bundle, cuda), sort_keys=True))
+    calls = []
+    monkeypatch.setattr(install, "_probe", lambda path, arch: calls.append((path, arch)))
+    monkeypatch.setattr(ironmule_cli, "_doctor_checks", lambda: pytest.fail("unselected MLX"))
+    monkeypatch.setattr(ironmule_cli, "_ggml_check", lambda *_: pytest.fail("unselected system library"))
+    capsys.readouterr()
+    cmd = ["doctor", "--json", "--ggml-dir", str(directory)]
+    assert ironmule_cli.main(cmd) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ready"] and data["performance_claim"] is False
+    assert len(data["checks"]) == 1 and data["checks"][0]["ok"]
+    assert ("cuda" if cuda else "cpu") in data["checks"][0]["name"].lower()
+    assert "F32" in data["checks"][0]["detail"]
+    assert ironmule_cli.main([*cmd, "--ggml", "cpu" if cuda else "cuda"]) == 1
+    assert not json.loads(capsys.readouterr().out)["ready"]
+    (bundle / "lib/libllama.so.1").write_bytes(b"changed")
+    assert ironmule_cli.main(cmd) == 1
+    assert not json.loads(capsys.readouterr().out)["ready"]
+    assert calls == [(bundle.resolve(), cuda)]
+
+
 @pytest.mark.parametrize("damage", ["short", "long", "same_size", "symlink"])
 def test_no_extraction_or_build_on_wrong_archive(archive, tmp_path, monkeypatch, damage):
     output = tmp_path / "output"

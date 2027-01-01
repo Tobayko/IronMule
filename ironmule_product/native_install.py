@@ -103,9 +103,18 @@ def _probe(directory: Path) -> None:
         env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath, ENV: str(directory.absolute()),
                "CUDA_VISIBLE_DEVICES": "-1", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1",
                "TRANSFORMERS_OFFLINE": "1", "HF_HUB_OFFLINE": "1"}
-        result = subprocess.run(command, cwd=home, env=env, stdin=subprocess.DEVNULL, timeout=60)
+        result = subprocess.run(command, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, timeout=60)
     if result.returncode:
         raise InvalidRequest("the native learning self-check failed")
+
+
+def check_install(directory: Path) -> None:
+    """Exercise all of the selected libraries, without changing the caller's selection."""
+    if sys.platform != "linux":
+        raise InvalidRequest("these learning libraries require Linux")
+    verify(directory)
+    _probe(directory)
 
 
 def build(output: Path) -> None:
@@ -147,8 +156,7 @@ def main(argv: list[str]) -> int:
             if args.directory is None:
                 parser.error(f"provide a build directory or set {ENV}")
             directory = args.directory
-            verify(directory)
-            _probe(directory)
+            check_install(directory)
     except (OSError, InvalidRequest, subprocess.SubprocessError) as exc:
         print(f"ironmule native: {exc}", file=sys.stderr)
         return 1

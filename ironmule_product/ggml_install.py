@@ -141,17 +141,27 @@ def _paths(bundle: Path) -> dict[str, str]:
             "PYTHONDONTWRITEBYTECODE": "1"}
 
 
+def check_install(directory: Path, expected: str | None = None) -> str:
+    """Run the same device check for a server launch, doctor and ggml check."""
+    if sys.platform != "linux":
+        raise InvalidRequest("this backend requires Linux")
+    cuda = verify(directory)["cuda"]
+    provider = "cuda" if cuda else "cpu"
+    if expected is not None and provider != expected:
+        raise InvalidRequest(f"the selected GGML build targets {provider}, requested {expected}")
+    _probe(directory.resolve() / "runtime", cuda)
+    return provider
+
+
 @contextmanager
 def selected(directory: Path):
     """Select one explicit backend for the server and its worker children."""
-    entry = verify(directory)
-    bundle = directory.resolve() / "runtime"
     if "llama_cpp" in sys.modules:
         raise InvalidRequest("start a new process to select a GGML backend")
     # Check that the loader uses this complete set of libraries, even if the
     # caller has other versions installed. Serving still runs its own gate.
-    _probe(bundle, entry["cuda"])
-    paths = _paths(bundle)
+    check_install(directory)
+    paths = _paths(directory.resolve() / "runtime")
     previous = {key: os.environ.get(key) for key in paths}
     added = paths["IRONMULE_GGML_BINDINGS"] not in sys.path
     no_bytecode = sys.dont_write_bytecode
@@ -199,7 +209,8 @@ def _probe(bundle: Path, cuda: str | None) -> None:
     with tempfile.TemporaryDirectory() as home:
         env.update(HOME=home, TMPDIR=home, **_paths(bundle))
         try:
-            result = subprocess.run(command, cwd=home, env=env, stdin=subprocess.DEVNULL, timeout=60)
+            result = subprocess.run(command, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, timeout=60)
         except subprocess.TimeoutExpired as exc:
             raise InvalidRequest(f"GGML {provider} device check timed out") from exc
     if result.returncode:
@@ -242,15 +253,14 @@ def main(argv: list[str]) -> int:
             if args.cuda is not None and not re.fullmatch(r"[1-9][0-9]{1,2}", args.cuda):
                 parser.error("--cuda takes a single architecture number such as 86")
             build(args.output, args.archive, args.jobs, args.cuda)
-            directory, cuda = args.output, args.cuda
+            directory, provider = args.output, "cuda" if args.cuda else "cpu"
         else:
             directory = args.directory
-            cuda = verify(directory)["cuda"]
-            _probe(directory.resolve() / "runtime", cuda)
+            provider = check_install(directory)
     except (InvalidRequest, OSError, subprocess.SubprocessError, tarfile.TarError, http.client.HTTPException) as exc:
         print(f"ironmule ggml: {exc}", file=sys.stderr)
         return 1
-    print(f"GGML {'CUDA' if cuda else 'CPU'} verified with a small F32 addition.")
+    print(f"GGML {provider.upper()} verified with a small F32 addition.")
     print("Start a local chat with:")
     print(f"  ironmule start --gguf MODEL.gguf --ggml-dir {shlex.quote(str(directory))}")
     return 0

@@ -223,6 +223,37 @@ def _ggml_check(provider: str) -> tuple[str, bool, str]:
         return name, False, str(exc)
 
 
+def _installed_checks(ggml_dir: Path | None, provider: str | None,
+                      native_dir: Path | None) -> list[tuple[str, bool, str]]:
+    """Check only the selected artifacts. Report each failure even if another check fails."""
+    from ironmule_product import ggml_install, native_install
+    from ironmule_product.errors import InvalidRequest
+
+    checks = []
+    if ggml_dir is not None:
+        try:
+            device = ggml_install.check_install(ggml_dir, provider)
+        except InvalidRequest as exc:
+            checks.append(("GGML build", False, str(exc)))
+        except (OSError, subprocess.SubprocessError):
+            checks.append(("GGML build", False, "Device check failed. Run ironmule ggml check DIR."))
+        else:
+            checks.append((f"GGML {device} device", True, "Build files and F32 addition verified"))
+    elif provider is not None:
+        checks.append(_ggml_check(provider))
+    if native_dir is not None:
+        name = "Native learning libraries"
+        try:
+            native_install.check_install(native_dir)
+        except InvalidRequest as exc:
+            checks.append((name, False, str(exc)))
+        except (OSError, subprocess.SubprocessError):
+            checks.append((name, False, "Self-check failed. Run ironmule native check DIR."))
+        else:
+            checks.append((name, True, "Planner, controller and serving learner verified with temporary state"))
+    return checks
+
+
 def doctor(argv: Iterable[str] = ()) -> int:
     parser = argparse.ArgumentParser(
         prog="ironmule doctor", description="Check IronMule runtime prerequisites."
@@ -230,13 +261,20 @@ def doctor(argv: Iterable[str] = ()) -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable diagnostic report")
     parser.add_argument("--ggml", choices=("cpu", "cuda", "rocm", "metal", "vulkan", "sycl"),
                         help="verify an F32 addition on the named GGML provider using the configured bindings")
+    parser.add_argument("--ggml-dir", type=Path, help="check the selected Linux GGML build instead of MLX")
+    parser.add_argument("--native-dir", type=Path, help="check the selected Linux learning libraries alone or with GGML")
     args = parser.parse_args(list(argv))
     from ironmule_devices import host_accelerators
 
     observations = host_accelerators()
-    checks = _doctor_checks() if args.ggml is None else [_ggml_check(args.ggml)]
+    selected = args.ggml_dir is not None or args.native_dir is not None
+    default = not selected and args.ggml is None
+    if selected:
+        checks = _installed_checks(args.ggml_dir, args.ggml, args.native_dir)
+    else:
+        checks = _doctor_checks() if default else [_ggml_check(args.ggml)]
     optional = []
-    if args.ggml is None and any(row["vendor"] == "amd" and row["driver"] == "amdgpu" for row in observations):
+    if default and any(row["vendor"] == "amd" and row["driver"] == "amdgpu" for row in observations):
         optional.append(_ggml_check("rocm"))
     if not args.json:
         for name, ok, reason in optional:
@@ -258,6 +296,11 @@ def doctor(argv: Iterable[str] = ()) -> int:
         }, indent=2, sort_keys=True))
         return 0 if all(ok for _, ok, _ in checks) else 1
     failed = [name for name, ok, _ in checks if not ok]
+    if not default and not failed:
+        for name, _, detail in checks:
+            print(f"{mark(True)} {name}: {detail}")
+        print("Selected checks passed. Model qualification runs separately at startup.")
+        return 0
     hint = ("use the installer at https://github.com/Tobayko/IronMule#quick-start and rerun `ironmule doctor`"
             if any(name in failed for name in ("MLX", "MLX-LM")) else "")
     if fancy():

@@ -44,6 +44,20 @@ printed chat and monitor links after startup. Keep passing `--ggml-dir` to
 `start` or `serve` in later sessions. You can move the whole private directory
 on this machine. Build afresh on a different machine.
 
+To check your build without starting a model, run
+`ironmule doctor --ggml-dir ./ggml-cpu --json`. Add `--ggml cpu` or
+`--ggml cuda` to require that exact provider. With the optional learning
+libraries, check both builds in one call.
+
+```bash
+ironmule doctor --ggml-dir ./ggml-cpu --native-dir ./ironmule-libs --json
+```
+
+In this mode, `ready` covers the selected checks only. Each directory must
+pass both file verification and a computation or self-test in a separate
+process. The command keeps your current environment and learning state
+unchanged. Without any selection, `ironmule doctor` checks the MLX runtime.
+
 On the first start, follow the reference checks, timing trials and individual
 options in your terminal. The search stops at the first qualifying option,
 which can be the original settings. The counter shows the search order, so
