@@ -194,6 +194,21 @@ def test_an_unsuitable_path_keeps_the_reference_with_a_reason(tmp_path, library)
     missing = _learner(tmp_path, tmp_path / "absent.dylib")
     assert not missing.eligible and "not built" in missing.reason
     assert missing.status()["strategy"]["active"] == "reference"
+    for learner, code in ((single, "capacity"), (joined, "joining"), (missing, "library_missing")):
+        assert learner.monitor_progress() == {"mode": "unavailable", "blocker": code}
+
+
+def test_read_only_progress_separates_restore_save_journal_and_review_errors(tmp_path, library):
+    learner = _learner(tmp_path, library)
+    assert learner.monitor_progress()["started_from"] == "new"
+    learner.close()
+    restored = _learner(tmp_path, library)
+    assert restored.monitor_progress()["started_from"] == "restored"
+    for field in ("save_error", "journal_error", "review_error"):
+        setattr(restored, field, "private contents of the failure")
+        status = restored.monitor_progress()
+        assert status[field] is True and "private" not in json.dumps(status)
+    restored.close()
 
 
 def test_an_ineligible_learner_keeps_no_request_bookkeeping(tmp_path, library):
@@ -214,6 +229,7 @@ def test_a_broken_checkpoint_or_library_keeps_the_reference_instead_of_failing(t
     stale.write_bytes(b"not a library")
     broken = _learner(tmp_path / "other", stale)
     assert not broken.eligible and "could not start" in broken.reason
+    assert broken.monitor_progress() == {"mode": "unavailable", "blocker": "startup"}
     assert broken.decide(3, []) is None
 
 

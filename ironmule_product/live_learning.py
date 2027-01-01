@@ -360,12 +360,16 @@ class LiveLearning:
         self.capacity = capacity
         self.actions = catalogue(capacity, reference_width, reference_gather_ms)
         self.reason: str | None = None
+        self._blocker: str | None = None
         if join:
+            self._blocker = "joining"
             self.reason = "joining running groups is on; learning covers group width and gather wait only"
         elif not self.actions:
+            self._blocker = "capacity"
             self.reason = ("this execution path cannot group requests (capacity 1); the reference schedule "
-                           "serves. Grouping needs `--engine tuned`")
+                           "serves. Use at least two slots for GGUF or `--engine tuned` for MLX.")
         elif binding.get("worker_sources_sha256") is None:
+            self._blocker = "worker_identity"
             self.reason = "the model worker did not report its source identity; the reference schedule serves"
         timeout = float(request_timeout_s) if request_timeout_s else 120.0
         self.penalty_s = (1.0 + CONTRACT["reward"]["ttft_weight"]) * timeout + 1.0
@@ -425,9 +429,11 @@ class LiveLearning:
         try:
             path = Path(library_path or default_library_path())
         except NativeInstallError as exc:
+            self._blocker = "library_invalid"
             self.reason = f"{exc}. The reference schedule serves."
             return
         if not path.is_file():
+            self._blocker = "library_missing"
             self.reason = ("the native serving learner is not built. On Linux see `ironmule native build --help`. "
                            "In a checkout run `cargo build --offline --release "
                            "--manifest-path native/serving_learner/Cargo.toml`")
@@ -447,6 +453,7 @@ class LiveLearning:
             # A broken library or state never stops serving: the reference schedule serves.
             self.handle = self.twin = self.bandit = None
             detail = self.review_error or type(exc).__name__
+            self._blocker = "review_state" if self.review_error else "startup"
             self.reason = f"the serving learner could not start ({detail}). The reference schedule serves."
 
     # ---- native state ----
@@ -1574,12 +1581,15 @@ class LiveLearning:
 
     def monitor_progress(self) -> dict[str, Any]:
         """Approximate progress for /live. Never take the decision lock or call native code here."""
+        if not self.eligible:
+            return {"mode": "unavailable", "blocker": self._blocker or "startup"}
         active, candidate, counters = self.active, self.candidate or {}, self.counters
-        mode = self.mode if self.eligible else "unavailable"
-        if self.evaluating is not None and self.eligible:
-            mode = "evaluating"
+        mode = "evaluating" if self.evaluating is not None else self.mode
         strategy = "canary" if active and active.get("canary") else "learned" if active else "reference"
         return {"mode": mode, "strategy": "frozen" if mode == "evaluating" else strategy,
+                "started_from": "restored" if self.restored else "reset" if self.quarantined else "new",
+                "save_error": bool(self.save_error), "journal_error": bool(self.journal_error),
+                "review_error": bool(self.review_error),
                 "candidate": candidate.get("state"), "triplets": len(candidate.get("triplets", [])),
                 "triplets_needed": candidate.get("requirements", {}).get("pairs"),
                 "transitions": counters.get("transitions"), "withdrawals": counters.get("withdrawals"),

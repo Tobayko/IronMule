@@ -265,6 +265,19 @@ function renderLearner(l) {
   const modes = {active: "Learning", paused: "Paused", unavailable: "Unavailable", evaluating: "Frozen evaluation"};
   const policies = {reference: "Reference", learned: "Learned", canary: "Limited rollout", frozen: "Frozen"};
   txt("learnerMode", modes[l.mode]);
+  if (l.mode === "unavailable") {
+    const blockers = {
+      capacity: ["Only one slot", "Use a worker with two or more slots"],
+      joining: ["Joining is enabled", "Disable joining to learn group sizes"],
+      worker_identity: ["Worker identity missing", "Restart with a verified worker"],
+      library_missing: ["Learning library missing", "On Linux run ironmule native build --help"],
+      library_invalid: ["Library check failed", "Run ironmule native check"],
+      review_state: ["Review history unavailable", "Check state directory access"]
+    };
+    const [reason, next] = blockers[l.blocker] || ["Learner could not start", "Check the server log"];
+    details([["Serving policy", "Reference"], ["Reason", reason], ["Next step", next]], "learnerDetails");
+    return;
+  }
   const candidate = l.candidate === "qualifying" && present(l.triplets) && present(l.triplets_needed)
     ? fmt(l.triplets, 0) + " of " + fmt(l.triplets_needed, 0) + " checks" : l.candidate;
   const rows = [
@@ -273,7 +286,12 @@ function renderLearner(l) {
     ["Dream steps in budget window", fmt(l.dream_steps_hour, 0)],
     ["Promotions / withdrawals", fmt(l.promotions, 0) + " / " + fmt(l.withdrawals, 0)]
   ];
-  details(l.mode === "unavailable" ? [] : rows, "learnerDetails");
+  const source = {new: "New", restored: "Restored", reset: "Checkpoint set aside"};
+  if (source[l.started_from]) rows.push(["Memory at startup", source[l.started_from]]);
+  if (l.review_error) rows.push(["Qualification paused", "Review history unavailable"]);
+  if (l.save_error) rows.push(["Checkpoint", "Could not save"]);
+  if (l.journal_error) rows.push(["Experience journal", "Could not write"]);
+  details(rows, "learnerDetails");
 }
 function renderPlacement(p) {
   $("placementPanel").hidden = !p;

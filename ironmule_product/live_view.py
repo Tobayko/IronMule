@@ -403,7 +403,15 @@ def _local_learning(service, summary):
         return None
     result = {"mode": state["mode"]}
     if result["mode"] == "unavailable":
+        if state.get("blocker") in ("joining", "capacity", "worker_identity", "library_missing", "library_invalid",
+                                    "review_state", "startup"):
+            result["blocker"] = state["blocker"]
         return result
+    if state.get("started_from") in ("new", "restored", "reset"):
+        result["started_from"] = state["started_from"]
+    for key in ("save_error", "journal_error", "review_error"):
+        if type(state.get(key)) is bool:
+            result[key] = state[key]
     if state.get("strategy") in ("reference", "learned", "canary", "frozen"):
         result["strategy"] = state["strategy"]
     if state.get("candidate") in ("qualifying", "qualified", "rejected", "aborted"):
