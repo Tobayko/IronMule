@@ -107,6 +107,32 @@ def test_explicit_cuda_cannot_be_substituted_by_a_cpu_only_build(archive, tmp_pa
     assert not output.exists()
 
 
+def test_isolated_worker_import_never_modifies_the_checked_backend(directory):
+    """-I ignores PYTHONDONTWRITEBYTECODE. A normal worker must still leave the receipt valid."""
+    from pathlib import Path
+
+    bindings = directory / "runtime/python"
+    package = bindings / "llama_cpp"
+    (package / "__init__.py").write_text("from .llama_cpp import value\n")
+    (package / "llama_cpp.py").write_text("value = 42\n")
+    receipt = directory / "runtime" / install.RECEIPT
+    receipt.write_text(json.dumps(install._receipt(directory / "runtime", None), sort_keys=True))
+    expected = install.verify(directory)
+    script = """
+import sys
+assert sys.flags.isolated and not sys.dont_write_bytecode
+sys.path.insert(0,sys.argv[1])
+from ironmule_devices import bindings
+assert bindings().value == 42 and not sys.dont_write_bytecode
+"""
+    proc = subprocess.run([sys.executable, "-I", "-u", "-c", script, str(Path(__file__).resolve().parents[2])],
+                          cwd=directory, env={**os.environ, "IRONMULE_GGML_BINDINGS": str(bindings),
+                                              "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True, timeout=15)
+    assert proc.returncode == 0, proc.stderr
+    assert not list(package.rglob("*.pyc"))
+    assert install.verify(directory) == expected
+
+
 def test_device_failure_never_commits_or_replaces_a_runtime(archive, tmp_path, monkeypatch):
     output = tmp_path / "output"
     monkeypatch.setattr(install, "_compile", _fake_build)

@@ -22,9 +22,18 @@ def bindings() -> Any:
         import diskcache  # noqa: F401 - the bindings import it for a cache class this engine never uses
     except ImportError:
         sys.modules.setdefault("diskcache", types.SimpleNamespace(Cache=object))
-    import llama_cpp
+    # Isolated workers use -I and ignore PYTHONDONTWRITEBYTECODE. An explicit
+    # bindings directory may be a verified bundle whose inventory must remain
+    # byte-for-byte unchanged across a real worker start and restart.
+    previous = sys.dont_write_bytecode
+    try:
+        if path:
+            sys.dont_write_bytecode = True
+        import llama_cpp
 
-    return llama_cpp
+        return llama_cpp
+    finally:
+        sys.dont_write_bytecode = previous
 
 
 VISIBLE = ("CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES",
