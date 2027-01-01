@@ -6,20 +6,23 @@ import pytest
 
 from ironmule import ggml_engine
 from ironmule_product import backend, cli, http_server, placement, placement_devices
+from ironmule_product.live_view import runtime
 from ironmule_product.state import ProductStore
 
 
-@pytest.mark.parametrize("flags,agent,switches,browser", [
-    ([], False, False, True),
-    (["--agent", "on"], True, True, True),
-    (["--placement", "auto", "--no-browser"], True, True, False),
-    (["--placement", "auto", "--agent", "off"], False, False, True),
-    (["--agent", "on", "--no-browser"], True, False, False),
-    (["--learning", "active", "--no-browser"], False, False, False),
-    (["--agent", "off", "--learning", "paused"], False, False, True),
+@pytest.mark.parametrize("flags,agent,switches,browser,selection", [
+    ([], False, False, True, None),
+    (["--agent", "on"], True, True, True, "adaptive"),
+    (["--placement", "auto", "--no-browser"], True, True, False, "adaptive"),
+    (["--placement", "auto", "--agent", "off"], False, False, True, None),
+    (["--agent", "on", "--no-browser"], True, False, False, "disabled"),
+    (["--agent", "on", "--no-browser"], True, False, False, "fixed"),
+    (["--agent", "on", "--no-browser"], True, False, False, "no_alternative"),
+    (["--learning", "active", "--no-browser"], False, False, False, None),
+    (["--agent", "off", "--learning", "paused"], False, False, True, None),
 ])
 def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeypatch, capsys,
-                                                               flags, agent, switches, browser):
+                                                               flags, agent, switches, browser, selection):
     gguf = tmp_path / "chat model.gguf"
     gguf.write_bytes(b"fixture")
     store = ProductStore(tmp_path / "state")
@@ -33,13 +36,16 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail(prompt))
     for key in ("IRONMULE_PILOT_LEARN", "IRONMULE_GGML_SEQS", "IRONMULE_GGML_AGENT", "IRONMULE_KG_LIB"):
         monkeypatch.delenv(key, raising=False)
-    if agent and not switches:
+    if selection == "disabled":
         monkeypatch.setenv("IRONMULE_GGML_AGENT", "0")
+    if selection == "fixed":
+        monkeypatch.setenv("IRONMULE_GGML_SEQS", "3")
     monkeypatch.setattr(ggml_engine, "available", lambda: None)
     monkeypatch.setattr(ggml_engine, "gpu_layers", lambda: 0)
     monkeypatch.setattr(ggml_engine, "gate", lambda *args, **kwargs: {"passes": True})
+    steps = {"4": 0.1} if selection == "no_alternative" else {"4": 0.1, "8": 0.25}
     monkeypatch.setattr(ggml_engine, "choose_sequences", lambda *args, **kwargs: {
-        "seq_ctx": 512, "sequences": 4, "step_s": {"4": 0.1, "8": 0.25}})
+        "seq_ctx": 512, "sequences": 4, "step_s": steps})
     pinned, launches, ports, learning = [], [], [], []
 
     def attach(store, service, spec, args):
@@ -63,8 +69,16 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     monkeypatch.setattr(cli, "_pinned_ggml_options", measure)
     monkeypatch.setattr(placement, "Placement", lambda *_: None)
     monkeypatch.setattr(backend, "MLXWorkerClient", worker)
-    monkeypatch.setattr(http_server.ThreadingHTTPServer, "serve_forever",
-                        lambda self, **_: ports.append(self.server_address[1]))
+    def inspect_server(server, **_):
+        ports.append(server.server_address[1])
+        first = getattr(server.service, "shards", [server.service])[0]
+        assert first.health()["ggml"].get("width_selection") == selection
+        if selection == "fixed":
+            assert "IRONMULE_GGML_SEQS" in runtime(first)["width_selection"]
+        if selection == "no_alternative":
+            assert "eligible" in runtime(first)["width_selection"]
+
+    monkeypatch.setattr(http_server.ThreadingHTTPServer, "serve_forever", inspect_server)
     opened = queue.Queue()
     monkeypatch.setattr("webbrowser.open", opened.put)
     assert cli.start(["--state-dir", str(store.root), "--gguf", str(gguf), "--port", "0", *flags]) == 0
@@ -75,7 +89,7 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     gate = launches[0]["ggml_gate"]
     assert gate["passes"] and launches[0]["engine_configuration"] == "ggml"
     assert ("agent" in gate) == switches
-    assert launches[0]["ggml_sequences"] == (8 if switches else 4)
+    assert launches[0]["ggml_sequences"] == (3 if selection == "fixed" else 8 if switches else 4)
     assert ("admission_state_root" in gate) == ("pilot_state_root" in gate) == agent
     assert not store.models()
     if auto:
@@ -87,10 +101,23 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     output = capsys.readouterr()
     assert url in output.out and f"Live monitor at {url}live" in output.out
     assert "Checking GGUF answer quality" in output.err
-    assert "Checking parallel request capacity" in output.err
+    assert ("Checking parallel request capacity" in output.err) == (selection != "fixed")
+    if agent:
+        assert f'"width_selection": "{selection}"' in output.out
+    if selection == "fixed":
+        assert "IRONMULE_GGML_SEQS" in output.out and "measured width" not in output.out
     if browser:
         assert opened.get(timeout=2) == url
     assert opened.empty()
+
+
+def test_missing_timings_and_stream_constraints_are_not_measured_switches(monkeypatch):
+    monkeypatch.delenv("IRONMULE_GGML_AGENT", raising=False)
+    gate = {"sequences": {"sequences": 1, "reason": "unavailable on this device"}}
+    assert cli._ggml_width_selection(gate) == "no_timings"
+    gate["sequences"]["step_s"] = {"8": 0.1, "16": 0.2}
+    gate["streams_serving"] = {"streams": 8}
+    assert cli._ggml_width_selection(gate) == "streams"
 
 
 @pytest.mark.parametrize("flags", [

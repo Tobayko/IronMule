@@ -22,6 +22,15 @@ Learning is off by default. Choose one of these options for the same command.
 | `--agent on` | Let the worker test eligible batch sizes and prompt budgets. |
 | `--placement auto` | Check available workers and learn where to send requests. This also enables the worker agent unless you add `--agent off`. |
 
+With a GGUF, `--agent on` uses the worker's width controller (AG10).
+Check **Width at startup** on the live monitor or `ggml.width_selection`
+in `/health`. Setting `IRONMULE_GGML_SEQS` fixes the slot count and skips
+automatic width measurements. Unset it before starting if you want
+automatic selection. Stream scheduling, missing timings or a single
+eligible configuration can also prevent a switch. The monitor reports
+an actual change separately. The group agent's `/v1/ironmule/dispatch`
+controls do not operate the GGUF width controller.
+
 The chat starts with a 1,024-token reply limit. A shorter limit may truncate the answer. Learned routing is only available for limits up to 128 and within the measured prompt and queue range. The last route shown belongs to the whole server. [Placement measurements](../training/hardware-placement.md)
 
 ## Build the GGML backend on Linux

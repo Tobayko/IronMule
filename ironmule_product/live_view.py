@@ -13,6 +13,14 @@ from pathlib import Path
 from typing import Any
 
 STATUSES = {"preparing", "running", "complete", "error", "timeout"}
+WIDTH_SELECTION = {
+    "adaptive": "Eligible configurations available",
+    "fixed": "Fixed by IRONMULE_GGML_SEQS",
+    "disabled": "Switching disabled by IRONMULE_GGML_AGENT",
+    "streams": "Fixed for stream scheduling",
+    "no_timings": "No usable width timings",
+    "no_alternative": "No eligible alternative configuration",
+}
 STAGES = {"initializing", "preflight", "starting", "warmup", "benchmark", "quality", "learning", "evaluating", "finished"}
 ERRORS = {"launch_failed", "identity_unverified", "measurement_failed", "learning_failed", "budget_exhausted",
           "invalid_input"}
@@ -472,12 +480,14 @@ def runtime(service):
     schedule = health.get("schedule") or {}
     ggml = health.get("ggml") or {}
     gate = (ggml.get("gate") or {}).get("passes")
+    selection = ggml.get("width_selection")
     return {"status": state, "model": label(health.get("loaded_model")), "engine": label(health.get("execution")),
             "backend": label(health.get("backend")), "device": label(health.get("device")),
             "active": active, "queued": queued, "completed": number(health.get("completed_requests")),
             "failed": number(health.get("failed_requests")), "samples": samples, "window": window, "decisions": decisions,
             "config": serving if isinstance(serving, str) and CONFIG.fullmatch(serving) else label(group_agent.get("serving")),
             "width_agent": _width_view(agent),
+            "width_selection": WIDTH_SELECTION.get(selection) if isinstance(selection, str) else None,
             "planner": group_agent.get("planner") if group_agent.get("planner") in ("idle", "running") else None,
             "schedule_width": number(schedule.get("max_width")),
             "group_capacity": group if type(group) is int and 1 <= group <= 32 else None,

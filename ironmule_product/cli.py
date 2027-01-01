@@ -258,6 +258,20 @@ def _ggml_agent_plan(width: dict[str, Any], root: Any, flash_only: bool = False)
     return plan
 
 
+def _ggml_width_selection(gate: dict) -> str:
+    """Describe the startup choice. Only a worker report can confirm a live switch."""
+    if gate.get("agent"):
+        return "adaptive"
+    measured = gate.get("sequences")
+    if not isinstance(measured, dict):
+        return "fixed"
+    if gate.get("streams_serving"):
+        return "streams"
+    if os.environ.get("IRONMULE_GGML_AGENT") == "0":
+        return "disabled"
+    return "no_alternative" if measured.get("step_s") else "no_timings"
+
+
 def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
     # Qualification sets these inputs for its subprocesses. Keep the results on
     # their worker; a later server in this process must see the caller's settings.
@@ -887,10 +901,18 @@ def _serve(args, *, agent_chooses: bool, calibration_minutes: float | None,
         elif spec is not None and args.agent == "on" and args.engine == "ggml":
             # AG10: the ggml engine batches continuously and reuses sequences; its own agent (in the worker) learns,
             # dreams and switches its width and attention; the group agent (AG1) would price the wrong engine
-            plan = (ggml_options[getattr(service, "devices", devices)[0]].get("ggml_gate") or {}).get("agent")
-            print(json.dumps({"agent": {"serving": "the ggml engine's own agent (AG10)" if plan else
-                                        "the ggml engine's measured width (SEQ1)",
-                                        "configurations": sorted((plan or {}).get("configs", {}))}}), flush=True)
+            from .live_view import WIDTH_SELECTION
+
+            workers = getattr(service, "shards", [service])
+            for index, (worker, device) in enumerate(zip(workers, getattr(service, "devices", devices), strict=True)):
+                gate = ggml_options[device].get("ggml_gate") or {}
+                plan = gate.get("agent")
+                selection = worker.ggml_width_selection = _ggml_width_selection(gate)
+                print(json.dumps({"agent": {
+                    **({"worker": index + 1} if len(workers) > 1 else {}),
+                    "serving": "the ggml engine's own agent (AG10)" if plan else "startup GGML width",
+                    "width_selection": selection, "reason": WIDTH_SELECTION[selection],
+                    "configurations": sorted((plan or {}).get("configs", {}))}}), flush=True)
         elif spec is not None and args.agent == "on" and args.engine == "dense":
             # AG4: the stacked engine serves its measured schedule (w8, slot reuse); the online agent does not
             # attach yet, because its world model prices one group at a time, not slot reuse (AG4, step 3).

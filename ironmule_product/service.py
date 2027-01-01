@@ -297,6 +297,8 @@ class ProductService:
                             k: capacity[k] for k in ("policy", "observed_bucket", "ceiling")
                         }
                 width = self.backend.ggml_gate.get("sequences")
+                if getattr(self, "ggml_width_selection", None):
+                    result["ggml"]["width_selection"] = self.ggml_width_selection
                 if isinstance(width, dict):  # SEQ1: the width the engine chose on this machine, and why
                     result["ggml"]["sequences"] = {k: width.get(k) for k in ("sequences", "fitting", "rates", "reason")}
                 pool = self.backend.ggml_gate.get("shared_serving")

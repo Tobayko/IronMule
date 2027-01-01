@@ -520,6 +520,7 @@ function draw() {
     const action = decision?.action === "rebuild_failed" ? "Rebuild failed" : decision?.action;
     details([
       ...(r.config ? [["Reported configuration", r.config]] : []),
+      ...(r.width_selection ? [["Width at startup", r.width_selection]] : []),
       ...(width ? [
         ["Width agent", phases[width.context] || "Last response"],
         ["Memory at start", memory[width.persistence]],

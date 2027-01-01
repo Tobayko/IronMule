@@ -148,6 +148,12 @@ def test_width_recovery_view_excludes_free_form_checkpoint_and_error_fields():
     assert "private" not in json.dumps(runtime(service))
 
 
+@pytest.mark.parametrize("raw", ["private worker log", {"path": "local"}])
+def test_width_selection_never_forwards_unknown_diagnostics(raw):
+    health = {"ready": True, "ggml": {"width_selection": raw}}
+    assert runtime(SimpleNamespace(health=lambda: health))["width_selection"] is None
+
+
 @pytest.mark.parametrize("slots,policy,expected", [(3, 32, 3), (16, 2, 2), (1, 8, 1)])
 def test_monitor_distinguishes_the_scheduler_limit_from_an_actual_group_capacity(slots, policy, expected):
     health = {"ready": True, "schedule": {"max_width": policy}}
