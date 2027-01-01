@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/releases/v0.2.0.md"><strong>Get 0.2.0</strong></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#ironmule-vs-vllm">vLLM</a> ·
   <a href="#how-ironmule-learns">Learning</a> ·
@@ -17,9 +18,11 @@
   <a href="docs/README.md">Docs</a>
 </p>
 
+**New in 0.2.0** — Build the [GGUF backend](docs/HTTP.md#from-the-installed-command) directly from the installed Linux command. See startup progress in your terminal, follow requests in the [live monitor](docs/HTTP.md#live-dashboard) and let the [optional scheduler](docs/LIVE_LEARNING.md#start-it) learn across restarts.
+
 ## How much faster?
 
-**Qwen3.5-35B-A3B Q4_K_M · one RTX A6000 · 18 mixed requests**
+**G1 lab result · Qwen3.5-35B-A3B Q4_K_M · one RTX A6000 · 18 mixed requests**
 
 In the [last qualifying lab test](lab/portable_gpu/results/rtx-a6000-before-35b-20261222.json) on 22 December 2026, the first optimized configuration (G1) delivered **14.1–22.2% more tokens per second** than the original IronMule server. Median time to first token fell by **17.8–24.6%**.
 
@@ -48,10 +51,11 @@ No matching vLLM run is available for the 35B setup above. In the [latest Qwen3-
 
 ## Quick start
 
-On **Apple Silicon or Linux**, run the [installer](install.sh) and start IronMule.
+On **Apple Silicon or Linux**, run the [installer](install.sh) to install or update from `main`. For a specific version, use the [release package](docs/releases/v0.2.0.md#install-or-upgrade).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tobayko/IronMule/main/install.sh | sh
+ironmule --version
 ironmule start
 ```
 
@@ -59,9 +63,19 @@ On first use, confirm the model download. When you see **Chat ready**, open [Cha
 
 If port 8080 is busy, use `ironmule start --port 0` and follow the printed link. [Connection help](docs/HTTP.md#live-dashboard)
 
+<details>
+<summary>See the live monitor during a local CPU check</summary>
+
+After 37 short requests on a Linux CPU, the scheduler had recorded 18 transitions. Dream was waiting for more evidence and the reference policy was still serving. This example used Qwen3.5-0.8B Q4_K_M.
+
+The monitor separates queue time, time to the first token after dispatch and time spent finishing the answer. It counts overlapping requests once when calculating active throughput.
+
+<img src="docs/assets/live-monitor.png" width="100%" alt="Local inference monitor showing recent requests, response times, the scheduling learner and the active controller.">
+</details>
+
 <a id="serve-a-gguf-on-linux-cpu"></a>
 
-**Already have a GGUF?** [Build the GGML backend](docs/HTTP.md#build-the-ggml-backend-on-linux), then run `ironmule start --gguf /path/to/chat.gguf`.
+**Already have a GGUF on Linux?** [Build the GGML backend](docs/HTTP.md#build-the-ggml-backend-on-linux), then run `ironmule start --ggml-dir ./ggml-cpu --gguf /path/to/chat.gguf`.
 
 <a id="connect-an-app"></a>
 
@@ -75,7 +89,7 @@ The scheduler can test how many prompts to process together and track how long e
 | --- | --- |
 | Tune scheduling | Add [`--agent on`](docs/AGENT.md) to test batch sizes on your machine. |
 | Choose CPU or GPU | Use [`--placement auto`](training/hardware-placement.md) with a GGUF on Linux. |
-| Learn from live traffic | Use [live learning](docs/LIVE_LEARNING.md) separately from `--agent on`. |
+| Learn from live traffic | [Build the learning libraries](docs/LIVE_LEARNING.md#install-the-learning-libraries-on-linux) and add [`--learning active`](docs/LIVE_LEARNING.md#start-it) on one worker with at least two slots. Leave `--agent on` and `--placement auto` off. |
 
 ### CUDA Dream
 

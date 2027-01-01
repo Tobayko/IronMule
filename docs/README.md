@@ -1,5 +1,9 @@
 # Documentation index
 
+**IronMule 0.2.0** — [Install or upgrade](releases/v0.2.0.md#install-or-upgrade) ·
+[Chat with a GGUF](HTTP.md#start-a-chat-with-a-local-gguf) · [Live monitor](HTTP.md#live-dashboard) ·
+[Learn from local traffic](LIVE_LEARNING.md#start-it)
+
 ## User documentation
 
 - **The IronMule agent (the project's main goal):** [AGENT.md](AGENT.md) (how it decides and learns, and where its

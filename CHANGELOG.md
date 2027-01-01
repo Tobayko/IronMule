@@ -2,7 +2,23 @@
 
 All notable public changes to IronMule are documented here. Measurements and research conclusions are preserved as recorded in [`research/LEDGER.md`](https://github.com/Tobayko/IronMule-Research/blob/main/research/LEDGER.md); this changelog does not reinterpret them.
 
-## [Unreleased]
+## [0.2.0] — 2027-01-01
+
+[Upgrade instructions and compatibility notes](docs/releases/v0.2.0.md)
+
+- Build and verify a GGML backend or the optional learning libraries on Linux from an installed wheel.
+  The command line now reports its version, first-start checks and the exact local monitor address.
+- Follow foreground response times, active group limits and learning decisions in the live monitor.
+  Local GGUF chat accepts `--learning active` with a single eligible worker.
+- Dream waits for new observations after repeated unsupported or uncertain simulations. A rollout
+  must fit its remaining allowance and hourly limits even at maximum depth.
+- Keep scheduling experience separate from serving approval. Detect stale writes, protect pauses and
+  recheck worker identity on restart. The worker restores its safe context after a failed width change
+  or stops if restoration fails.
+- Check the complete generated token sequence in replay and require actual dispatch changes before
+  crediting a candidate. The earlier G1 lab measurements remain specific to that experiment.
+
+### Other changes since 0.1.0
 
 - **The IronMule agent (opt-in, experimental): `ironmule serve --agent on`.** The project's new main goal. The agent
   decides each group's order and width in microseconds and learns what this machine's groups cost from every
@@ -458,4 +474,5 @@ before this tag, so the entries recorded as unreleased are part of it.
 
 The values in the release notes and README are copied from the existing ledger. They apply only to the stated model, MLX versions, M1 Max machine, power mode, decoding, contexts, batch, and concurrency conditions. No universal speedup claim is made.
 
+[0.2.0]: docs/releases/v0.2.0.md
 [0.1.0]: docs/releases/v0.1.0.md
