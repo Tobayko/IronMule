@@ -1,0 +1,812 @@
+{
+  "adopt": false,
+  "assumption": "Linear time per nonempty tile, no overhead, unchanged arrivals and downstream work",
+  "build": "575f49aa896b795d2cca670a45bb38088110e75b48125c14b8fb3f31550ef4cf",
+  "causal": false,
+  "g2": false,
+  "gpu_timing": false,
+  "history": "d23aee274de37cb8640bf9d83a58284744281cdeec025ecbd852f07c12ced333",
+  "joint_unaffected": 166,
+  "launch_authorized": false,
+  "measured_gain": null,
+  "misses": [
+    {
+      "caps": [
+        110.58125318959355,
+        1106.0185297392309
+      ],
+      "order": "A,B,AA",
+      "scenarios": {
+        "pooled": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 21.005059985112428,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 0.5925079689893098,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 21.005059985112428,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 1.1915191048547011,
+                "residual_ms": 4.0228702857680325,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.225876617991768,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 21.005059985112442,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.02360174383387794,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 1.1915191048547011,
+            "remaining_ms": 4.0228702857680325
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 8.972010546404839,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 1.3871657156337907,
+                "residual_ms": 3.4736548838727472,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 8.972010546404839,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 2.789556492542172,
+                "residual_ms": 16.055919724475622,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 4.794972424770355,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 8.972010546404809,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.05525584732872602,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 2.789556492542172,
+            "remaining_ms": 16.055919724475622
+          }
+        },
+        "prompt_0": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 20.71167728480196,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 0.600900895622302,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 20.71167728480196,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 1.2083970760420126,
+                "residual_ms": 4.316252986078499,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.069082112388253,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 20.71167728480205,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.023936064576848295,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 1.2083970760420126,
+            "remaining_ms": 4.316252986078499
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 8.08606578927207,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 1.5391496624711458,
+                "residual_ms": 4.3595996410055164,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 8.08606578927207,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 3.0951925105637246,
+                "residual_ms": 16.94186448160839,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 4.3214909616858215,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 8.086065789272025,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.06130991979333078,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 3.0951925105637246,
+            "remaining_ms": 16.94186448160839
+          }
+        },
+        "prompt_1": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 20.63262508142495,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 0.6032031979043769,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 20.63262508142495,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 1.213026949896574,
+                "residual_ms": 4.3953051894555095,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.026833707379133,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 20.632625081424937,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.024027773636529713,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 1.213026949896574,
+            "remaining_ms": 4.3953051894555095
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 7.631244893129826,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 1.6308827202599716,
+                "residual_ms": 4.81442053714776,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 7.631244893129826,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 3.279665457127753,
+                "residual_ms": 17.396685377750636,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 4.078417946564883,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 7.631244893129766,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.06496398057283964,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 3.279665457127753,
+            "remaining_ms": 17.396685377750636
+          }
+        },
+        "prompt_2": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 21.010783543505667,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 0.5923465635875574,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 21.010783543505667,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 1.1911945225201501,
+                "residual_ms": 4.017146727374794,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.228935498108447,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 21.010783543505667,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.023595314470654268,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 1.1911945225201501,
+            "remaining_ms": 4.017146727374794
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 9.664960430012703,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 1.2877099208425034,
+                "residual_ms": 2.7807050002648825,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 9.664960430012703,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 2.589553309826387,
+                "residual_ms": 15.362969840867757,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 5.165310329129889,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 9.664960430012613,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.05129416189272664,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 2.589553309826387,
+            "remaining_ms": 15.362969840867757
+          }
+        },
+        "prompt_3": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 21.6565237672956,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 0.5746843567328332,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 21.6565237672956,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 1.155676254407744,
+                "residual_ms": 3.3714065035848613,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.574042823899374,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 21.6565237672956,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.02289176463918578,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 1.155676254407744,
+            "remaining_ms": 3.3714065035848613
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 10.478963113207579,
+                "required_ms": 12.445665430277586,
+                "required_window_fraction": 1.1876810039145185,
+                "residual_ms": 1.9667023170700073,
+                "window_ms": 111.07700923457742
+              },
+              {
+                "optimistic_ms": 10.478963113207579,
+                "required_ms": 25.02793027088046,
+                "required_window_fraction": 2.3883975924426637,
+                "residual_ms": 14.548967157672882,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 5.60034330188679,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 59.36363898217678
+              },
+              {
+                "optimistic_ms": 10.478963113207548,
+                "required_ms": 0.49575604498386383,
+                "required_window_fraction": 0.047309646920983946,
+                "residual_ms": 0.0,
+                "window_ms": 111.07700923457742
+              }
+            ],
+            "max_required_fraction": 2.3883975924426637,
+            "remaining_ms": 14.548967157672882
+          }
+        }
+      },
+      "seed": 44021,
+      "source": "e36280befdeb072b264d0e6ed24fb508b0dcb8a5b03ee957e851e8f10ee6fff4",
+      "wave": 1
+    },
+    {
+      "caps": [
+        124.0546340122819,
+        1263.2324090227485
+      ],
+      "order": "A,B,AA",
+      "scenarios": {
+        "pooled": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 24.289214661704065,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 1.0170495188793467,
+                "residual_ms": 0.4141194239392263,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 24.289214661704065,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.46755064758696857,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 24.289214661704154,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.1807113702577574,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 12.803128871080137,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 1.0170495188793467,
+            "remaining_ms": 0.4141194239392263
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 10.374790182134866,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 2.3810924030234197,
+                "residual_ms": 14.328543903508425,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 10.374790182134866,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 1.0946185749389068,
+                "residual_ms": 0.9816478623237614,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 10.37479018213494,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.4230772080152203,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 5.468673135888502,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 2.3810924030234197,
+            "remaining_ms": 14.328543903508425
+          }
+        },
+        "prompt_0": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 23.949961386973143,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 1.031456113289599,
+                "residual_ms": 0.7533726986701481,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 23.949961386973143,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.4741735429534186,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 23.949961386973186,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.18327116244908892,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 12.624304505747125,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 1.031456113289599,
+            "remaining_ms": 0.7533726986701481
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 9.350327390804528,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 2.6419753077242514,
+                "residual_ms": 15.353006694838763,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 9.350327390804528,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 1.2145497766877111,
+                "residual_ms": 2.0061106536540994,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 9.350327390804603,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.46943139855380656,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 4.928666827586204,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 2.6419753077242514,
+            "remaining_ms": 15.353006694838763
+          }
+        },
+        "prompt_1": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 23.858549320610763,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 1.035408052420972,
+                "residual_ms": 0.8447847650325286,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 23.858549320610763,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.47599029982296975,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 23.85854932061069,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.18397335081096286,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 12.576120137404583,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 1.035408052420972,
+            "remaining_ms": 0.8447847650325286
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 8.824394954198361,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 2.799436586175265,
+                "residual_ms": 15.87893913144493,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 8.824394954198361,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 1.2869367365584201,
+                "residual_ms": 2.5320430902602666,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 8.82439495419848,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.4974094299703807,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 4.651441694656492,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 2.799436586175265,
+            "remaining_ms": 15.87893913144493
+          }
+        },
+        "prompt_2": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 24.295833102143764,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 1.016772463894789,
+                "residual_ms": 0.4075009834995278,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 24.295833102143764,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.4674232818736552,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 24.295833102143764,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.18066214258008187,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 12.806617528373264,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 1.016772463894789,
+            "remaining_ms": 0.4075009834995278
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 11.17608322698617,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 2.2103749215104034,
+                "residual_ms": 13.527250858657121,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 11.17608322698617,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 1.0161375692905512,
+                "residual_ms": 0.18035481747245719,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 11.176083226986124,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.39274378821756956,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 5.891044063051701,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 2.2103749215104034,
+            "remaining_ms": 13.527250858657121
+          }
+        },
+        "prompt_3": {
+          "full": {
+            "completion": [
+              {
+                "optimistic_ms": 25.042535226415158,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 0.9864549999548738,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 25.042535226415158,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.45348595666463215,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 25.042535226415097,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.17527527561871833,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 13.200212943396226,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 0.9864549999548738,
+            "remaining_ms": 0.0
+          },
+          "subset": {
+            "completion": [
+              {
+                "optimistic_ms": 12.117355754716874,
+                "required_ms": 24.70333408564329,
+                "required_window_fraction": 2.038673666573429,
+                "residual_ms": 12.585978330926418,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 12.117355754716874,
+                "required_ms": 11.356438044458628,
+                "required_window_fraction": 0.9372043104402504,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              }
+            ],
+            "first": [
+              {
+                "optimistic_ms": 12.117355754716977,
+                "required_ms": 4.3893372640013695,
+                "required_window_fraction": 0.3622355696120181,
+                "residual_ms": 0.0,
+                "window_ms": 128.44397127628326
+              },
+              {
+                "optimistic_ms": 6.387199811320752,
+                "required_ms": 0.0,
+                "required_window_fraction": 0.0,
+                "residual_ms": 0.0,
+                "window_ms": 67.70431809127331
+              }
+            ],
+            "max_required_fraction": 2.038673666573429,
+            "remaining_ms": 12.585978330926418
+          }
+        }
+      },
+      "seed": 44021,
+      "source": "c132b32e7b872befaf906cc05dc0605f41f420016be55235a1daca9ec745625f",
+      "wave": 14
+    }
+  ],
+  "orders": 42,
+  "post_hoc": true,
+  "router": "9ea39a2308244b69119d464f246a5302a020f045fe37361778c58d1a41351b35",
+  "scope": "Conditional sensitivity of two historical copy-pair p95 metrics only",
+  "serving_authorized": false,
+  "supplement": "b53b384f1ac59d1bcdfe8963073aa335e917148e92ee6be521a658f0eb143e7f",
+  "tiles": {
+    "pooled": {
+      "full": 2560,
+      "stock": 3157,
+      "subset": 2902
+    },
+    "prompt_0": {
+      "full": 637,
+      "stock": 783,
+      "subset": 726
+    },
+    "prompt_1": {
+      "full": 640,
+      "stock": 786,
+      "subset": 732
+    },
+    "prompt_2": {
+      "full": 643,
+      "stock": 793,
+      "subset": 724
+    },
+    "prompt_3": {
+      "full": 640,
+      "stock": 795,
+      "subset": 720
+    }
+  },
+  "waves": 168
+}
