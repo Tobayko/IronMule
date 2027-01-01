@@ -361,7 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-tokens must be positive, --train-seconds and --learn-minutes non-negative")
     from ironmule_controller import default_library_path
     if not default_library_path().is_file():
-        print("ironmule autopilot: the online controller (Rust) is not built. From a source checkout run\n"
+        print("ironmule autopilot: the online controller (Rust) is not built. On Linux see "
+              "ironmule native build --help. From a source checkout run\n"
               "  cargo build --release --manifest-path native/online_controller/Cargo.toml\n"
               "and optionally the planner: --manifest-path native/experiment_planner/Cargo.toml", file=sys.stderr)
         return 1

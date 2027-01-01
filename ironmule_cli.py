@@ -349,6 +349,7 @@ _COMMAND_GROUPS = (
         ("autopilot", "Measure, tune and keep optimising this machine and model, then answer"),
         ("doctor", "Check MLX and the device it computes on (Metal, CUDA or CPU)"),
         ("ggml", "Build or check a local GGUF backend on Linux"),
+        ("native", "Build or check the Rust learning libraries offline on Linux"),
     )),
     ("Serve", (
         ("serve", "Serve a local GGUF or a registered model through HTTP/SSE"),
@@ -745,6 +746,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _dispatch(argv)
     except Exception as exc:  # noqa: BLE001 - the CLI reports, the library raises
+        from ironmule_product.errors import NativeInstallError
+
+        if isinstance(exc, NativeInstallError):
+            print(f"ironmule: {exc}", file=sys.stderr)
+            return 1
         # Matched by name, not by import: importing ModelIdentityError pulls in the
         # `ironmule` package, which imports MLX. `ironmule doctor` has to keep working
         # on exactly the machine where that import is the thing that is broken.
@@ -783,6 +789,9 @@ def _dispatch(argv: list[str] | None) -> int:
     if command == "ggml":
         from ironmule_product.ggml_install import main as ggml_main
         return ggml_main(rest)
+    if command == "native":
+        from ironmule_product.native_install import main as native_main
+        return native_main(rest)
     if command == "plans":
         return _run_plans(rest)
     if command == "compare-watch":

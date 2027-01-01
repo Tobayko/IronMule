@@ -45,6 +45,7 @@ from ironmule.experience import Memory, directory
 
 from . import live_watcher
 from .code_identity import sources_digest
+from .errors import NativeInstallError
 from .serving_policy import ServingLog
 
 SCHEMA = "ironmule.live_learning.v1"
@@ -182,6 +183,9 @@ class _Verdict(C.Structure):
 
 
 def default_library_path() -> Path:
+    if os.environ.get("IRONMULE_NATIVE_DIR"):
+        from .native_install import library
+        return library("serving_learner")
     suffix = ".dylib" if sys.platform == "darwin" else ".dll" if sys.platform == "win32" else ".so"
     name = ("" if sys.platform == "win32" else "lib") + "ironmule_serving_learner" + suffix
     return Path(__file__).resolve().parents[1] / "native" / "serving_learner" / "target" / "release" / name
@@ -411,9 +415,14 @@ class LiveLearning:
         self.log: ServingLog | None = None
         if self.reason is not None:
             return
-        path = Path(library_path or default_library_path())
+        try:
+            path = Path(library_path or default_library_path())
+        except NativeInstallError as exc:
+            self.reason = f"{exc}. The reference schedule serves."
+            return
         if not path.is_file():
-            self.reason = ("the native serving learner is not built; run `cargo build --offline --release "
+            self.reason = ("the native serving learner is not built. On Linux see `ironmule native build --help`. "
+                           "In a checkout run `cargo build --offline --release "
                            "--manifest-path native/serving_learner/Cargo.toml`")
             return
         try:

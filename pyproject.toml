@@ -43,13 +43,23 @@ Repository = "https://github.com/Tobayko/IronMule"
 Research = "https://github.com/Tobayko/IronMule-Research"
 
 [tool.setuptools]
-packages = ["ironmule", "ironmule_product", "ironmule_kernels", "friday_evidence", "friday_evidence.migrations", "friday_evidence.portable"]
+# Distribute only the explicitly listed assets. Native artifacts are built
+# on demand on the user's machine, never copied from the build host.
+include-package-data = false
+packages = ["ironmule", "ironmule_product", "ironmule_kernels", "ironmule_native", "friday_evidence", "friday_evidence.migrations", "friday_evidence.portable"]
 py-modules = ["ironmule_cli", "ironmule_inventory", "ironmule_controller", "ironmule_devices"]
 
 [tool.setuptools.package-dir]
 ironmule_kernels = "native/kernels"
+ironmule_native = "native"
 
 [tool.setuptools.package-data]
+ironmule_native = [
+  "experiment_planner/Cargo.toml", "experiment_planner/Cargo.lock", "experiment_planner/src/*.rs",
+  "online_controller/Cargo.toml", "online_controller/Cargo.lock", "online_controller/src/*.rs",
+  "optimizer/Cargo.toml", "optimizer/Cargo.lock", "optimizer/src/*.rs",
+  "serving_learner/Cargo.toml", "serving_learner/Cargo.lock", "serving_learner/src/*.rs",
+]
 ironmule_kernels = ["w4mma.cu", "mq1/*.h", "mq1/*.cuh", "mq1/LICENSE-vllm", "mq1/NOTICE.md", "mq1/vllm/*.cuh", "mq1/vllm/*.h", "mq1/vllm/core/*.hpp"]
 friday_evidence = ["migrations/*.sql"]
 ironmule = ["tune_knowledge_seed.json", "quality_reference.txt", "pilot_weights.npz", "pilot_weights_gpu.npz"]

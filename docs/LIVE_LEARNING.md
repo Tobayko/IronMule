@@ -10,10 +10,40 @@ the model while nothing waits. A learned policy serves only after it passes the
 existing independent qualification rule on real hardware. Without that, the reference
 schedule serves. Learning is off unless you start it.
 
-## Start it
+## Install the learning libraries on Linux
+
+The IronMule wheel includes the Rust source and lockfiles. With Cargo and
+Rust 1.80 or later and a linker already installed, you can build the three
+libraries offline. Choose a new directory. No repository clone is needed.
 
 ```bash
-cargo build --offline --release --manifest-path native/serving_learner/Cargo.toml
+ironmule native build --output ./ironmule-libs
+export IRONMULE_NATIVE_DIR="$PWD/ironmule-libs"
+ironmule native check
+```
+
+The build checks the experiment planner, online controller and serving
+learner in a separate process. It saves and restores a temporary planner,
+including an unsuccessful observation. It uses no real traffic and grants
+no serving approval. Live learning remains off until you enable it.
+
+Use the printed `export` command in each shell that needs these libraries.
+Only select a directory you built yourself. IronMule checks the sources,
+architecture and files before use. After an update or a hardware change,
+build in a new directory and switch the variable. If verification fails,
+the live learner stays inactive and the reference schedule serves.
+Run `unset IRONMULE_NATIVE_DIR` to return to the default library lookup.
+
+Source checkouts can still use
+`cargo build --offline --release --manifest-path native/serving_learner/Cargo.toml`.
+The [GGML backend](HTTP.md#from-the-installed-command) runs GGUF models.
+It is a separate build from these CPU learning libraries.
+
+## Start it
+
+For a new server and a model already in the local cache, run
+
+```bash
 ironmule setup --mode desktop
 ironmule models add mlx-community/gemma-3-1b-it-4bit
 ironmule serve --model mlx-community/gemma-3-1b-it-4bit --engine tuned --learning active

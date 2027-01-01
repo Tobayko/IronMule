@@ -300,6 +300,9 @@ def _digest(value: Any) -> bytes:
 
 
 def default_library_path() -> Path:
+    if os.environ.get("IRONMULE_NATIVE_DIR"):
+        from ironmule_product.native_install import library
+        return library("online_controller")
     suffix = ".dylib" if sys.platform == "darwin" else ".dll" if sys.platform == "win32" else ".so"
     filename = ("" if sys.platform == "win32" else "lib") + "ironmule_online_controller" + suffix
     return Path(__file__).resolve().parent / "native" / "online_controller" / "target" / "release" / filename

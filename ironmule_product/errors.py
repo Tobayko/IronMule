@@ -11,6 +11,10 @@ class InvalidRequest(ProductError):
     status = 400
 
 
+class NativeInstallError(InvalidRequest):
+    """A user-selected build of the Rust learning libraries cannot be verified."""
+
+
 class EngineLimitExceeded(InvalidRequest):
     """The prompt and output limit exceed this server's engine (the stacked engine's slot), not the model's
     context: another serving path may hold the request. Clients see the same `invalid_request`."""

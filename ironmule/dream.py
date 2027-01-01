@@ -128,6 +128,9 @@ class _ArmStatus(C.Structure):
 
 
 def library_path() -> Path:
+    if os.environ.get("IRONMULE_NATIVE_DIR"):
+        from ironmule_product.native_install import library
+        return library("experiment_planner")
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
     return (Path(__file__).resolve().parents[1] / "native" / "experiment_planner" / "target" / "release"
             / f"libironmule_experiment_planner{suffix}")
