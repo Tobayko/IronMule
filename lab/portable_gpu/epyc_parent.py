@@ -1,4 +1,4 @@
-"""Read the pinned 26 December EPYC records from IronMule 0.2.0.
+"""Read the pinned 26 December EPYC records across the cache and hybrid lookup changes.
 
 Recover the exact recorded bytes in memory, without a Git checkout or
 execution of the old source. The decoder only accepts the named transition.
@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # [start, stop) order, with the original lines where a replacement occurred.
 REVISIONS = {
     "ironmule/ggml_engine.py": (
-        "360a403d4e76e82d0b2790ab7d14a026788627e697dbf943dbf12ef6085cc05a",
+        "3fb64b3bd6030e6e6d3b6648155cae81be11378bac9ff44eb2444dd348a820f1",
         "5e11160a1667f3b9a9e97871e1d1411da11bc9822278a926ac90d9cd66f78664",
         (
-            (3716, 3717,
+            (3755, 3756,
                 b'    try:\n'
                 b'        cache.mkdir(parents=True, exist_ok=True)\n'
                 b'        import tempfile\n'
@@ -35,37 +35,37 @@ REVISIONS = {
                 b'    except OSError:\n'
                 b'        pass\n'
             ),
-            (3700, 3701, b'    if model_identity() != original:\n'),
-            (3685, 3686, b""),
-            (3675, 3676, b""),
-            (3667, 3668, b""),
-            (3663, 3664, b""),
-            (3620, 3622, b""),
-            (3617, 3619, b""),
-            (3600, 3601, b'    if model_identity() != original:\n'),
-            (3596, 3597, b""),
-            (3590, 3592, b""),
-            (3587, 3588, b""),
-            (3558, 3559,
+            (3739, 3740, b'    if model_identity() != original:\n'),
+            (3724, 3725, b""),
+            (3714, 3715, b""),
+            (3706, 3707, b""),
+            (3702, 3703, b""),
+            (3659, 3661, b""),
+            (3656, 3658, b""),
+            (3639, 3640, b'    if model_identity() != original:\n'),
+            (3635, 3636, b""),
+            (3629, 3631, b""),
+            (3626, 3627, b""),
+            (3597, 3598,
                 b'    folder = checkpoint.directory(cache, key=key, snapshot=snapshot, gguf=gguf, text=text,\n'
             ),
-            (3549, 3550, b""),
-            (3537, 3538, b'        if model_identity() != original:\n'),
-            (3511, 3512, b'        if model_identity() != original:\n'),
-            (3494, 3495, b""),
-            (3489, 3492, b'            if (model_identity() == original and not optional_failed\n'),
-            (3487, 3488, b'            kept = json.loads(stored.read_text())\n'),
-            (3472, 3483,
+            (3588, 3589, b""),
+            (3576, 3577, b'        if model_identity() != original:\n'),
+            (3550, 3551, b'        if model_identity() != original:\n'),
+            (3533, 3534, b""),
+            (3528, 3531, b'            if (model_identity() == original and not optional_failed\n'),
+            (3526, 3527, b'            kept = json.loads(stored.read_text())\n'),
+            (3511, 3522,
                 b'    cacheable = _kernel_digest() is not None and (not experimental or bool(_kg5_files()))\n'
             ),
-            (3463, 3466, b'    stored = cache / f"{key}.json"\n'),
-            (3440, 3449, b""),
-            (3436, 3437, b""),
-            (3426, 3428,
+            (3502, 3505, b'    stored = cache / f"{key}.json"\n'),
+            (3479, 3488, b""),
+            (3475, 3476, b""),
+            (3465, 3467,
                 b'def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | None = None) -> dict[str, Any]:\n'
             ),
-            (3253, 3258, b""),
-            (3214, 3217,
+            (3292, 3297, b""),
+            (3253, 3256,
                 b'    if kernel is None or _kernel_digest() != kernel:\n'
                 b'        return record\n'
                 b'    try:\n'
@@ -74,15 +74,38 @@ REVISIONS = {
                 b'    except OSError:\n'
                 b'        pass\n'
             ),
-            (3144, 3147, b""),
-            (3137, 3138, b""),
-            (3116, 3123,
+            (3183, 3186, b""),
+            (3176, 3177, b""),
+            (3155, 3162,
                 b'            cached = json.loads(stored.read_text())\n'
                 b'            if fitting_widths(cached["cell_bytes"], seq_ctx, model_bytes, available, total,\n'
                 b'                              max_seqs=max_seqs) == cached["fitting"]:\n'
             ),
-            (3108, 3115, b'    if kernel is not None and stored.exists():\n'),
-            (3101, 3107, b'    stored = cache / f"width-{key}.json"\n'),
+            (3147, 3154, b'    if kernel is not None and stored.exists():\n'),
+            (3140, 3146, b'    stored = cache / f"width-{key}.json"\n'),
+            (2767, 2768,
+                b'                                         state=state, groups=groups, conv=conv)\n'
+            ),
+            (2765, 2766, b""),
+            (2616, 2618, b""),
+            (2581, 2582, b'                    if k:\n'),
+            (2573, 2575,
+                b'                    new = accept(list(drafts[:verify]), picks[at:at + verify + 1])\n'
+            ),
+            (2567, 2569, b""),
+            (2347, 2354, b""),
+            (2261, 2266, b""),
+            (1931, 1934, b""),
+            (1187, 1189, b""),
+            (1157, 1159, b""),
+            (1143, 1147, b""),
+            (766, 773,
+                b'        self._open(seqs, seq_ctx, flash_attn=flash_attn, kv_unified=kv_unified or self.shared, kv_f32=kv_f32,\n'
+                b'                   kv_q8=kv_q8)\n'
+            ),
+            (728, 731, b""),
+            (725, 726, b'                 kernel_mask: bool = True):\n'),
+            (672, 674, b""),
         ),
     ),
     "ironmule_product/ggml_bridge.py": (

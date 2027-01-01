@@ -670,6 +670,8 @@ def _handoff_trial() -> bool:
 
 class GgmlEngine:
     recurrent = False
+    _recurrent_plan = None
+    _verification = None
     observer: Callable[[int, int, int, float], None] | None = None  # AG10: (rows, prompt, kv, seconds) of each step
     prefill_batch = False
     prefill_batch_long = False
@@ -721,9 +723,12 @@ class GgmlEngine:
                  speculate: bool = True, max_rows: int = MAX_ROWS, flash_attn: bool = False,
                  kv_unified: bool = False, kv_f32: bool = False, kv_q8: bool = False, model: Any = None,
                  shared: bool = False, cap: int | None = None, draft_gguf: str | None = None,
-                 kernel_mask: bool = True):
+                 kernel_mask: bool = True, _recurrent_plan=None):
         import numpy as np
 
+        if _recurrent_plan is not None and (speculate is not False or shared or draft_gguf or kv_unified):
+            raise ValueError("use a dedicated split context for recurrent verification")
+        self._recurrent_plan = _recurrent_plan
         L = bindings()
         self.L, self.np = L, np
         L.llama_backend_init()
@@ -759,8 +764,13 @@ class GgmlEngine:
         self.shared = bool(shared)  # SP1: one pool, prefixes shared; `seqs * seq_ctx` cells, up to `cap` running
         self.cap = int(cap or min(LLAMA_MAX_SEQ, 2 * seqs)) if shared else seqs
         context_started = time.perf_counter()
-        self._open(seqs, seq_ctx, flash_attn=flash_attn, kv_unified=kv_unified or self.shared, kv_f32=kv_f32,
-                   kv_q8=kv_q8)
+        try:
+            self._open(seqs, seq_ctx, flash_attn=flash_attn, kv_unified=kv_unified or self.shared, kv_f32=kv_f32,
+                       kv_q8=kv_q8)
+        except BaseException:
+            if _recurrent_plan is not None:
+                self.close()
+            raise
         self.steps = 0
         self._warm_up()
         self._argmax_only = self._check_argmax() if self.gpu_layers else None
@@ -1131,6 +1141,10 @@ class GgmlEngine:
         self.settings = {"flash_attn": bool(flash_attn), "kv_unified": bool(kv_unified), "kv_f32": bool(kv_f32)}
         if kv_q8:
             self.settings["kv_q8"] = True
+        if self._recurrent_plan is not None:
+            from .ggml_recurrent import RecurrentVerifier
+
+            self._verification = RecurrentVerifier(self._recurrent_plan, self, params, seqs, kv_unified)
         self.ctx = L.llama_init_from_model(self.model, params)
         if not self.ctx:
             raise ValueError("llama.cpp could not create a context")
@@ -1141,6 +1155,8 @@ class GgmlEngine:
         self.seqs, self.seq_ctx = seqs, seq_ctx
         self.admission_ubatch = physical
         self.batch_cap = max(logical, self.max_rows)
+        if self._verification is not None:
+            self._verification.bind(self)
         self.batch = L.llama_batch_init(self.batch_cap, 0, seqs)
         self._moe_ordered = moe_trial and os.environ.get("IRONMULE_MOE_ORDERED") == "1"
         self._moe_burst = paired_trial and os.environ.get("IRONMULE_MOE_BURST") == "1"
@@ -1169,6 +1185,8 @@ class GgmlEngine:
     def reconfigure(self, seqs: int, settings: dict[str, bool]) -> None:
         """AG10: serve with another width or KV cache on the same loaded model; only between runs (the caller holds the
         run lock). The old context and its KV go; the new one is warmed up as at the start."""
+        if self._recurrent_plan is not None:
+            raise RuntimeError("recurrent verification requires a fresh context")
         if self.prefill_batch_long:
             self.prefill_batch = False  # the previous receipt and holdout apply only to their original context
             self._study_ubatch = 512
@@ -1911,6 +1929,9 @@ class GgmlEngine:
         """Serve `jobs` and every job `admit(free sequences)` hands over while they run; returns all, in order."""
         from .speculation import MAX_DRAFT, accept
 
+        verifier = self._verification
+        if verifier is not None:
+            verifier.begin(self)
         served: list[Job] = list(jobs)
         pending = list(jobs)
         admission_observer = getattr(self, "admission_observer", None)
@@ -2238,6 +2259,11 @@ class GgmlEngine:
                     if seq in modelled:
                         offers.append((modelled[seq], DRAFT_BUCKET))
                         continue
+                    if verifier is not None:
+                        # The verifier looks only at a pure decode step, after
+                        # normal scheduling and cancellation checks.
+                        offers.append(([], 0))
+                        continue
                     context = job.full_context()
                     offer = job.context.draft(room) if self.policy is not None and room > 0 else ([], 0)
                     if tail and history is not None and not job.hardware_probe:
@@ -2319,6 +2345,13 @@ class GgmlEngine:
                             ks[i] += 1
                             extra -= 1
                     self.padded += sum(ks) - sum(real)
+                rectangle = None
+                if verifier is not None and order and not fresh and not pending and decision["draft"]:
+                    rectangle = verifier.offer(self, order, active)
+                    if rectangle is not None:
+                        offers = [(draft, 0) for draft in rectangle]
+                        ks = [len(draft) for draft in rectangle]
+                        real = list(ks)
                 rows: list[tuple[int, int, int, bool]] = []
                 for seq, (drafts, _), k in zip(order, offers, ks):
                     job = active[seq]
@@ -2532,18 +2565,21 @@ class GgmlEngine:
                                   sum(len(j.ids) + len(j.tokens) for j in active.values()), seconds)
                 self.steps += 1
                 at = produced = 0
+                verified = (verifier.settle(self, order, active, rectangle, picks)
+                            if rectangle is not None else None)
                 for seq, (drafts, bucket), k, r in zip(order, offers, ks, real):
                     job = active[seq]
                     pos = len(job.ids) + len(job.tokens) - 1
                     verify = min(k, job.limit - len(job.tokens) - 1) if tail else k
-                    new = accept(list(drafts[:verify]), picks[at:at + verify + 1])
+                    new = (verified[at // (k + 1)] if verified is not None else
+                           accept(list(drafts[:verify]), picks[at:at + verify + 1]))
                     at += k + 1
                     produced += len(new)
                     if seq in modelled:
                         self.drafter.settle(seq, r, min(r, len(new) - 1))
                     elif r and self.policy is not None:  # PAD1's guesses are not the drafts' acceptance
                         self.policy.observe_drafts(bucket, r, min(r, len(new) - 1))
-                    if k:
+                    if k and verified is None:
                         self.L.llama_memory_seq_rm(self.memory, seq, pos + len(new), -1)  # rejected positions
                     for token in new:
                         if take(seq, job, token):
@@ -2578,6 +2614,8 @@ class GgmlEngine:
                             self.pool.sync(seq, job.full_context(), job.limit - len(job.tokens),
                                            length=len(job.ids) + len(job.tokens) - 1)
         finally:
+            if verifier is not None:
+                verifier.discard()
             if scope is not None:
                 scope.end()
             # A bad prompt or failed first call can strand later reserved streams
@@ -2725,8 +2763,9 @@ class GgmlEngine:
             )
             # The native metadata API omits layer masks. Use an upper bound
             # that also covers models whose masks override the default layout.
+            snapshots = self._verification.plan.depth if self._verification is not None else 0
             per_sequence = qwen35_memory(layers, unit, context, inner=inner,
-                                         state=state, groups=groups, conv=conv)
+                                         state=state, groups=groups, conv=conv, snapshots=snapshots)
             return -(-per_sequence // context)
         return layers * unit
 
