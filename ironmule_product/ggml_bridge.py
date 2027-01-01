@@ -434,6 +434,7 @@ class _TrialGguf:
 
 class GgmlBridge:
     configuration = "ggml"
+    _context_fault = False
 
     def __init__(self, gguf: str, tokenizer: Any, *, speculate: bool, gate: dict[str, Any] | None = None,
                  _trial: _TrialGguf | None = None):
@@ -513,9 +514,13 @@ class GgmlBridge:
         self._demand = 0
         self._arrival_epoch = 0
         self._admission = None
-        self._start_agent()
-        self._bind_pilot_learning()
-        self._bind_admission_learning()
+        try:
+            self._start_agent()
+            self._bind_pilot_learning()
+            self._bind_admission_learning()
+        except BaseException:
+            self._engine.close()
+            raise
         self._idle_thread = None
         if (self._agent is not None or getattr(getattr(self._engine, "pilot", None), "learning", None) is not None
                 or self._admission is not None and self._admission.enabled):
@@ -541,9 +546,7 @@ class GgmlBridge:
         self._agent = GgmlAgent(plan.get("root"), binding, configs, incumbent,
                                 shared_cap=self._engine.cap if getattr(self._engine, "shared", False) else None,
                                 price_switches=False)
-        serving = configs[self._agent.current]  # resumed: what this binding learned last time
-        wanted = {k: bool(v) for k, v in (serving.get("settings") or {}).items() if v}
-        if self._engine.seqs != int(serving["seqs"]) or wanted != {k: v for k, v in self._engine.settings.items() if v}:
+        if not self._matches_context(self._agent.current):
             self._switch(self._agent.current)
         self._engine.observer = self._agent.observe_step
 
@@ -593,19 +596,60 @@ class GgmlBridge:
         pilot.learning = ThreadLearning(engine, Path(root) if root else STORE, self._gguf_sha256,
                                         file_sha256(str(pilot.weights_path)))
 
-    def _switch(self, name: str) -> None:
+    def _matches_context(self, name: str) -> bool:
         config = self._agent.configs[name]
+        shared = self._agent.switch_scope["shared_cap"]
+        wanted = {k for k, v in (config.get("settings") or {}).items() if v}
+        if shared is not None:
+            wanted.add("shared_prefix")
+        return (self._engine.seqs == int(config["seqs"])
+                and {k for k, v in self._engine.settings.items() if v} == wanted
+                and (self._engine.cap if getattr(self._engine, "shared", False) else None) == shared
+                and getattr(self._engine, "seq_ctx", 2048) == config.get("seq_ctx", 2048))
+
+    def _open_context(self, name: str) -> None:
+        config = self._agent.configs[name]
+        self._engine.reconfigure(int(config["seqs"]), config.get("settings") or {})
+        if not self._matches_context(name):
+            raise RuntimeError("the opened GGML context does not match the gated configuration")
+        self._bind_pilot_learning()
+        self._bind_admission_learning()
+
+    def _require_context(self) -> None:
+        if self._context_fault:
+            raise RuntimeError("no verified GGML context remains, restart the worker")
+
+    def _switch(self, name: str, *, idle_epoch: int | None = None) -> None:
         with self._run_lock:
+            self._require_context()
+            if idle_epoch is not None and (self._interrupted() or idle_epoch != self._arrival_epoch
+                                           or time.monotonic() - self._last_run < 3.0):
+                return  # the next idle decision sees the arrivals that interrupted this one
             started = time.perf_counter()
-            self._engine.reconfigure(int(config["seqs"]), config.get("settings") or {})
-            self._bind_pilot_learning()
-            self._bind_admission_learning()
+            try:
+                self._open_context(name)
+            except Exception:
+                # reconfigure() frees the old context first. A metadata reset alone could
+                # send the next request into a closed handle. Retry once, still under lock.
+                self._context_fault = True
+                agent = self._agent
+                fallback = agent.incumbent if agent.recovery or name == agent.current else agent.current
+                agent.switch_failed(name, fallback)
+                try:
+                    self._open_context(fallback)
+                except Exception:
+                    raise RuntimeError("no verified GGML context remains, restart the worker") from None
+                self._context_fault = False
+                agent.switched(fallback)
+                return
             elapsed = time.perf_counter() - started
-        self._agent.switched(name, seconds=elapsed if self._engine.gpu_layers else None)
+            self._agent.switched(name, seconds=elapsed if self._engine.gpu_layers else None)
 
     def _idle_loop(self) -> None:
         dreamt_at = -1  # dream again only after new traffic: a quiet server spends no CPU on it
         while not self._stop.wait(1.0):
+            if self._context_fault:
+                return
             if self._run_lock.locked() or time.monotonic() - self._last_run < 3.0:
                 continue
             learning = getattr(getattr(self._engine, "pilot", None), "learning", None)
@@ -637,11 +681,13 @@ class GgmlBridge:
                 continue
             dreamt_at = self._agent.requests
             try:
+                epoch = self._arrival_epoch
                 target = self._agent.idle()
                 if target is not None and target != self._agent.current and not self._run_lock.locked():
-                    self._switch(target)
-            except Exception:  # noqa: BLE001 - the agent never stops the server; the incumbent keeps serving
-                self._agent.pending_switch = None
+                    self._switch(target, idle_epoch=epoch)
+            except Exception:  # a failed recovery stays unavailable until the worker is replaced
+                if self._context_fault:
+                    return
 
     def _interrupted(self) -> bool:
         with self._demand_lock:
@@ -736,6 +782,7 @@ class GgmlBridge:
         return self._engine.seq_ctx
 
     def free_slots(self) -> int:
+        self._require_context()
         return self._engine.free_slots()
 
     def generate(self, prompt_ids: Sequence[int], max_tokens: int, on_token=None,
@@ -749,6 +796,7 @@ class GgmlBridge:
 
     def _run_jobs(self, jobs, admit):
         """Run under the bridge lock. Private probes can observe an entire admission here."""
+        self._require_context()
         return self._engine.run(jobs, admit=admit)
 
     def generate_many(self, prompt_ids: Sequence[Sequence[int]], max_tokens: int | Sequence[int], on_tokens=None,
@@ -816,7 +864,8 @@ class GgmlBridge:
                 arrived[id(fresh[-1])] = time.monotonic()
             return fresh
 
-        demand = (getattr(getattr(self._engine, "pilot", None), "learning", None) is not None
+        demand = (self._agent is not None
+                  or getattr(getattr(self._engine, "pilot", None), "learning", None) is not None
                   or getattr(getattr(self, "_admission", None), "enabled", False))
         if demand:
             with self._demand_lock:

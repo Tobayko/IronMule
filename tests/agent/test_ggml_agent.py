@@ -1,7 +1,11 @@
 """AG10: the ggml engine's agent -- world model, simulation, dreaming, switch and revert, persistence. No llama.cpp."""
 
+import json
 import math
+import os
 import random
+
+import pytest
 
 from ironmule.ggml_agent import GgmlAgent, StepCost, configs_from_measurement, dream, simulate
 
@@ -68,6 +72,14 @@ def test_agent_switches_under_heavy_traffic_and_keeps_a_switch_the_live_steps_co
     for gap, prompt, answer in heavy(100, seed=5):
         agent.observe_request(agent._last_arrival + gap, prompt, answer)
     assert agent.idle() is None and agent.trial is None and agent.current == "w32-kv8"
+    again = make_agent(tmp_path, [])
+    assert again.current == "w32-kv8" and again.persistence == "restored"
+    for shared, configs in [(8, agent.configs), (None, {**agent.configs, "w16": {**NARROW, "step_full": .17}})]:
+        changed = GgmlAgent(tmp_path, agent.binding, configs, "w16", shared_cap=shared)
+        assert changed.current == "w16" and changed.persistence == "traffic_only"
+        assert changed.memory == agent.memory and changed.requests == 300
+        assert not changed.history and not changed.observations and not any(changed.live.values())
+        assert changed.idle() is None and changed.recovery["since"] == 300
 
 
 def test_agent_reverts_when_live_steps_show_the_wider_one_is_slow(tmp_path):
@@ -84,6 +96,9 @@ def test_agent_reverts_when_live_steps_show_the_wider_one_is_slow(tmp_path):
     for gap, prompt, answer in heavy(100, seed=6):
         agent.observe_request(agent._last_arrival + gap, prompt, answer)
     assert agent.idle() == "w16" and "w32-kv8" in agent.rejected
+    # Power loss after the withdrawal, before the physical context switch.
+    interrupted = GgmlAgent(tmp_path, agent.binding, agent.configs, "w16")
+    assert interrupted.current == "w16" and "w32-kv8" in interrupted.rejected
     agent.switched("w16")
     assert agent.idle() is None  # rejected: not tried again before RETRY_AFTER requests
 
@@ -95,6 +110,79 @@ def test_agent_stays_on_a_quiet_server_and_its_state_survives_a_restart(tmp_path
     assert again.requests == 120 and len(again.memory) == 120
     other = GgmlAgent(tmp_path, {"machine": "other"}, {"w16": NARROW, "w32-kv8": WIDE}, "w16")
     assert other.requests == 0  # another binding starts fresh
+
+
+@pytest.mark.parametrize("damage", ["current", "learned", "truncated", "wrong_type", "matrix", "bad_tail"])
+def test_ggml_state_cannot_install_an_edited_width_or_partial_fit(tmp_path, damage):
+    agent = make_agent(tmp_path, light(120))
+    assert agent.idle() is None
+    saved = json.loads(agent.path.read_bytes())
+    if damage == "current":
+        saved["current"] = "w32-kv8"
+    elif damage == "learned":
+        saved["requests"] += 1
+    elif damage == "wrong_type":
+        saved = []
+    elif damage in ("matrix", "bad_tail"):
+        from ironmule_product import learning_store
+
+        # A writer bug with intact authentication must still fail schema checks atomically.
+        saved, _ = learning_store.verify(agent.path, saved)
+        saved["current"] = "w32-kv8"
+        if damage == "matrix":
+            saved["costs"]["w16"]["p"] = [[-1]]
+        else:
+            saved["history"].append(42)
+        saved = learning_store.seal(agent.path, saved)
+    agent.path.write_bytes(b'{"version":' if damage == "truncated" else json.dumps(saved).encode())
+    again = GgmlAgent(tmp_path, agent.binding, agent.configs, "w16")
+    assert again.current == "w16" and again.requests == 0 and not again.memory
+    assert not again.trial and not again.rejected and not again.history
+    assert list(agent.path.parent.glob(agent.path.name + ".rejected-*"))
+    assert len(again.costs["w16"].p) == 4
+    again.observe_step(1, 0, 1000, .1)
+    assert again.learn() == 1
+
+
+@pytest.mark.parametrize("kind", ["link", "hardlink", "temporary", "directory"])
+def test_ggml_state_writes_use_private_files_and_never_redirect(tmp_path, kind):
+    target = tmp_path / "outside"
+    target.write_bytes(b"untouched")
+    target.chmod(0o600)
+    if kind == "directory":
+        folder = tmp_path / "elsewhere"
+        folder.mkdir(mode=0o700)
+        (tmp_path / "ggml-agent").symlink_to(folder)
+    agent = make_agent(tmp_path, light(120))
+    if kind != "directory":
+        agent.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if kind == "link":
+        agent.path.symlink_to(target)
+    elif kind == "hardlink":
+        os.link(target, agent.path)
+    elif kind == "temporary":
+        agent.path.with_suffix(".tmp").symlink_to(target)
+    agent.idle()
+    assert target.read_bytes() == b"untouched"
+    if kind == "temporary":
+        assert agent.path.stat().st_mode & 0o077 == 0
+    elif kind == "directory":
+        assert not list(folder.iterdir())
+    else:
+        assert agent.path.samefile(target)
+
+
+def test_trial_requires_its_recovery_point_to_be_written(tmp_path, monkeypatch):
+    from ironmule_product import learning_store
+
+    def full(*_):
+        raise OSError("no space")
+
+    agent = make_agent(tmp_path, heavy(200))
+    monkeypatch.setattr(learning_store, "write", full)
+    assert agent.idle() is None
+    assert agent.current == "w16" and agent.trial is agent.pending_switch is None
+    assert agent.save_error and agent.history[-1]["action"] == "stay"
 
 
 def test_decisions_are_microseconds():
@@ -170,6 +258,8 @@ def test_the_bridge_feeds_the_agent_and_switches_the_engine_between_runs(tmp_pat
     bridge._engine, bridge._tokenizer, bridge._eos = Engine(), Tokenizer(), (0,)
     bridge._gguf_sha256, bridge._speculate = "0" * 64, False
     bridge._run_lock, bridge._last_run, bridge._agent, bridge._stop = threading.Lock(), time.monotonic(), None, None
+    bridge._demand_lock = threading.Lock()
+    bridge._arrival_epoch = bridge._demand = 0
     bridge._gate = {"agent": {"configs": {"w16-fa": NARROW, "w32-fa-kv8": WIDE}, "incumbent": "w16-fa",
                               "root": str(tmp_path)}}
     bridge._stop = threading.Event()
@@ -180,9 +270,68 @@ def test_the_bridge_feeds_the_agent_and_switches_the_engine_between_runs(tmp_pat
     assert bridge._agent.requests == 60 and len(bridge._agent._steps) == 60
     bridge.generate_many([[3], [4]], [4, 4], hardware_probes=[True, False])
     assert bridge._agent.requests == 61 and len(bridge._agent._steps) == 62
+    assert bridge._arrival_epoch == 4 and not bridge._demand
+    bridge._last_run = 0
+    bridge._switch("w32-fa-kv8", idle_epoch=3)  # a completed arrival invalidates an older proposal
+    assert not bridge._engine.reconfigured
     bridge._switch("w32-fa-kv8")
     assert bridge._engine.reconfigured == [(32, {"flash_attn": True, "kv_q8": True})]
     assert bridge.counters()["ggml_agent"]["serving"] == "w32-fa-kv8"
+
+
+@pytest.mark.parametrize("failure", ["allocation", "width", "settings", "both"])
+def test_destructive_rebuild_recovers_or_stops_before_entering_a_closed_context(tmp_path, failure):
+    import threading
+
+    from ironmule_product.ggml_bridge import GgmlBridge
+
+    opened = []
+    bridge = GgmlBridge.__new__(GgmlBridge)
+    bridge._run_lock = threading.Lock()
+    bridge._gate = None
+    bridge._agent = make_agent(tmp_path, heavy(200))
+
+    class Engine:
+        gpu_layers, seqs, settings, valid = 0, 16, NARROW["settings"], True
+
+        def reconfigure(self, seqs, settings):
+            assert bridge._run_lock.locked()
+            opened.append(seqs)
+            self.valid = False  # the previous KV and context have already been released
+            if failure == "both" or (failure == "allocation" and seqs == 32):
+                raise MemoryError("not for the status API")
+            self.valid = True
+            self.seqs = 20 if seqs == 32 and failure == "width" else seqs
+            self.settings = {} if seqs == 32 and failure == "settings" else settings
+
+        def free_slots(self):
+            assert self.valid
+            return self.seqs
+
+        def run(self, jobs, admit):
+            assert self.valid
+            return jobs
+
+    bridge._engine = Engine()
+    candidate = bridge._agent.idle()
+    assert candidate == "w32-kv8"
+    if failure == "both":
+        with pytest.raises(RuntimeError, match="no verified"):
+            bridge._switch(candidate)
+        with pytest.raises(RuntimeError, match="no verified"):
+            bridge._run_jobs([], None)
+        with pytest.raises(RuntimeError, match="no verified"):
+            bridge.free_slots()
+    else:
+        bridge._switch(candidate)
+        assert bridge.free_slots() == 16 and bridge._run_jobs([1], None) == [1]
+        assert bridge._engine.settings == NARROW["settings"]
+    assert opened == [32, 16]
+    assert bridge._agent.trial is bridge._agent.pending_switch is None
+    assert bridge._agent.current == "w16" and "not for" not in str(bridge._agent.status())
+    restarted = make_agent(tmp_path, [])
+    assert restarted.current == "w16" and candidate in restarted.rejected
+    assert restarted.idle() is None and restarted.recovery["serving"] == "w16"
 
 
 def test_a_configuration_that_never_served_does_not_dream_its_prefill_free(tmp_path):

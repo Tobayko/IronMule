@@ -252,7 +252,11 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    measured once is never compared with one fitted on a busier live machine.
 3. *Traffic memory:* gap, prompt and answer length and the prompt tokens actually computed (after prefix reuse) of
    each finished request, no text; persisted per GGUF, machine, engine version and GPU offload in `ggml-agent/` of the
-   state directory.
+   state directory. Local authentication separates traffic hints from width decisions in
+   `ggml-agent/signed-v1/`. The agent can reuse traffic after recalibration, but the original incumbent,
+   pool size, context lengths, gate settings and calibration values must all match to resume a width.
+   A different calibration needs fresh arrivals. Legacy checkpoints stay on disk. A malformed checkpoint
+   is set aside before any fitted parameters are installed.
 4. *Dreaming:* after 3 s without a request, and only when new traffic came since the last dream, windows of 32
    recorded arrivals run through a simulation of continuous batching under every configuration's price, on the same
    windows. The agent compares the latest block with earlier nonoverlapping blocks by average prompt length, uncached
@@ -267,7 +271,8 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    The production controller uses its original 32-arrival simulation. [Diagnostic runner](../lab/portable_gpu/README.md#gguf-controller-decisions-during-load-changes)
 5. *Switch and guard:* a configuration replaces the incumbent when the 2.5 % bootstrap bound of its dreamed
    tokens-per-second gain is above 3 % and its mean first token is at most 2 % later. The context is rebuilt on the
-   loaded model in that idle spell (a request that arrives meanwhile waits for it, a few seconds at most). While the
+   loaded model in that idle spell. An arrival during the dream defers activation. Arrivals during the
+   rebuild wait for it. A persistent trial needs a recovery checkpoint before the switch. While the
    switch is on trial the live steps keep correcting its model. A re-dream that loses its gain triggers reversion
    and a cooldown of 512 requests for that candidate. An earlier guard compares actual worker throughput and mean
    time from admission to first token in busy windows with at least eight completions. It matches windows by
@@ -277,7 +282,10 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    early reversion, the restored incumbent must see 64 new completions in consecutive matching windows before a
    new trial. Arrivals in waves of fewer than eight accumulate toward a quiet-traffic trace, including single
    requests. If the mix keeps changing, the hold expires after 512 new completions; the next dream then uses the
-   post-rollback traffic. An interrupted rollback resumes at the incumbent.
+   post-rollback traffic. An interrupted rollback resumes at its saved target. A failed context build or
+   a mismatch in width, cache settings or pool triggers one rebuild of the previous safe configuration
+   under the same run lock. If that also fails, the worker refuses inference on the closed context.
+   Width trials never qualify a new performance generation.
 `/health` shows it under `ggml.agent` (what serves, the world models, the last decisions and why);
 `IRONMULE_GGML_AGENT=0` turns it off (SEQ1's choice then serves alone). Width switching requires `--agent on`, which `--placement auto` selects unless you specify `--agent off`.
 With `--agent on --gguf FILE` it is the agent;

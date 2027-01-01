@@ -36,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import random
 import statistics
 import threading
@@ -44,7 +45,9 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Iterable, NamedTuple, Sequence
 
-VERSION = 2  # 2: prefill anchored, computed prompt tokens in the traffic memory
+from ironmule_product import learning_store
+
+VERSION = 3  # authenticate decisions separately from portable traffic hints
 MEMORY = 4096  # recorded arrivals kept
 WINDOW = 32  # arrivals per dreamed window
 WINDOWS = 48  # dreamed windows per decision
@@ -106,6 +109,12 @@ class StepCost:
     def from_json(cls, data: dict[str, Any]) -> "StepCost":
         model = cls(data["theta"], data.get("spread", 1.0))
         model.p, model.n = [[float(v) for v in row] for row in data["p"]], int(data.get("n", 0))
+        if (len(model.theta) != FEATURES or len(model.p) != FEATURES or any(len(row) != FEATURES for row in model.p)
+                or not all(math.isfinite(x) for x in model.theta)
+                or not all(math.isfinite(x) for row in model.p for x in row)
+                or any(row[i] <= 0 for i, row in enumerate(model.p))
+                or model.n < 0 or not _positive_seconds(model.spread)):
+            raise ValueError("invalid step cost model")
         return model
 
     @classmethod
@@ -296,7 +305,17 @@ class GgmlAgent:
         if self.price_switches:
             state_key.append("priced-width-diagnostic-v1")
         key = hashlib.sha256(json.dumps(state_key, sort_keys=True).encode()).hexdigest()[:20]
-        self.path = Path(root) / "ggml-agent" / f"{key}.json" if root is not None else None
+        self.incumbent = incumbent
+        self.path = self._traffic_path = None
+        self._traffic_saved = 0
+        self.persistence = "disabled" if root is None else "new"
+        self.save_error = False
+        if root is not None:
+            folder = Path(root) / "ggml-agent" / learning_store.FOLDER
+            # A familiar name is not proof of the same width, pool, quality settings or calibration.
+            scope = hashlib.sha256(json.dumps([configs, shared_cap, incumbent], sort_keys=True).encode()).hexdigest()
+            self.path = folder / f"{key}-{scope[:20]}.json"
+            self._traffic_path = folder / f"traffic-{key}.json"
         self.costs = {name: StepCost.from_measurement(int(c["seqs"]), float(c["step_one"]), float(c["step_full"]),
                                                       float(c.get("prefill_per_1k", 0.0)), float(c.get("kv_per_1k", 0.0)))
                       for name, c in configs.items()}
@@ -323,9 +342,7 @@ class GgmlAgent:
         self.rejected: dict[str, int] = {}  # name -> request count at rejection
         self.requests = 0
         self.switch_seconds: dict[str, dict[str, float]] = {}
-        # The width plan's historical state key predates context-size and pool
-        # pricing. Keep learned traffic compatible, but never transfer rebuild
-        # timings to a different context shape or shared-pool allocation.
+        # A new scope may use old traffic as a hint only, without any serving or timing state.
         self.switch_scope = {"shared_cap": shared_cap, "configs": {
             name: [c["seqs"], c.get("seq_ctx", 2048), c.get("settings") or {}] for name, c in configs.items()}}
         self.history: list[dict[str, Any]] = []
@@ -462,6 +479,7 @@ class GgmlAgent:
             if mine["gain"] <= 0.0 or mine["ttft_ratio"] > TTFT_TOLERANCE:
                 self.rejected[self.current] = self.requests
                 decision.update(action="revert", to=back, reason="the live steps corrected the model; no gain left")
+                self.recovery = {"serving": back, "since": self.requests, "scope": None, "matching": 0}
                 self.trial = None
                 self.pending_switch = back
             elif self.requests - self.trial["since"] >= 2 * MIN_ARRIVALS:
@@ -527,6 +545,11 @@ class GgmlAgent:
             self.trial = {"from": self.current, "since": self.requests}
             self.pending_switch = best
         self._remember(decision)
+        if self.pending_switch is not None and self.save_error:
+            # A trial must not leave the last serving width without a durable way back.
+            self.pending_switch = self.trial = None
+            decision.pop("to", None)
+            decision.update(action="stay", reason="recovery checkpoint unavailable")
         return self.pending_switch
 
     def machine_factor(self, besides: str | None = None) -> float:
@@ -567,11 +590,22 @@ class GgmlAgent:
         self.current, self.pending_switch = name, None
         self._save()
 
+    def switch_failed(self, attempted: str, fallback: str) -> None:
+        """Record where to resume before the bridge retries a destructive rebuild."""
+        if attempted != fallback:
+            self.rejected[attempted] = self.requests
+        self.trial = self.pending_switch = None
+        self.recovery = {"serving": fallback, "since": self.requests, "scope": None, "matching": 0}
+        self._remember({"at": time.time(), "requests": self.requests, "action": "rebuild_failed",
+                        "attempted": attempted, "fallback": fallback, "reason": "context verification failed"})
+
     def status(self) -> dict[str, Any]:
         return {"version": VERSION, "serving": self.current, "configs": {k: {"seqs": v["seqs"],
                                                                            "settings": v.get("settings")}
                                                                        for k, v in self.configs.items()},
                 "price_switches": self.price_switches,
+                "persistence": self.persistence,
+                "save_error": self.save_error,
                 "observed_switch_s": {s: dict(v) for s, v in self.switch_seconds.items()},
                 "requests": self.requests, "live_windows": len(self.observations), "recovery": self.recovery, "trial": self.trial, "rejected": sorted(self.rejected),
                 "live_factor": {k: round(v, 4) for k, v in self.factors.items()}, "live_steps": dict(self.live),
@@ -588,52 +622,100 @@ class GgmlAgent:
     def _save(self) -> None:
         if self.path is None:
             return
-        state = {"version": VERSION, "binding": self.binding, "current": self.current, "rejected": self.rejected,
-                 "factors": self.factors, "live": self.live, "switch_seconds": self.switch_seconds, "switch_scope": self.switch_scope,
-                 "requests": self.requests, "memory": list(self.memory), "trial": self.trial,
-                 "recovery": self.recovery, "observations": list(self.observations), "costs": {k: c.to_json() for k, c in self.costs.items()}, "history": self.history[-20:]}
+        with self._lock:
+            traffic = {"version": VERSION, "binding": self.binding,
+                       "requests": self.requests, "memory": list(self.memory)}
+        state = {**traffic, "incumbent": self.incumbent, "current": self.current, "rejected": self.rejected,
+                 "factors": self.factors, "live": self.live, "switch_seconds": self.switch_seconds,
+                 "switch_scope": self.switch_scope, "trial": self.trial, "recovery": self.recovery,
+                 "observations": list(self.observations), "costs": {k: c.to_json() for k, c in self.costs.items()},
+                 "history": self.history[-20:]}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(state))
-            tmp.replace(self.path)
-        except OSError:
-            pass
+            learning_store.write(self.path, learning_store.seal(self.path, state))
+            self.save_error = False
+        except learning_store.ERRORS:
+            self.save_error = True
+            return
+        if self._traffic_saved != traffic["requests"]:
+            try:
+                learning_store.write(self._traffic_path, learning_store.seal(self._traffic_path, traffic))
+                self._traffic_saved = traffic["requests"]
+            except learning_store.ERRORS:
+                pass  # a scope hint is optional and contains no serving state
 
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
+            return
+        path = self.path if os.path.lexists(self.path) else self._traffic_path
+        if not os.path.lexists(path):
             return
         try:
-            state = json.loads(self.path.read_text())
-        except (OSError, ValueError):
+            state, _ = learning_store.verify(path, learning_store.read(path))
+            if state.get("version") != VERSION or state.get("binding") != self.binding:
+                raise ValueError("foreign width state")
+            requests, memory = state["requests"], state["memory"]
+            if (type(requests) is not int or requests < 0 or type(memory) is not list
+                    or len(memory) != min(requests, MEMORY)
+                    or any(type(row) is not list or len(row) != 4 or type(row[0]) not in (int, float)
+                           or not 0 <= row[0] < 1e15 or any(type(v) is not int or v < 0 for v in row[1:])
+                           for row in memory)):
+                raise ValueError("invalid width traffic")
+            if path == self.path:
+                self._restore_decisions(state)
+                self.persistence = "restored"
+            else:
+                # A changed pool or calibration starts at its own gated incumbent. Require
+                # post-restart traffic before it may propose a locally measured switch.
+                self.recovery = {"serving": self.incumbent, "since": requests, "scope": None, "matching": 0}
+                self.persistence = "traffic_only"
+        except (*learning_store.ERRORS, KeyError, IndexError, AttributeError):
+            learning_store.quarantine(path, time.time())
+            self.persistence = "rejected"
             return
-        if state.get("version") != VERSION or state.get("binding") != self.binding:
-            return  # another machine, model or engine: start fresh
-        self.memory.extend(tuple(row) for row in state.get("memory", []))
-        self.costs.update({k: StepCost.from_json(v) for k, v in state.get("costs", {}).items() if k in self.configs})
-        self.rejected = {k: int(v) for k, v in state.get("rejected", {}).items() if k in self.configs}
-        self.requests = int(state.get("requests", 0))
-        observed = state.get("switch_seconds")
-        if state.get("switch_scope") == self.switch_scope and isinstance(observed, dict):
-            for src, destinations in observed.items():
-                if src in self.configs and isinstance(destinations, dict):
-                    self.switch_seconds[src] = {dst: t for dst, t in destinations.items()
-                                                if dst in self.configs and _positive_seconds(t)}
-        self.factors.update({k: float(v) for k, v in state.get("factors", {}).items() if k in self.configs})
-        self.live.update({k: int(v) for k, v in state.get("live", {}).items() if k in self.configs})
-        self.history = list(state.get("history", []))
-        self.observations.extend(w for w in state.get("observations", []) if isinstance(w, dict)
-                                 and w.get("config") in self.configs and isinstance(w.get("scope"), list)
-                                 and isinstance(w.get("requests"), int)
-                                 and all(isinstance(w.get(k), (int, float)) and math.isfinite(w[k]) and w[k] > 0
-                                         for k in ("tok_s", "ttft")))
-        if state.get("current") in self.configs:  # resume what served, unless it was on a trial it had not passed
-            self.current = state["trial"]["from"] if state.get("trial") else state["current"]
-        recovery = state.get("recovery")
-        if isinstance(recovery, dict) and recovery.get("serving") in self.configs:
-            self.current = recovery["serving"]  # also safe when shutdown interrupted a physical rollback
-            self.recovery = {"serving": self.current, "since": int(recovery.get("since", self.requests)),
-                             "scope": None, "matching": 0}  # new matching windows; the original hold still expires
+        self.memory.extend(tuple(row) for row in memory)
+        self.requests = self._traffic_saved = requests
+
+    def _restore_decisions(self, state: dict[str, Any]) -> None:
+        """Stage a complete local state. A malformed tail must not leave a partial learned fit."""
+        current, recovery, trial = state["current"], state["recovery"], state["trial"]
+        if (state["switch_scope"] != self.switch_scope or state["incumbent"] != self.incumbent
+                or current not in self.configs or recovery is not None and trial is not None):
+            raise ValueError("invalid width binding")
+        if trial is not None:
+            current = trial["from"]  # no trial resumes serving without confirmation
+            if type(trial["since"]) is not int or not 0 <= trial["since"] <= state["requests"]:
+                raise ValueError("invalid trial start")
+        if recovery is not None:
+            current = recovery["serving"]  # the physical rollback may have been interrupted
+            since = recovery["since"]
+            if type(since) is not int or not 0 <= since <= state["requests"]:
+                raise ValueError("invalid rollback")
+            recovery = {"serving": current, "since": since, "scope": None, "matching": 0}
+        costs = {name: StepCost.from_json(data) for name, data in state["costs"].items()}
+        live, factors, rejected = state["live"], state["factors"], state["rejected"]
+        if (current not in self.configs or any(type(values) is not dict or values.keys() != self.configs.keys()
+                                              for values in (costs, factors, live))
+                or any(not _positive_seconds(f) for f in factors.values())
+                or any(type(n) is not int or n < 0 for n in live.values())
+                or any(k not in self.configs or type(n) is not int or not 0 <= n <= state["requests"]
+                       for k, n in rejected.items())):
+            raise ValueError("invalid width model")
+        prices = state["switch_seconds"]
+        if any(src not in self.configs or any(dst not in self.configs or not _positive_seconds(price)
+                                              for dst, price in targets.items()) for src, targets in prices.items()):
+            raise ValueError("invalid switch timings")
+        history, observations = state["history"], state["observations"]
+        if (type(history) is not list or len(history) > 20 or any(type(h) is not dict for h in history)
+                or type(observations) is not list or len(observations) > LIVE_WINDOWS
+                or any(w["config"] not in self.configs or type(w["scope"]) is not list
+                       or type(w["requests"]) is not int or not 0 <= w["requests"] <= state["requests"]
+                       or not _positive_seconds(w["tok_s"]) or type(w["ttft"]) not in (float, int)
+                       or not 0 <= w["ttft"] < 1e15 for w in observations)):
+            raise ValueError("invalid width history")
+        self.current, self.recovery, self.costs = current, recovery, costs
+        self.live, self.factors, self.rejected = live, factors, rejected
+        self.switch_seconds, self.history = prices, history
+        self.observations.extend(observations)
 
 
 def anchors_of(config: dict[str, Any]) -> list[tuple[int, int, int, float]]:
