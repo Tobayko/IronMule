@@ -196,13 +196,14 @@ def _agent(tmp_path, **kwargs):
     return Agent(tmp_path / "agent", BINDING, capacity=8, reference=REFERENCE, **kwargs)
 
 
-def _synthetic_replay(rows, texts=None, span=None):
+def _synthetic_replay(rows, texts=None, span=None, width=8):
     """Keep simulated arm costs, with consistent per-request counts and wall-clock spans."""
     for i, row in enumerate(rows):
         tokens = row["tokens"]
         row["itl_s"] = (row["e2e_s"] - row["ttft_s"]) / (tokens - 1) if tokens > 1 else None
         row["token_stream_sha256"] = live_watcher.stream_digest([i] * tokens, 24, tokens, "length")
-    return {"rows": rows, "texts": ["same"] * len(rows) if texts is None else texts,
+    dispatch = [[0, list(range(i, min(i + width, len(rows))))] for i in range(0, len(rows), width)]
+    return {"rows": rows, "texts": ["same"] * len(rows) if texts is None else texts, "dispatch": dispatch,
             "span_s": max(row["e2e_s"] for row in rows) if span is None else span}
 
 
@@ -241,7 +242,7 @@ def test_a_candidate_serves_only_after_it_wins_replayed_triplets_on_held_out_tra
         sjf = choose(len(trace), [], 0.0, 0)[2]
         cost = 8.0 if sjf else 10.0
         rows = [{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 4, "outcome": "ok"} for _ in trace]
-        return _synthetic_replay(rows)
+        return _synthetic_replay(rows, width=choose(len(trace), [], 0.0, 0)[0])
 
     for _ in range(ag.MIN_TRIPLETS):
         assert not agent.active
@@ -302,7 +303,8 @@ def _promote(agent, policy=None):
     for i in range(ag.MIN_TRIPLETS):
         order = live_watcher.order(i)
         digest = hashlib.sha256(f"held out {i}".encode()).hexdigest()
-        done = {k.lower(): agent_review.window(_review_result(range(ag.TRACE), 9. if k == "B" else 10.),
+        done = {k.lower(): agent_review.window(_review_result(range(ag.TRACE), 9. if k == "B" else 10.,
+                                                             width=2 if k == "B" else 8),
                                                 digest, ag.TRACE, ag.MAX_REPLAY_TOKENS) for k in order}
         triplets.append(agent._scored({**done, "order": order}, triplets))
     agent.candidate = {"policy": policy or ag.fixed_policy(2, True), "plan": {}, "since": 0.0,
@@ -584,7 +586,21 @@ def test_replay_runs_the_agents_order_and_teaches_the_world_model(tmp_path):
         assert result is not None and all(row["outcome"] == "ok" for row in result["rows"])
         # shortest output limit first: the two short requests ran together, then the two long ones
         assert backend.groups == [[2, 4], [32, 64]]
+        assert result["dispatch"] == [[0, [3, 1]], [0, [2, 0]]]
         assert agent.counters["replayed_groups"] == 2 and not agent.traffic  # replay never becomes traffic
+    finally:
+        service.close()
+
+
+def test_replay_records_only_the_gather_wait_that_actually_ran(tmp_path):
+    """A gather rule in the plan is not evidence that the worker had to wait."""
+    service, backend, _ = _service(tmp_path)
+    try:
+        trace = [(0., 10, 4), (.3, 10, 4), (.3, 10, 4)]
+        result = service._replay_window(trace, lambda *args: (2, 500, False), lambda: False)
+        assert backend.groups == [[4, 4], [4]]
+        assert result["dispatch"] == [[500, [0, 1]], [0, [2]]]
+        assert live_watcher.dispatch_digest(result["dispatch"], 3)
     finally:
         service.close()
 
@@ -1240,9 +1256,9 @@ def test_the_agents_two_path_setup_serves_through_the_learning_router(monkeypatc
 _REFERENCE = {"width": 8, "sjf": False, "gather_ms": 0}
 
 
-def _review_result(trace, cost):
+def _review_result(trace, cost, width=8):
     return _synthetic_replay([{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 64, "outcome": "ok"}
-                              for _ in trace])
+                              for _ in trace], width=width)
 
 
 def test_qualification_keeps_finding_windows_after_the_traffic_memory_drops_old_arrivals(tmp_path):
@@ -1606,7 +1622,7 @@ def test_ag8_a_candidate_that_ends_the_same_window_sooner_qualifies_and_one_that
         def replay(trace, choose, preempted):
             sjf = choose(len(trace), [], 0.0, 0)[2]
             rows = [{"ttft_s": firsts[sjf], "e2e_s": 2.0, "tokens": 4, "outcome": "ok"} for _ in trace]
-            return _synthetic_replay(rows, span=spans[sjf])
+            return _synthetic_replay(rows, span=spans[sjf], width=choose(len(trace), [], 0., 0)[0])
         for _ in range(ag.MIN_TRIPLETS):
             agent._qualify(replay, lambda: False)
         return agent

@@ -140,6 +140,7 @@ class Plant:
         """The same engine replaying a held-out trace on its own virtual timeline."""
         self.replays.append((len(trace), choose))
         t, admitted, waiting, rows, other = 0.0, 0, [], {}, False
+        dispatch = []
         items = [{"index": k, "arrive": off, "chars": c, "tokens": m} for k, (off, c, m) in enumerate(trace)]
         while admitted < len(items) or waiting:
             if preempted():
@@ -154,12 +155,15 @@ class Plant:
                                                                 max_tokens=w["tokens"])) for w in waiting[:8]]
             width, gather = choose(len(waiting), meta, 3.0, int(t * 1e9))
             other = other or (width, gather) != self.learner.actions[0]
+            applied = 0
             if gather and len(waiting) < width:
+                applied = gather
                 t += gather / 1000
                 while admitted < len(items) and items[admitted]["arrive"] <= t:
                     waiting.append(items[admitted])
                     admitted += 1
             group, waiting = waiting[:width], waiting[width:]
+            dispatch.append([applied, [g["index"] for g in group]])
             prefill, decode = self._cost(len(group), max(g["tokens"] for g in group))
             first = t + prefill
             t = first + decode
@@ -169,7 +173,7 @@ class Plant:
                                     "e2e_s": t - g["arrive"], "tokens": g["tokens"], "outcome": "ok"}
         wrong = self.wrong_outputs and other
         texts = [f"answer {k}" + ("!" if wrong else "") for k in range(len(items))]
-        return {"rows": [rows[k] for k in range(len(items))], "texts": texts, "span_s": t}
+        return {"rows": [rows[k] for k in range(len(items))], "texts": texts, "span_s": t, "dispatch": dispatch}
 
 
 def test_catalogue_keeps_the_reference_first_and_needs_a_grouping_path():
@@ -311,12 +315,30 @@ def _proof(learner):
         rows = [{"ttft_s": .25 * scale, "e2e_s": .75 * scale, "itl_s": .5 * scale,
                  "token_stream_sha256": hashlib.sha256(b"synthetic tokens").hexdigest(),
                  "outcome": "ok", "tokens": 2} for _ in range(16)]
-        observed = learner._window({"rows": rows, "texts": ["answer"] * 16, "span_s": scale})
+        width = 2 if scale == .7 else 8
+        dispatch = [[0, list(range(i, i + width))] for i in range(0, 16, width)]
+        observed = learner._window({"rows": rows, "texts": ["answer"] * 16, "span_s": scale, "dispatch": dispatch})
         return dict(observed, trace_sha256=hashlib.sha256(str(index).encode()).hexdigest())
 
     return [{"windows": {"A": window(i, 1.), "B": window(i, .7), "AA": window(i, 1.01)},
              "order": ["B", "A", "AA"] if i % 2 else ["A", "B", "AA"]}
             for i in range(learner._requirements()["pairs"])]
+
+
+@pytest.mark.parametrize("damage", ["identical", "missing", "one_control"])
+def test_live_review_refuses_timing_gains_with_no_distinct_dispatch(tmp_path, library, damage):
+    learner = _learner(tmp_path, library)
+    triplet = _proof(learner)[0]
+    arms = triplet["windows"]
+    if damage == "missing":
+        arms["B"].pop("dispatch_sha256", None)
+    elif damage == "one_control":
+        arms["AA"]["dispatch_sha256"] = arms["B"].get("dispatch_sha256")
+    else:
+        arms["B"]["dispatch_sha256"] = arms["A"].get("dispatch_sha256")
+    with pytest.raises(ValueError, match="dispatch|measurement"):
+        learner._check_triplet(arms, triplet["order"], [])
+    learner.close()
 
 
 def test_promotion_withdrawal_and_rollback_paths(tmp_path, library):

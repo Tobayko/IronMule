@@ -1346,6 +1346,9 @@ class Agent:
                                        min_requests=TRACE, max_requests=MAX_WINDOW, token_limit=MAX_REPLAY_TOKENS)
             if score != row:
                 raise ValueError("inconsistent group replay score")
+            dispatch = {k: w["dispatch_sha256"] for k, w in row["windows"].items()}
+            if dispatch["B"] in (dispatch["A"], dispatch["AA"]):
+                raise ValueError("no demonstrated change in dispatch")
             checked.append(score)
             if len(checked) in LOOKS:
                 verdict = judge(checked, objective=self.objective)

@@ -13,6 +13,12 @@ def _new(root):
                     reference={"width": 8, "sjf": False, "gather_ms": 0})
 
 
+@pytest.mark.parametrize("groups", [[[0, [0, 0]]], [[0, [0]]], [[0, [0, 2]]], [[0, [0, True]]],
+                                    [[0, [0, 1]], [1, []]], [[2001, [0, 1]]]])
+def test_dispatch_receipt_requires_complete_unique_membership(groups):
+    assert live_watcher.dispatch_digest(groups, 2) is None
+
+
 def _campaign(root):
     agent = _new(root)
     agent.traffic.extend([[10. * (i + 1), 24, False, 8, 8, None] for i in range(ag.TRACE * ag.MIN_TRIPLETS)])
@@ -25,7 +31,8 @@ def _run(agent, change=None, count=ag.MIN_TRIPLETS):
 
     def replay(trace, choose, _preempted):
         trial, offset = divmod(len(calls), 3)
-        name = "B" if choose(len(trace), [], 0., 0)[2] else ("AA" if offset == 2 else "A")
+        decision = choose(len(trace), [], 0., 0)
+        name = "B" if decision[2] else ("AA" if offset == 2 else "A")
         calls.append(name)
         first, end, span = (.46, 1.7, 8.) if name == "B" else (.5, 1.8, 10.)
         rows = [{"ttft_s": first, "e2e_s": end, "itl_s": (end - first) / 7, "tokens": 8, "outcome": "ok",
@@ -55,7 +62,9 @@ def _run(agent, change=None, count=ag.MIN_TRIPLETS):
             if name == "AA" and change == "stronger_control":
                 for row in rows:
                     row["ttft_s"] = .45
-        return {"rows": rows, "texts": texts, "span_s": span}
+        width = 8 if change == "unchanged_dispatch" else decision[0]
+        schedule = [[0, list(range(i, min(i + width, len(trace))))] for i in range(0, len(trace), width)]
+        return {"rows": rows, "texts": texts, "span_s": span, "dispatch": schedule}
 
     for _ in range(count):
         agent._qualify(replay, lambda: False)
@@ -64,7 +73,7 @@ def _run(agent, change=None, count=ag.MIN_TRIPLETS):
 
 @pytest.mark.parametrize("damage", ["different_ids", "token_inflation", "truncated", "missing_digest",
                                     "empty_answer", "no_span", "ttft_tail", "latency_tail", "rate",
-                                    "stronger_control"])
+                                    "stronger_control", "unchanged_dispatch"])
 def test_one_bad_window_cannot_hide_behind_a_mean_gain(tmp_path, damage):
     agent = _campaign(tmp_path)
     _run(agent, damage)
@@ -105,7 +114,9 @@ def test_audit_withdraws_only_when_two_controls_agree_and_the_policy_differs(tmp
         digest = live_watcher.stream_digest([int(changed == arm)] * 8, 24, 8, "length")
         rows = [{"ttft_s": .5, "e2e_s": 1.9, "itl_s": .2, "outcome": "ok",
                  "token_stream_sha256": digest, "tokens": 8} for _ in trace]
-        return {"rows": rows, "texts": ["same"] * len(rows), "span_s": 10.}
+        width = 2 if arm == "B" else 8
+        schedule = [[0, list(range(i, min(i + width, len(trace))))] for i in range(0, len(trace), width)]
+        return {"rows": rows, "texts": ["same"] * len(rows), "span_s": 10., "dispatch": schedule}
 
     agent._audit(replay, lambda: False)
     assert agent.active == (changed != "B")

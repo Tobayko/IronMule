@@ -229,7 +229,9 @@ def run(traces: int = 300, seed: int = 90_000, machine: str = "t4", drift_at: in
                  "itl_s": (m["end"] - m["first"]) / (m["tokens"] - 1) if m["tokens"] > 1 else None,
                  "token_stream_sha256": hashlib.sha256(f"simulation/{m['index']}/{m['tokens']}".encode()).hexdigest(),
                  "outcome": "ok"} for m in ordered]
-        return {"rows": rows, "texts": ["simulated"] * len(rows), "span_s": end - jobs[0]["arrive"]}
+        dispatch = [[0, [m["index"] for m in group]] for group in groups]
+        return {"rows": rows, "texts": ["simulated"] * len(rows), "span_s": end - jobs[0]["arrive"],
+                "dispatch": dispatch}
 
     windows, t, end = [], 0.0, -ag.QUIET_S
     next_arrival = [0.0]

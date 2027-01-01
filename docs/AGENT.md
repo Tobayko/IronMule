@@ -65,7 +65,9 @@ Four steps repeat while the server runs (`ironmule_product/agent.py`):
    12, 24, 48 and 96 triplets. The gain's lower bound must clear zero and the A/A floor.
    In throughput mode every window must also match or beat each control on output tokens
    and requests per second, mean inter-token time where available, and mean, median, p95
-   and maximum first-token and end-to-end time. At startup the agent reconstructs the
+   and maximum first-token and end-to-end time. In both modes every accepted trace
+   needs a change to the actual dispatch order, grouping or applied gather rule
+   against each control. At startup the agent reconstructs the
    scores and reruns the decision at each planned look before resuming a learned policy.
 4. **Serve and watch.** A qualified policy decides every group. Decision errors, failed live windows, a replay
    audit it loses, or the operator withdraw it. A withdrawn policy never serves again under that binding.

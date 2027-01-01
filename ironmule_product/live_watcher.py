@@ -47,6 +47,25 @@ def output_digest(rows, texts):
     return canonical_sha256([[text, r["tokens"], r["token_stream_sha256"]] for text, r in zip(texts, rows)])
 
 
+def dispatch_digest(groups, requests):
+    """Hash actual grouping, order and applied gather rules, without IDs or timer noise."""
+    if type(groups) is not list or not 1 <= len(groups) <= requests:
+        return None
+    seen = set()
+    for group in groups:
+        if type(group) is not list or len(group) != 2:
+            return None
+        gather, indices = group
+        if (type(gather) is not int or not 0 <= gather <= 2000
+                or type(indices) is not list or not 1 <= len(indices) <= 32):
+            return None
+        for index in indices:
+            if type(index) is not int or not 0 <= index < requests or index in seen:
+                return None
+            seen.add(index)
+    return canonical_sha256(groups) if len(seen) == requests else None
+
+
 def measure(result, weight, penalty):
     """Summarize a synthetic replay without retaining any answer or request text."""
     rows, texts, span = result["rows"], result["texts"], result["span_s"]
@@ -65,7 +84,8 @@ def measure(result, weight, penalty):
     out = {"cost": sum(costs) / max(n, 1), "requests": n, "failed": failed, "tokens": sum(tokens),
            "span_s": span, "mean_itl_s": statistics.fmean(itls) if itls else None,
            "tok_s": sum(tokens) / max(span, 1e-9), "requests_s": n / max(span, 1e-9),
-           "outputs_sha256": output_digest(rows, texts) if complete else None}
+           "outputs_sha256": output_digest(rows, texts) if complete else None,
+           "dispatch_sha256": dispatch_digest(result.get("dispatch"), n)}
     for key, values in (("ttft_s", ttfts), ("e2e_s", ends)):
         out["mean_" + key] = statistics.fmean(values) if values else None
         out["p50_" + key] = statistics.median(values) if values else None
@@ -74,9 +94,9 @@ def measure(result, weight, penalty):
 
 
 def _valid(row, requests, weight, *, token_limit=128):
-    if (type(row) is not dict or set(row) != {"trace_sha256", "outputs_sha256", "requests", "failed",
+    if (type(row) is not dict or set(row) != {"trace_sha256", "outputs_sha256", "dispatch_sha256", "requests", "failed",
                                                "tokens", "span_s", "cost", *LOWER, *HIGHER}
-            or not all(_digest(row[key]) for key in ("trace_sha256", "outputs_sha256"))
+            or not all(_digest(row[key]) for key in ("trace_sha256", "outputs_sha256", "dispatch_sha256"))
             or type(row["requests"]) is not int or row["requests"] != requests
             or type(row["failed"]) is not int or row["failed"] != 0
             or type(row["tokens"]) is not int or not requests <= row["tokens"] <= requests * token_limit):
@@ -105,6 +125,8 @@ def check(windows, sequence, previous, *, requests, weight, gain_bp):
         raise ValueError("unmatched or repeated trace")
     if len({(w["outputs_sha256"], w["tokens"]) for w in windows.values()}) != 1:
         raise ValueError("correctness")
+    if b["dispatch_sha256"] in (a["dispatch_sha256"], aa["dispatch_sha256"]):
+        raise ValueError("no demonstrated change in dispatch")
     improved = []
     for key in (*LOWER, *HIGHER):
         if key == "mean_itl_s" and all(w[key] is None for w in windows.values()):

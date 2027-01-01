@@ -199,7 +199,10 @@ measurements, identical output digests and token counts, and zero failed request
 the three arms. Each local replay includes every emitted token ID in the digest, even
 when a token produced no visible text. The digest also covers the visible answer,
 prompt and completion counts, request order and stop reason. Missing token frames
-make the window ineligible. Only the digests and timing summaries survive the replay.
+make the window ineligible. A second digest covers actual groups in order and the gather
+rules that ran, using request positions within the window. It excludes elapsed time.
+B must change dispatch from both controls to earn credit. Only the digests and timing
+summaries survive the replay.
 For each trace, B must meet the better baseline on mean, median and p95
 first-token and end-to-end time, mean inter-token time when available, tokens per second,
 and requests per second. It must exceed the gain threshold on at least one of those metrics

@@ -106,6 +106,7 @@ CONTRACT = {
                       "holdout": "arrivals recorded after the candidate froze",
                       "cost": "mean per request of e2e + ttft_weight x ttft + penalty x failed",
                       "correct": "matched text, token ids, prompt and completion counts, finish reason in all arms",
+                      "dispatch": "ordered group membership or applied gather must differ from each control",
                       "replay_s_per_hour": 600, "start_after_idle_s": 5.0},
     "compare": {"holdout_traces": 4, "selection": "one window per fixed catalogue action on the last trace "
                 "recorded before the request", "queue_rule": "width 1 alone, else min(4, capacity); no gather",

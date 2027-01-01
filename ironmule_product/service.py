@@ -1052,6 +1052,8 @@ class ProductService:
                              replay_token_ids=[])
                     for index, row in enumerate(trace)]
         texts: dict[str, list[str]] = {item.request.request_id: [] for item in sessions}
+        ordinals = {id(item): i for i, item in enumerate(sessions)}
+        dispatch = []
         stop, aborted = threading.Event(), threading.Event()
         window = self._replay_windows = getattr(self, "_replay_windows", 0) + 1
         state = {"id": window, "phase": "prestart", "group": set(), "cancel_ns": None, "end_ns": None,
@@ -1138,13 +1140,18 @@ class ProductService:
                                                    recorded(item) if now - item.submitted_ns <= SJF_AGE_S * 1e9
                                                    else 0, item.submitted_ns))
                 until = time.monotonic_ns() + gather_ms * 1_000_000
+                applied_gather = 0
                 while (len(waiting) < width and admitted < len(sessions) and time.monotonic_ns() < until
                        and not aborted.is_set()):
-                    aborted.wait(0.002)
+                    wait_ns = min(until, due[admitted]) - time.monotonic_ns()
+                    if wait_ns > 0:
+                        applied_gather = gather_ms
+                        aborted.wait(wait_ns / 1e9)
                     admit()
                 if aborted.is_set():
                     break
                 group, waiting[:] = waiting[:width], waiting[width:]
+                dispatch.append([applied_gather, [ordinals[id(item)] for item in group]])
                 for item in group:
                     item.dispatched_ns = time.monotonic_ns()
                     item.width = len(group)
@@ -1196,7 +1203,7 @@ class ProductService:
                                                       item.tokens, item.replay_finish),
                  "outcome": item.outcome} for item in sessions]
         return {"rows": rows, "texts": ["".join(texts[item.request.request_id]) for item in sessions],
-                "span_s": (end - start) / 1e9}
+                "span_s": (end - start) / 1e9, "dispatch": dispatch}
 
     def _record_preemption(self, session: _Session) -> None:
         """RSI3-LIVE (d): how long a real request that arrived during replay waited for it."""
