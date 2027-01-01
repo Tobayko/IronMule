@@ -7,6 +7,13 @@ experiments used different models, workloads, hosts and builds. Each percentage
 belongs to the controls in its own study. A later offline result cannot qualify
 an earlier deployment on a different device.
 
+## 1 January 2027
+
+The [new CPU and offline CUDA studies](HYBRID_STUDY.md) found fewer
+decode calls on 0.8B and fewer logical expert tiles on archived 35B
+routing data. The CPU trials still lost first-token latency. The CUDA
+code awaits execution on a real device. G1 and vLLM results are unchanged.
+
 ## 30 December 2026
 
 ### Why the A40 comparison was rejected

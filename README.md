@@ -20,6 +20,8 @@
 
 **New in 0.2.0** — Build the [GGUF backend](docs/HTTP.md#from-the-installed-command) directly from the installed Linux command. See startup progress in your terminal, follow requests in the [live monitor](docs/HTTP.md#live-dashboard) and let the [optional scheduler](docs/LIVE_LEARNING.md#start-it) learn across restarts.
 
+**On main** — The command-line Autopilot now pauses idle training when requests arrive or a full pass yields no new comparisons. The [latest CPU and CUDA experiments](docs/HYBRID_STUDY.md) stay off the serving path.
+
 ## How much faster?
 
 **G1 lab result · Qwen3.5-35B-A3B Q4_K_M · one RTX A6000 · 18 mixed requests**
@@ -95,7 +97,7 @@ The scheduler can test how many prompts to process together and track how long e
 
 [Dream](docs/CUDA_DREAM.md) is a separate Linux GPU experiment. It identifies bottlenecks, generates CUDA variants and tests them in isolation. An independent Watcher checks answers, throughput and latency against the last qualified version. If a trial fails, the previous version stays in place. Each machine needs its own test.
 
-The [latest CUDA variant](docs/MEASUREMENT_HISTORY.md#what-the-cuda-replay-checked) compiled for SM86 and matched the reference in CPU replay. Its speed on the GPU is still unknown.
+The [latest CUDA experiment](docs/HYBRID_STUDY.md#fewer-expert-tiles) combines work for the same expert. The code compiled for SM86 and passed CPU checks on how it groups work and reads inputs. GPU correctness and speed still need measurement.
 
 [Local memory](docs/EXPERIENCE.md) · [Qualification and rollback](docs/GENERATIONS.md) · [Performance model](docs/PERFORMANCE_MODEL.md) · [Kernel profiling](docs/KERNEL_PROFILE.md)
 

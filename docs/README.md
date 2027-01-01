@@ -11,6 +11,7 @@
   result in [BACKLOG.md](BACKLOG.md) under AG1 and AG2, `--agent on` in [HTTP.md](HTTP.md#routes), and its limits in
   [LIMITS.md](LIMITS.md).
 - [BENCHMARKS.md](BENCHMARKS.md) — measured throughput by model, device and mode.
+- [HYBRID_STUDY.md](HYBRID_STUDY.md) — CPU trials, rejected changes, CUDA builds and replay instructions for the next 35B check.
 - [HTTP.md](HTTP.md) — the OpenAI-compatible server: routes, auth, limits.
 - [RUNTIME.md](RUNTIME.md) — the Python `Runtime`/`Engine` API and execution plans.
 - [LIMITS.md](LIMITS.md) — what is and is not qualified, and why.

@@ -16979,3 +16979,39 @@ capacity produces the same 42 GiB planning ceiling at all six starts.
 Replaying the old calibration selects five shapes and 7,139,901,440 bytes
 of copies. The [calculation](../lab/portable_gpu/paired_drift.py) predicts
 a stable selection. It cannot establish that selection's throughput.
+
+## 2027-01-01 · Hybrid state and first-token latency
+
+On AMD EPYC 9V74 with Qwen3.5-0.8B Q4_K_M, target-verified continuation
+and cold prefix sharing cut calls from 1,250 to 602 in the second panel.
+The three arms agreed on tokens in 20/20 comparisons but grades were
+618/648 including ablations. First-token latency regressed in 14/20.
+Skipping unreachable snapshots passed 112/112 grades and preserved
+98 logit vectors on four graphs. It lost both 55 + 55 orders. The
+[study and replays](HYBRID_STUDY.md) include all controls, misses,
+host contention and the separate learning journal. No activation.
+
+## 2027-01-01 · Folded expert tiles
+
+On the same CPU, archived Qwen3.5-35B-A3B Q4_K_M router counts gave
+3,157 → 2,560 nonempty tiles for serial 149-token calls. Four scheduling
+models favored the final layout or tied. Three further models yielded
+176 losses. NVCC compiled SM86 objects. Host checks covered 6,873,408
+positions and detected three deliberate faults. The [device check](HYBRID_STUDY.md#what-must-happen-on-the-actual-device)
+is outstanding. A separate 371-file worker rehearsal verified imports,
+the independent receiver and a synthetic planner restart. Zero GPU runs.
+
+The [next writer](HYBRID_STUDY.md#keeping-the-original-slots) kept the
+original slots and reduced 55 + 55 work from 4,924 to 4,454 tiles.
+It lost zero of 31,920 fixed-order cache simulations. Changing the
+traversal in one synthetic example produced 112 more misses.
+The [host guard](HYBRID_STUDY.md#would-the-host-select-this-code)
+selected 248 of 512 lengths and rejected 10,416 corrupt inputs.
+Check real dispatch, residency and scheduling before drawing a
+conclusion about time.
+
+The [two-client sensitivity analysis](HYBRID_STUDY.md#would-this-be-enough-for-the-two-client-veto)
+used all 168 archived copy pairs. Even assigning the entire first-token
+window to tile-proportional work leaves a 14.33 ms completion excess
+in the latest split wave with the pooled conservative ratio. This
+calculation assumes zero overhead and unchanged downstream work.

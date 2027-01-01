@@ -13,6 +13,18 @@ Running a normal server does not start compilers or GPU trials. Live
 scheduling and CUDA Dream share the [experience journal](EXPERIENCE.md)
 format but have separate qualification scopes.
 
+The [January CPU journal](HYBRID_STUDY.md#replay-the-evidence) replays
+rejections and forecasts in its own research domain. It cannot change
+the champion. The isolated live worker now stages the learning modules
+alongside the runtime and checks their identities against a separate
+receiver manifest. An incomplete staging archive stops before a trial.
+The [CPU preflight](../lab/portable_gpu/results/live-worker-20270101.json)
+bound 371 files, including 21 sources for learning and performance
+accounting. Changing Autopilot invalidated the earlier archive as
+expected. Rebuilding with just that file and the matching inventory
+changed reproduced the new digest. The planner restart was synthetic.
+It grants no device trial.
+
 ## Run and resume
 
 Use the model, toolchain, Rust planner and environment exports in

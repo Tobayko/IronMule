@@ -39,6 +39,12 @@ slot, route, token and stop receipts before interpreting time differences.
 
 ## What prior measurements constrain
 
+The [0.8B experiment](HYBRID_STUDY.md#does-reducing-decode-work-help-the-first-token)
+recomputes each latency statistic from the request intervals after
+removing a class of work. The candidate kept all 14 first-token losses
+on its second panel even with zero decode cost. Keep this bound specific
+to that CPU, model, intervention and measured batch structure.
+
 - [Two CPU HTTP streams](LAB.md#2026-12-26--two-http-streams-from-arrival-to-completion)
   on Qwen3.5-0.8B Q4_K_M showed a median service queue wait of 0.189 ms
   for the 26-token prompt. Processing the 55-token prompt overlapped

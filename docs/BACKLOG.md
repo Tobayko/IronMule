@@ -1042,6 +1042,255 @@ llama.cpp's flash attention, gate ratio 1.00001; end to end 1.19x-1.75x the bett
 long system prompt (LAB.md, KV1 and FA1). Open: an AMX-BF16 or AVX512-FP16 variant, prefill with blocks of queries,
 other families' head layouts on hardware (Gemma 3, Llama 3.2, Mistral checked on this CPU, LAB.md).
 
+### January decisions and remaining device check
+
+[Results and frozen evidence](HYBRID_STUDY.md) for the experiments below.
+The host trials stopped on latency or accuracy. The combined expert
+consumer passed the offline address checks. Three additional queue
+models exposed 176 adverse cases, so keep placement experimental. Require
+launch receipts on the actual 149-row path, device numerics and timings
+including the producer before comparing whole services. A 298-row
+joint call would skip this intervention. Preserve the existing fallback.
+
+### Recurrent prompt lookup (2027-01-01, isolated experiment)
+
+The hybrid engine normally disables speculation because a rejected suffix would
+change its recurrent state. The pinned 0.3.38 binding exposes per-sequence
+snapshots. Test a bounded rectangle of continuations from each request's own
+history, verify every position with the target, then rewind only rejected input
+rows. Measure the extra state, time to first token and complete request time
+alongside the number of decode calls. Include mismatched predictions, mixed
+lengths, late joins, cancellation and reuse of a just-released slot.
+
+Stop on a missing snapshot, bad position, changed token or stop reason. Drop
+the candidate if either control reveals a regression. Keep the product default
+unchanged. A smaller decode count alone cannot qualify this experiment.
+
+### Cold prefix fan-out (2027-01-01, isolated experiment)
+
+V98 split one pair at a time. Its full copy failed to beat control drift
+consistently. Test one source for several adjacent pairs already admitted
+in the same step. Keep the original suffix rectangles, reject nonempty
+slots and count pending native copies inside the next decode. Contrast
+unchanged execution, separately computed prefixes and a single source.
+Check the full response including stop, first token, memory and the next
+occupant of each slot. Crossing a request wave, a changed greedy answer,
+an unverified copy or a regression against either control rules out use.
+
+The predeclared transfer plan is `f4e8caeed6f6ea772ec7dfb7384046b2c0f55f35d7b2ecd03df84ec22387b04d`.
+Allow 0.6 CPU wall hours, cap at 55 minutes, zero rented GPU hours. Use
+two new workload seeds, a fresh context per arm and 16 cold split slots on
+the 0.8B fixture. For ten loads per order run A, B, AA then B, A, AA.
+After each whole triplet use five fixed loads for C (cursor alone) and D
+(same cuts as B but recompute the prefixes), reversing C and D on the
+second seed. Do not select or repeat a favorable comparison. The input
+penalties of 12 rows per launch and 3 per copy are hypotheses. Test for
+lower work and latency, including the first token. Verify delivery clocks,
+all token IDs and stop reasons, grading, native shapes, counters and input
+regions. A synthetic match or a lower call count earns no release credit.
+
+The cursor and this transfer study were designed after observing a missed
+continuation on the first blind split. The learning analysis of that split
+is post hoc. Freeze the resulting 84-axis forecast before running the new
+transfer panel. Score every axis against the stronger control, alongside
+the zero-change and other registered priors. A single held panel on the
+same CPU cannot establish a learning or hardware-transfer advantage.
+
+### Eliminate unreachable recurrent writes (2027-01-01, isolated experiment)
+
+In the pinned hybrid implementation, a one-token update or a microbatch
+longer than the rewind window plus one leaves zero legal partial rewinds.
+Generate independent changes to the convolution and gated delta net writers.
+Keep the final state and every reachable checkpoint. Stop before timing on
+any changed full logit vector, incorrect post-rewind continuation, missing
+dispatch witness or foreign binary. Count logical state output separately
+from allocated memory, physical traffic and wall time.
+
+Predeclare two CPU threads, four cold slots, two fresh seeds, separate
+processes and a 1,800 second wall limit. A and AA use the original graph
+with two rollback positions, B changes both writers. Run A B AA then B A AA
+on 55+55, 55+26, four 55s and the longer copy pair. Follow each triplet
+with the two single changes on the short shapes in opposite orders, then
+the graph without speculation on all four. Keep all measurements. Compare
+quality, IDs, stop reasons, timings and memory with both controls and the
+ordinary reference. Any regression blocks adoption. No GPU or service vote.
+
+### Place each expert's tail beside its tiles (2027-01-01, offline CUDA)
+
+The A6000 trace identifies fused Q4_K as a substantial part of prompt work.
+Investigate a different producer for its existing grid. At each expert, add
+the number of preceding experts to the seam index, including on the last
+write. This should bring repeated reads of the same slab of weights closer
+together without another launch, counter, sort, extra slot or new reduction.
+
+Use the older 55+55 histograms and first 117 archived 149+149 label maps for
+discovery. Retain the subsequent 159 layer histograms and 117 label maps for
+evaluation, with the original split. All maps predate this hypothesis. Treat
+only null as an empty label. Check both table widths and every eligible row
+count with boundary, randomized and concentrated assignments. Prove complete,
+exclusive coverage and test the actual generated scalar writes under address
+and undefined behavior sanitizers. Reject any changed destination, tile or
+ineligible dispatch. Compile both sides for SM86 only in isolation.
+
+Before any GPU consideration, require fewer logical weight misses on each
+ordinary discovery set and evaluation set in a sequential least-recently-used
+model with 16 and 40 weight slabs. Report reverse and row-first traversal,
+concentrated controls and capacity sensitivity even if unfavorable. A slowdown
+in any tested traversal requires review. This model cannot establish CTA
+issue order, cache residency, actual traffic or latency. Keep the candidate
+out of serving until tested on silicon against two independent controls.
+
+The initial placement lost in the interleaved stress test. Follow up only
+on the order of inactive descriptors. Synthesize bounded local swaps for
+one or two seam writes with an empty final slot. Changing the relative order
+of live tiles, or the boundaries within any tile, is forbidden. Freeze from
+the discovery maps alone. Minimize the number of worsening interleaved
+map/capacity comparisons against stock, then the total excess slab loads,
+then all such loads and description size. Archive evaluation is post hoc.
+Test a fresh synthetic suite at 2, 26, 55, 81, 110, 149, 211, 256, 257, 298,
+367 and 512 rows, with uniform, concentrated and skewed top-eight routes
+at four deterministic seeds each. No retries on a loss. A gain in this
+proxy cannot authorize a launch. Retain the five capacities and four
+traversals including the stress control.
+
+### Fold two narrow expert tiles before loading weights (2027-01-01)
+
+The previous placement still lost under some traversal assumptions. Change
+the number of times a weight slab is requested. In a private SM86 build
+only, use the existing sixteen-column assignment instead of eight on
+eligible fused Q4_K calls with 9 through 256 input rows. At most eight
+rows cannot repeat a tile. Select an eight-column computation when no
+more than eight columns are live, and a sixteen-column computation
+otherwise. Keep both controls with the original eight-column grid.
+Include a wide-only ablation to separate the cost of padded arithmetic.
+Leave all existing sixteen-column calls alone.
+
+Predeclare logical work counts only. Compare the pinned serial 149, 55
+and 26 inputs from V88 with their actual grouped counterparts, using
+the first three layers and counting repeated inputs separately from
+independent examples. A divided histogram is not a serial observation.
+Use V478 and V571 to inspect coverage. Check V661 without fitting to it.
+Require unchanged expert, activation and destination for every column,
+unchanged padded arithmetic against J8 and no increase in logical weight
+reads, a strict reduction on the 149-row serial group and the 55+55
+group, and no new allocation of device workspace in total. Report lost
+parallelism, the four traversal assumptions and cold-cache sensitivity
+even on a loss. Check the original producer and new dispatch under
+sanitizers and compile the actual guarded CUDA unit offline. Stop on any
+incorrect result. CPU limit 45 minutes, zero device hours. Before
+adoption require numerical checks on target, device and whole-model
+tests in both orders. An offline count cannot advance a generation.
+
+For a separate post hoc prediction test use the first 18 ordinary V571
+calls for training. Predict the change in active blocks for all 20 V661
+calls before reading their layer counts for scoring. Preserve splits,
+incoming KV lengths and decode tags. Compare the existing per-layer
+expert model with uniform routing, nearest same-phase width, no change,
+a fixed training median and the previous dispatch. Compare one and four
+inspections of the same panel, using the same operation counts and
+including a random order, a fixed sweep and a cold search. Report
+prediction errors and ties. No throughput label, device budget, serving
+decision or new hardware can be inferred from this replay.
+
+The folded grid with the original placement lost 69 of 7,560 cache
+scenarios. Cross the grid change with the already frozen placement
+rules. Keep J16 and ineligible requests unchanged. Compare the original,
+placement alone, folding alone and both changes. Include plain adjacency
+and the frozen empty-slot rule, with no new training. Check all 378
+archived count maps and new synthetic top-eight maps for lengths
+9, 11, 17, 25, 48, 74, 125, 149, 151, 197, 225, 249, 255, 256, 257,
+with uniform, concentrated and skewed assignments at seeds 82037,
+82051, 82073 and 82099. Reject a layout recommendation on any remaining
+modeled regression, address change, unexpected code change, spill or
+increase in total workspace. These are post hoc checks. A zero count
+cannot establish GPU speed or authorize a service change.
+
+### Preserve the queue of a merged expert (2027-01-01)
+
+The ten residual losses above were all under the even/odd traversal.
+Each expert already owns enough J8 slots for one idle slot between
+successive J16 tiles. Reuse that space, fuse each pair of occupied
+descriptors and assign zero work to its donor. Keep exactly the stock
+grid, scatter indices and global scratch sizes. Test the original
+four traversal models and five capacities, the 378 historical count
+maps and 180 stress maps, plus 120 unseen synthetic maps at lengths
+10, 13, 30, 59, 91, 123, 157, 176, 214, 254 and seeds 96821, 96851,
+96857, 96893. Compare address sets, arithmetic widths, empty slots,
+resource costs and every generated index under sanitizers. Require
+an identical consumer binary and no losses on the four models. Probe
+3, 4 and 8 different queues separately as a challenge to the two-queue
+assumption. Keep unfavorable results. Offline budget 15 CPU minutes,
+zero device hours. Stop before any live use. The placement cannot
+guarantee physical block order or useful cache residency.
+
+For the unchanged consumer, check all 256 simulated threads, both
+activation copies, all 16 K positions, all live widths and empty
+tiles. Include the last legal column with no readable input padding.
+Compare two scalar integer dot products at fixed synthetic scales for
+the selected up and gate rows. Require rejection of a wrong stride,
+an inverted width split and a missing mask. Inspect the emitted
+instructions for both widths. These checks do not execute device
+arithmetic, shared barriers or SwiGLU. Keep the candidate isolated.
+
+### Preserve the original index of every survivor (2027-01-01)
+
+The alternating layout still lost 176 cold LRU cases after changing
+the number of queues. Test a new rule derived from two constraints.
+An expert that loses a reference retains exactly one per weight slab.
+No other reference moves. Keep both seam and tail addresses of the
+upstream writer. For a fixed traversal of those addresses the reference
+stream can only lose entries. An unchanged expert's reuse distance
+cannot increase. A collapsed expert has one compulsory miss, which it
+already had on a cold cache. Changing the traversal between arms,
+preexisting residency and competition for other resources remain open.
+
+Generate and sanitize the new producer using the unchanged consumer.
+Require an identical consumer image. Test all 678 previous maps, plus
+120 new synthetic maps at 12, 21, 43, 61, 93, 138, 158, 194, 215 and
+248 rows with three distributions and seeds 97151, 97157, 97159 and
+97169. Check all seven traversals, five capacities and one shuffled
+block order per map. Compare the work given up relative to full folding.
+Require strictly fewer logical reads on both primary groups and no
+increase in modeled misses in any fixed order. Deliberately change the
+order between arms in a separate counterexample. Stop on any wrong
+address, missing word, new spill, missing fallback or unverifiable
+dispatch. Bound offline work to 20 minutes with zero rented GPU time.
+Do not treat a model result as an instruction to deploy.
+
+Check reachability separately. Compile the actual host-side width
+selector, SM86 configuration table and subset dispatch guard in a
+CPU harness. Use synthetic tensor and device metadata. Check all
+1–512 input lengths, selected shape and device faults, grid size,
+stride arithmetic and failures after selection. Reject an unexpected
+dispatch or a silent return on a corrupt launch argument. No device,
+model or HTTP execution is implied. Budget 12 CPU minutes.
+
+The [isolated checks](HYBRID_STUDY.md#keeping-the-original-slots) passed
+for this narrow rule. All 31,920 cold, fixed-order comparisons tied or
+improved. Changing the traversal produced a counterexample. The host
+selector accepted 9 through 256 rows in the fixture, and all six late
+faults aborted. Keep the candidate outside serving. Require confirmation
+of real dispatch, exact arithmetic and scatter, and a reduction in time
+including the producer before proposing a full service comparison.
+
+### Would fewer tiles have been enough on the split 149 pairs?
+
+Post hoc check using the known vetoes. Recompute the first-content and
+completion gaps against the two controls independently for every copy
+pair in both orders. Treat the whole interval up to the later first
+token as available exactly once, with free propagation to both finishes.
+Use tile proportionality as a sensitivity assumption. Compare the pooled
+count ratio and all four individual three-layer excerpts for both writers.
+Keep joint 298-row calls outside the new dispatch. If the required share
+exceeds one, look for a second mechanism or a different scaling law.
+No new timing or hardware qualification. Limit to five CPU minutes.
+
+The [replay](HYBRID_STUDY.md#would-this-be-enough-for-the-two-client-veto)
+left a completion excess in both split waves under either pooled ratio.
+One of four individual full-fold scenarios crossed zero on the latest
+wave. Retain the uncertainty. Prioritize a matched trace of readiness
+and post-first-token work before scaling up a prefill-only experiment.
+
 ### MG2 — The ggml engine on GPUs, one or many (2026-11-13; first numbers 2026-11-14)
 
 GPU offload, split modes and one engine per GPU (`--gpus all --gguf`). `lab/mg2/kaggle_gpu.py` measures it on a Kaggle
@@ -1186,6 +1435,16 @@ history has it.
 | MOLE1 | An MCP comparison for a package that is not in this repository | Dropped |
 
 ## Tier 0 — measured and rejected. Re-open only under the rule below.
+
+- **2027-01-01, recurrent lookup, sharing and snapshot elision**.
+  The second CPU panel lost first-token latency in 14 of 20 comparisons.
+  Both 55 + 55 trials of the smaller graph lost to a snapshot control.
+  Require a mechanism that reduces measured work before the first
+  response without adding unavailable rewind states. [Receipts](HYBRID_STUDY.md)
+- **2027-01-01, automatic selection by logical expert counts**.
+  The learned forecast tied nearest width on both search budgets.
+  Require independent device outcomes and an advantage at the same
+  cost before using it as a decision rule. [Replay](HYBRID_STUDY.md#fewer-expert-tiles)
 
 - **V121–V124, 2026-12-27, isolated expert cost model**.
   Both 110-row errors exceeded the raw tile rule on the held-out
