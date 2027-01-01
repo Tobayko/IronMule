@@ -1,6 +1,7 @@
 """Real isolation and failure checks for the optional Linux CPU worker."""
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from lab.portable_gpu.dream_inner105_sandbox import run
+from lab.portable_gpu.dream_reap115 import collector
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or not Path("/usr/bin/bwrap").exists(),
@@ -84,22 +86,41 @@ def test_refuse_dangerous_inputs(tmp_path):
 
 
 def test_errors_and_timeout_terminate_descendants(tmp_path):
-    with pytest.raises(subprocess.CalledProcessError) as exc:
-        run(["sh", "-c", "echo failed >&2; exit 17"], {})
+    # A nested bwrap monitor can leave its PID namespace init for the
+    # outer process to reap. Give each deliberate failure its own owner,
+    # never the pytest worker (which may have unrelated threads).
+    subprocess.run(
+        [sys.executable, "-B", "-c",
+         "import runpy,sys,pathlib; runpy.run_path(sys.argv[1])['_exercise_failures'](pathlib.Path(sys.argv[2]))",
+         str(Path(__file__).resolve()), str(tmp_path)],
+        check=True, timeout=20, cwd=Path(__file__).resolve().parents[2],
+        env={"PATH": os.defpath},
+    )
+
+
+def _exercise_failures(tmp_path):
+    with collector() as failed:
+        with pytest.raises(subprocess.CalledProcessError) as exc:
+            run(["sh", "-c", "echo failed >&2; exit 17"], {})
     assert exc.value.returncode == 17 and exc.value.stderr == b"failed\n"
+    # The monitor already delivered the exact exit and stderr above.
+    # --die-with-parent can kill its exiting namespace init before reap.
+    assert failed in ([], [17], [-signal.SIGKILL]), failed
     out = tmp_path / "out"
     out.mkdir(mode=0o700)
-    with pytest.raises(subprocess.TimeoutExpired):
-        run(
-            [
-                "sh",
-                "-c",
-                "echo start >/out/start; (sleep 1; echo escaped >/out/late) & wait",
-            ],
-            {},
-            out,
-            timeout=0.5,
-        )
+    with collector() as timed_out:
+        with pytest.raises(subprocess.TimeoutExpired):
+            run(
+                [
+                    "sh",
+                    "-c",
+                    "echo start >/out/start; (sleep 1; echo escaped >/out/late) & wait",
+                ],
+                {},
+                out,
+                timeout=0.5,
+            )
+    assert timed_out in ([], [-signal.SIGKILL]), timed_out
     assert (out / "start").exists()
     time.sleep(0.7)
     assert not (out / "late").exists()
