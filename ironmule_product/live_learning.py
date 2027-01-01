@@ -395,6 +395,10 @@ class LiveLearning:
         self._last_save_ns = clock_ns()
         self._pending: dict[str, Any] | None = None
         self._save_lock = threading.Lock()
+        # A review may finish while our own background writer is committing.
+        # Serialize just the local receipt exchanges, never take _lock in the writer.
+        self._receipt_lock = threading.Lock()
+        self._receipt = None
         self._save_job: tuple | None = None
         self._writer: threading.Thread | None = None
         self.save_error: str | None = None
@@ -616,8 +620,15 @@ class LiveLearning:
         self.handle = self.twin = self.bandit = None
 
     def _restore(self) -> None:
+        with learning_store.checkpoint_lock(self.path):
+            self._restore_locked()
+            if self._receipt:
+                self._receipt.restore_usage(self.counters, restored=self.restored)
+
+    def _restore_locked(self) -> None:
         errors = (*learning_store.ERRORS, KeyError, AttributeError)
         try:
+            self._receipt = learning_store.current_receipt(self.path)
             self.trials_used, self.promotions = learning_store.review_counts(
                 self.path, CONTRACT["qualification"]["max_trials"])
         except learning_store.ERRORS as exc:
@@ -680,6 +691,8 @@ class LiveLearning:
                     if not decision_ok:
                         raise ValueError("unauthenticated serving decision")
                     self._restore_qualification(envelope)
+                    if self._receipt is None or self._receipt.digest != expected:
+                        raise ValueError("superseded or interrupted qualification checkpoint")
                 except errors as exc:
                     self._reset_qualification()
                     self._quarantine(str(exc) if isinstance(exc, ValueError) else "invalid qualification state")
@@ -711,7 +724,7 @@ class LiveLearning:
         bytes, a JSON copy of the rest); encoding, digest, write and fsync run in a writer thread
         unless ``wait`` (shutdown, explicit control), so serving never waits for the disk."""
         with self._lock:
-            if self.handle is None:
+            if self.handle is None or self._blocker == "superseded":
                 return
             main, twin, bandit = (self._checkpoint(self.handle), self._checkpoint(self.twin),
                                   self._checkpoint(self.bandit))
@@ -753,8 +766,14 @@ class LiveLearning:
             try:
                 signed = learning_store.seal(self.path, envelope, decisions=_DECISIONS)
                 signed["sha256"] = canonical_sha256(signed)
-                learning_store.write_reviewed(self.path, signed, CONTRACT["qualification"]["max_trials"])
+                with self._receipt_lock:
+                    self._receipt = learning_store.write_reviewed(
+                        self.path, signed, CONTRACT["qualification"]["max_trials"], self._receipt)
                 self.last_save_unix, self.save_error = saved_unix, None
+            except learning_store.Superseded:
+                self._superseded()
+                self.save_error = self.reason
+                continue  # never append an obsolete snapshot as the latest experience
             except learning_store.ERRORS:
                 self.save_error = "the learning state could not be written"
                 self._dirty = True  # retried at the next save point
@@ -1080,10 +1099,20 @@ class LiveLearning:
     def _requirements(self):
         return live_watcher.requirements(CONTRACT["qualification"]["pairs"], self.promotions)
 
+    def _superseded(self) -> None:
+        # Never withdraw or overwrite a decision owned by the other server.
+        self._blocker = "superseded"
+        self.reason = "another worker saved newer learning state. Restart this server to resume."
+        self.review_error = self.reason
+
     def _record_review(self, *, passed: bool) -> None:
         try:
-            learning_store.record_review(self.path, CONTRACT["qualification"]["max_trials"],
-                                         self.trials_used, self.promotions, passed=passed)
+            with self._receipt_lock:
+                learning_store.record_review(self.path, CONTRACT["qualification"]["max_trials"],
+                                             self.trials_used, self.promotions, passed=passed, expected=self._receipt)
+        except learning_store.Superseded as exc:
+            self._superseded()
+            raise ValueError(self.review_error) from exc
         except learning_store.ERRORS as exc:
             self.review_error = "qualification paused because local review counters could not be committed"
             raise ValueError(self.review_error) from exc
@@ -1576,7 +1605,7 @@ class LiveLearning:
         """Lock-free on purpose: readiness checks before admission never wait for a dream slice."""
         candidate, active = self.candidate, self.active
         return {"mode": self.mode if self.eligible else "unavailable",
-                "strategy": "learned" if active else "reference",
+                "strategy": "learned" if active and self.eligible else "reference",
                 "candidate": None if candidate is None else candidate.get("state")}
 
     def monitor_progress(self) -> dict[str, Any]:
@@ -1601,7 +1630,7 @@ class LiveLearning:
             out: dict[str, Any] = {"schema": SCHEMA, "mode": self.mode if self.eligible else "unavailable",
                                    "eligible": self.eligible, "reason": self.reason,
                                    "actions": [{"width": w, "gather_ms": g} for w, g in self.actions]}
-            if self.active:
+            if self.active and self.eligible:
                 out["strategy"] = {"active": "learned", "version": self.active["version"],
                                    "verdict": self.active["verdict"], "reason": None,
                                    "canary": dict(self.active.get("canary", {})) or None}

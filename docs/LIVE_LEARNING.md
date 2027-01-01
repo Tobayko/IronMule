@@ -342,7 +342,8 @@ usable native learner data and diagnostic history. If the checkpoint digest, bin
 or native payload fails, the service starts with fresh state. Quarantined checkpoints
 are renamed `*.rejected-<time>-<suffix>` when safe to move. Keep the owner-only
 `live-learning/.local-auth/` directory private and in place. It holds the local
-authentication key, withdrawal markers and completed review counts. IronMule
+authentication key, withdrawal markers, completed review counts and a receipt
+for the latest checkpoint. IronMule
 authenticates observations and policy decisions separately. Editing a policy
 and recalculating the public checksum cannot authorize it. Unsigned checkpoints
 from older versions stay untouched. An upgrade starts with the reference.
@@ -350,7 +351,15 @@ from older versions stay untouched. An upgrade starts with the reference.
 A completed trial is charged before activation, including a rejected trial.
 Earlier checkpoints cannot restore a withdrawn version, refund attempts or
 reduce the evidence required after a promotion. Two processes competing for
-the same trial cannot both activate a policy. If the review history cannot
+the same trial cannot both activate a policy. The receipt also records the last
+saved hourly Dream steps, CPU time and replay time. Replacing the checkpoint
+alone cannot rewind a limited rollout or refund those saved amounts. Work
+since the last committed save can be lost in a crash.
+
+Use one server per learning identity. If another server advanced the same
+checkpoint, the delayed writer detects this at its next save or review. It
+stops learning, falls back to the reference and reports the conflict. Restart
+that server to load the latest state. If the review history cannot
 be verified, the reference serves and the local files remain available for
 recovery. Check `persistence.review_error` or the startup reason in the
 learning status. These checks assume a trusted local user and private storage.

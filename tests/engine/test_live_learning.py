@@ -1209,6 +1209,95 @@ def test_restoring_observations_cannot_refund_a_completed_review_or_lower_its_fl
     restored.close()
 
 
+def test_stale_learner_cannot_erase_newer_observations_or_start_a_review_at_the_same_count(tmp_path, library):
+    first = _learner(tmp_path, library, mode="paused")
+    stale = _learner(tmp_path, library, mode="paused")
+    first.counters["replay_ns_hour"] = 20_000_000
+    first.save()
+    before = first.path.read_bytes()
+    stale.save()
+    assert stale.save_error and first.path.read_bytes() == before
+    assert stale.journal_id is None and not stale.eligible
+    stale.candidate = {"version": "late", "policy": [1] * 30, "state": "qualifying", "triplets": []}
+    for record in _proof(stale):
+        stale._close_triplet(**record)
+    assert stale.active is None and stale.candidate["state"] == "aborted"
+    assert stale.review_error and stale.trials_used == 0
+    stale.close()
+    assert first.path.read_bytes() == before
+    _promote_with_replay(first, "owner")
+    first.close()
+    current = _learner(tmp_path, library, mode="paused")
+    assert current.active["version"] == "owner" and current.trials_used == 1
+    current.close()
+
+
+@pytest.mark.parametrize("damage", ["stale", "partial", "missing"])
+def test_checkpoint_rollback_preserves_hourly_limits_and_cannot_rewind_a_rollout(tmp_path, library, damage):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    learner.save()
+    before = learner.path.read_bytes()
+    _canary_observation(learner)
+    usage = {"hour_start_unix": learner.counters["hour_start_unix"], "dream_steps_hour": 105,
+             "dream_cpu_ns_hour": 340000, "replay_ns_hour": 281000000}
+    learner.counters.update(usage)
+    learner.close()
+    if damage == "missing":
+        learner.path.unlink()
+    else:
+        learner.path.write_bytes(before if damage == "stale" else before[:13])
+    again = _learner(tmp_path, library, mode="paused")
+    assert again.eligible and again.active is None and again.trials_used == 1
+    assert {k: again.counters[k] for k in usage} == usage
+    assert again.decide(2, [], explore=False).source == "reference"
+    again.close()
+    after = _learner(tmp_path, library, mode="paused")
+    assert after.restored and after.active is None
+    assert {k: after.counters[k] for k in usage} == usage
+    after.close()
+
+
+def test_stale_worker_reverts_to_reference_when_another_worker_saves_a_rollback(tmp_path, library):
+    owner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(owner, "v1")
+    owner.save()
+    stale = _learner(tmp_path, library, mode="paused")
+    assert stale.active["version"] == "v1"
+    owner.control("rollback")
+    owner.close()
+    saved = owner.path.read_bytes()
+    stale.save()
+    assert not stale.eligible and stale.decide(2, [], explore=False) is None
+    assert stale.summary()["strategy"] == stale.status()["strategy"]["active"] == "reference"
+    assert stale.monitor_progress() == {"mode": "unavailable", "blocker": "superseded"}
+    stale.close()
+    assert owner.path.read_bytes() == saved
+
+
+def test_torn_progress_receipt_never_grants_a_policy_on_restart(tmp_path, library, monkeypatch):
+    from ironmule_product import state
+
+    learner = _learner(tmp_path, library, mode="paused")
+    learner.save()
+    atomic = state._atomic_write
+
+    def interrupt(path, *args, **kwargs):
+        if path.name.endswith(".current.json"):
+            raise OSError("no space for receipt")
+        return atomic(path, *args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(state, "_atomic_write", interrupt)
+        _promote_with_replay(learner, "v1")
+        learner.close()
+    assert learner.save_error
+    resumed = _learner(tmp_path, library, mode="paused")
+    assert resumed.active is None and resumed.eligible and resumed.trials_used == resumed.promotions == 1
+    assert "interrupted" in resumed.quarantined
+    resumed.close()
+
+
 def test_two_learners_cannot_spend_the_same_review_or_replace_the_winners_checkpoint(tmp_path, library):
     first = _learner(tmp_path, library, mode="paused")
     stale = _learner(tmp_path, library, mode="paused")

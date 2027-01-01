@@ -272,6 +272,7 @@ function renderLearner(l) {
       worker_identity: ["Worker identity missing", "Restart with a verified worker"],
       library_missing: ["Learning library missing", "On Linux run ironmule native build --help"],
       library_invalid: ["Library check failed", "Run ironmule native check"],
+      superseded: ["Another worker saved newer state", "Restart this server to resume"],
       review_state: ["Review history unavailable", "Check state directory access"]
     };
     const [reason, next] = blockers[l.blocker] || ["Learner could not start", "Check the server log"];

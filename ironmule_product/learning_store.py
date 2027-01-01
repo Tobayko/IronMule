@@ -113,10 +113,33 @@ def checkpoint_lock(path: Path):
     return state._locked(path.parent)
 
 
+_HOURLY = ("hour_start_unix", "dream_cpu_ns_hour", "dream_steps_hour", "replay_ns_hour")
+
+
+def _hourly(counters: dict) -> tuple:
+    if (type(counters) is not dict or type(counters.get("hour_start_unix")) not in (int, float)
+            or any(type(counters.get(key)) is not int for key in _HOURLY[1:])
+            or not all(0 <= counters[key] < 1e30 for key in _HOURLY)):
+        raise StateError("invalid hourly learning counters")
+    return tuple(counters[key] for key in _HOURLY)
+
+
 @dataclass(frozen=True)
 class CheckpointReceipt:
     digest: str
     paused: bool | None = None
+    usage: tuple | None = None
+
+    def restore_usage(self, counters: dict, *, restored: bool) -> None:
+        """A missing or stale checkpoint cannot make already spent time available again."""
+        if self.usage is None:
+            return
+        previous = dict(zip(_HOURLY, self.usage))
+        if not restored or previous["hour_start_unix"] != counters["hour_start_unix"]:
+            counters.update(previous)
+        else:
+            for key in _HOURLY[1:]:
+                counters[key] = max(counters[key], previous[key])
 
 
 class Superseded(StateError):
@@ -136,26 +159,34 @@ def current_receipt(path: Path) -> CheckpointReceipt | None:
         if (record.get("schema") == "ironmule.local_current.v1" and type(digest) is str
                 and ("paused" not in record or type(record["paused"]) is bool)
                 and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
-            return CheckpointReceipt(digest, record.get("paused"))
+            usage = _hourly(record["usage"]) if "usage" in record else None
+            return CheckpointReceipt(digest, record.get("paused"), usage)
     raise StateError("invalid local checkpoint receipt")
 
 
+def _advance(path: Path, signed: dict, expected: CheckpointReceipt | None,
+             next_receipt: CheckpointReceipt) -> CheckpointReceipt:
+    """Caller holds checkpoint_lock. A crash between replacements cannot grant a new approval."""
+    if current_receipt(path) != expected:
+        raise Superseded("another worker advanced this checkpoint")
+    head = {"schema": "ironmule.local_current.v1", "checkpoint": next_receipt.digest}
+    if next_receipt.paused is not None:
+        head["paused"] = next_receipt.paused
+    if next_receipt.usage is not None:
+        head["usage"] = dict(zip(_HOURLY, next_receipt.usage))
+    receipt = seal(path, head)
+    write(path, signed)
+    state._atomic_write(_local(path) / f"{path.stem}.current.json", receipt)
+    return next_receipt
+
+
 def write_current(path: Path, record: dict, expected: CheckpointReceipt | None) -> CheckpointReceipt:
-    """Reject delayed writers. A crash between replacements leaves a mismatch, never a new approval."""
+    if "paused" in record and type(record["paused"]) is not bool:
+        raise StateError("invalid pause state")
     signed = seal(path, record)
-    digest = signed[_FIELD]["observations"]
-    head = {"schema": "ironmule.local_current.v1", "checkpoint": digest}
-    if "paused" in record:
-        if type(record["paused"]) is not bool:
-            raise StateError("invalid pause state")
-        head["paused"] = record["paused"]
+    head = CheckpointReceipt(signed[_FIELD]["observations"], record.get("paused"))
     with checkpoint_lock(path):
-        if current_receipt(path) != expected:
-            raise Superseded("another worker advanced this checkpoint")
-        write(path, signed)
-        receipt = seal(path, head)
-        state._atomic_write(_local(path) / f"{path.stem}.current.json", receipt)
-    return CheckpointReceipt(digest, head.get("paused"))
+        return _advance(path, signed, expected, head)
 
 
 def verify_current(path: Path, expected: CheckpointReceipt | None) -> dict:
@@ -188,10 +219,12 @@ def review_counts(path: Path, maximum: int) -> tuple[int, int]:
     raise StateError("invalid review counters")
 
 
-def record_review(path: Path, maximum: int, used: int, promoted: int, *, passed: bool) -> None:
+def record_review(path: Path, maximum: int, used: int, promoted: int, *, passed: bool,
+                  expected: CheckpointReceipt | None) -> None:
     """Charge before activation. A stale second process cannot spend the same trial."""
-    prepare(path.parent)
-    with state._locked(path.parent):
+    with checkpoint_lock(path):
+        if current_receipt(path) != expected:
+            raise Superseded("another worker advanced this checkpoint")
         if used >= maximum or review_counts(path, maximum) != (used, promoted):
             raise StateError("review counters changed or exhausted")
         record = {"schema": "ironmule.local_reviews.v1", "trials": used + 1,
@@ -199,13 +232,17 @@ def record_review(path: Path, maximum: int, used: int, promoted: int, *, passed:
         state._atomic_write(_reviews(path), seal(path, record))
 
 
-def write_reviewed(path: Path, signed: dict, maximum: int) -> None:
+def write_reviewed(path: Path, signed: dict, maximum: int,
+                   expected: CheckpointReceipt | None) -> CheckpointReceipt:
     """A delayed writer must never replace a checkpoint from a newer review."""
-    prepare(path.parent)
-    with state._locked(path.parent):
+    head = CheckpointReceipt(signed["sha256"], usage=_hourly(signed["counters"]))
+    with checkpoint_lock(path):
         if review_counts(path, maximum) != (signed["trials_used"], signed["promotions"]):
+            if current_receipt(path) != expected:
+                raise Superseded("another worker advanced this checkpoint")
+            # Our own asynchronous snapshot may predate a review just charged by this worker.
             raise StateError("checkpoint belongs to an earlier review")
-        write(path, signed)
+        return _advance(path, signed, expected, head)
 
 
 def quarantine(path: Path, now: float) -> None:

@@ -404,7 +404,7 @@ def _local_learning(service, summary):
     result = {"mode": state["mode"]}
     if result["mode"] == "unavailable":
         if state.get("blocker") in ("joining", "capacity", "worker_identity", "library_missing", "library_invalid",
-                                    "review_state", "startup"):
+                                    "review_state", "superseded", "startup"):
             result["blocker"] = state["blocker"]
         return result
     if state.get("started_from") in ("new", "restored", "reset"):
