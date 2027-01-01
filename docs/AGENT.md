@@ -256,7 +256,11 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    `ggml-agent/signed-v1/`. The agent can reuse traffic after recalibration, but the original incumbent,
    pool size, context lengths, gate settings and calibration values must all match to resume a width.
    A different calibration needs fresh arrivals. Legacy checkpoints stay on disk. A malformed checkpoint
-   is set aside before any fitted parameters are installed.
+   is set aside before any fitted parameters are installed. Short chats contribute observations at
+   idle time and on a clean worker shutdown, even before there are enough arrivals for a dream.
+   A restart marks a break in the trace. A simulation window never spans that unknown gap. Initial
+   decisions need at least 48 arrivals from sessions containing full 32-request windows, including
+   a full window from the current session.
 4. *Dreaming:* after 3 s without a request, and only when new traffic came since the last dream, windows of 32
    recorded arrivals run through a simulation of continuous batching under every configuration's price, on the same
    windows. The agent compares the latest block with earlier nonoverlapping blocks by average prompt length, uncached
@@ -273,7 +277,12 @@ is cheaper per attended token. `ironmule/ggml_agent.py` makes that choice while 
    tokens-per-second gain is above 3 % and its mean first token is at most 2 % later. The context is rebuilt on the
    loaded model in that idle spell. An arrival during the dream defers activation. Arrivals during the
    rebuild wait for it. A persistent trial needs a recovery checkpoint before the switch. While the
-   switch is on trial the live steps keep correcting its model. A re-dream that loses its gain triggers reversion
+   switch is on trial the live steps keep correcting its model. When the trial reaches its review
+   window without any new step measurements, it returns to the previous width. At most 65,536
+   step timings and one overflow marker wait for an idle interval. An overflowing buffer or an
+   invalid timing discards the interval before fitting. The agent reports `incomplete_intervals`
+   and collects fresh observations. Missing data do not establish a performance loss.
+   A re-dream that loses its gain triggers reversion
    and a cooldown of 512 requests for that candidate. An earlier guard compares actual worker throughput and mean
    time from admission to first token in busy windows with at least eight completions. It matches windows by
    request count, arrival spacing, prompt distribution, computed prompt tokens and output length. A trial below

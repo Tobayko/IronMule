@@ -103,6 +103,84 @@ def test_agent_reverts_when_live_steps_show_the_wider_one_is_slow(tmp_path):
     assert agent.idle() is None  # rejected: not tried again before RETRY_AFTER requests
 
 
+@pytest.mark.parametrize("event", ["idle", "close"])
+def test_short_chats_accumulate_without_granting_a_trial(tmp_path, event):
+    import threading
+
+    from ironmule_product.ggml_bridge import GgmlBridge
+
+    for index in range(3):
+        agent = make_agent(tmp_path, [(0., 55 + index, 2)])
+        agent.observe_step(1, 0, index, .07)
+        if event == "idle":
+            assert agent.idle() is None
+        else:
+            closed = []
+            bridge = GgmlBridge.__new__(GgmlBridge)
+            bridge._agent, bridge._stop, bridge._run_lock = agent, threading.Event(), threading.Lock()
+            bridge._engine = type("Engine", (), {"close": lambda _: closed.append(1)})()
+            bridge.close()
+            assert closed == [1]
+    restored = make_agent(tmp_path, [])
+    assert restored.requests == restored.live["w16"] == 3
+    assert [row[1] for row in restored.memory] == [55, 56, 57]
+    assert restored.current == "w16" and not restored.observations
+    assert not restored.trial and not restored.rejected and not restored.history
+
+
+def test_dream_windows_cannot_turn_brief_sessions_into_an_invented_burst(tmp_path):
+    from ironmule.ggml_agent import windows
+
+    for session in range(6):
+        agent = make_agent(tmp_path, [(.001, 50 + session, 16)] * 8)
+        assert agent.idle() is None
+    agent = make_agent(tmp_path, [])
+    assert agent.requests == 48 and not agent.history
+    assert windows(list(agent.memory), random.Random(1)) == []
+    assert {row[1] for row in agent.memory} == set(range(50, 56))
+    for session in range(2):
+        agent = make_agent(tmp_path, [(.001, 80 + session, 16)] * 49)
+        agent.idle()
+    sampled = windows(list(make_agent(tmp_path, []).memory), random.Random(2), count=200)
+    assert len(sampled) == 200 and all(len(window) == 32 for window in sampled)
+    assert all(len({x[1] for x in window}) == 1 for window in sampled)
+    assert {window[0][1] for window in sampled} == {80, 81}
+
+
+@pytest.mark.parametrize("damage", ["overflow", "nan", "negative", "infinite"])
+def test_incomplete_worker_steps_cannot_train_or_install_a_width(tmp_path, monkeypatch, damage):
+    from ironmule import ggml_agent
+
+    monkeypatch.setattr(ggml_agent, "MAX_BUFFERED_STEPS", 8)
+    agent = make_agent(tmp_path, heavy(200))
+    for _ in range(80 if damage == "overflow" else 7):
+        agent.observe_step(1, 0, 10, .09)
+    if damage == "overflow":
+        assert len(agent._steps) <= 9
+    else:
+        agent.observe_step(1, 0, 10, {"nan": float("nan"), "infinite": float("inf"), "negative": -.01}[damage])
+    assert agent.idle() is None
+    assert agent.current == "w16" and agent.trial is None and not agent.rejected
+    assert agent.live["w16"] == 0 and not agent.observations
+    assert agent.history[-1]["reason"] == "incomplete step observations"
+    assert agent.status()["incomplete_intervals"] == 1
+    again = make_agent(tmp_path, [])
+    assert again.recovery["serving"] == "w16" and again.status()["incomplete_intervals"] == 1
+
+
+def test_a_predicted_gain_alone_cannot_keep_a_trial_after_its_traffic_window(tmp_path):
+    agent = make_agent(tmp_path, heavy(200))
+    agent.live["w32-kv8"] = 20  # observations from an earlier deployment do not count
+    assert agent.idle() == "w32-kv8"
+    agent.switched("w32-kv8")
+    for gap, prompt, answer in heavy(120, seed=5):
+        agent.observe_request(agent._last_arrival + gap, prompt, answer)
+    assert agent.idle() == "w16" and agent.history[-1]["action"] == "revert"
+    assert agent.history[-1]["reason"] == "missing trial step observations"
+    assert not agent.rejected  # lack of evidence cannot establish a performance loss
+    assert make_agent(tmp_path, []).current == "w16"
+
+
 def test_agent_stays_on_a_quiet_server_and_its_state_survives_a_restart(tmp_path):
     agent = make_agent(tmp_path, light(120))
     assert agent.idle() is None and agent.history[-1]["action"] == "stay"

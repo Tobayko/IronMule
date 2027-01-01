@@ -49,6 +49,7 @@ from ironmule_product import learning_store
 
 VERSION = 3  # authenticate decisions separately from portable traffic hints
 MEMORY = 4096  # recorded arrivals kept
+MAX_BUFFERED_STEPS = 65536  # one bounded interval between idle spells, plus one overflow sentinel
 WINDOW = 32  # arrivals per dreamed window
 WINDOWS = 48  # dreamed windows per decision
 MIN_ARRIVALS = 48  # dream only with this much recorded traffic
@@ -201,13 +202,29 @@ def workload_profile(rows: Sequence[tuple]) -> tuple[float, float, float, float]
             statistics.fmean(row[0] for row in rows[1:]) if len(rows) > 1 else 0.0)
 
 
+def _sessions(memory: Sequence[tuple]) -> list[tuple[int, int]]:
+    """Half-open runs of observations on one clock. A fifth field marks a restart."""
+    starts = [0] + [i for i, row in enumerate(memory) if i and len(row) == 5 and row[4] is True]
+    return list(zip(starts, [*starts[1:], len(memory)]))
+
+
+def _enough_traffic(memory: Sequence[tuple]) -> bool:
+    if len(memory) < MIN_ARRIVALS:
+        return False
+    sizes = [end - start for start, end in _sessions(memory)]
+    return sizes[-1] >= WINDOW and sum(n for n in sizes if n >= WINDOW) >= MIN_ARRIVALS
+
+
 def matching_windows(memory: Sequence[tuple], size: int) -> list[int]:
     """Find independently recorded, disjoint blocks similar to the latest stable load."""
     if size < MIN_LIVE_WINDOW or len(memory) < 4 * size:
         return []
     recent = len(memory) - size
     target = workload_profile(memory[recent:])
-    starts = range(recent, -1, -size)
+    starts = [stop - size for begin, end in reversed(_sessions(memory))
+              for stop in range(end, begin + size - 1, -size)]
+    if not starts or starts[0] != recent:
+        return []
     matched = []
     for start in starts:
         other = workload_profile(memory[start:start + size])
@@ -225,12 +242,25 @@ def windows(memory: Sequence[tuple[float, int, int]], rng: random.Random, count:
     """Windows of `size` consecutive recorded arrivals, gaps scaled by one factor in 0.5-1.5 per window; three in four
     start among the last `RECENT` arrivals, so a change in the traffic shows in the dream soon after it happens."""
     out = []
-    last = max(1, len(memory) - size + 1)
+    if not memory:
+        return []
+    sessions = _sessions(memory)
+    # A trial's new observations can be shorter than a full window. Never extend one
+    # with a different process's traffic or treat an unobserved gap as zero seconds.
+    starts = [i for begin, end in sessions for i in range(begin, end - size + 1)]
+    if not starts:
+        if len(sessions) > 1:
+            return []
+        starts = [0]
+    if matched:
+        allowed = set(starts)
+        matched = [i for i in matched if i in allowed]
+    recent = starts[-RECENT:]
     for _ in range(count):
         if rng.random() < 0.75:
-            start = rng.choice(matched) if matched else rng.randrange(max(0, last - RECENT), last)
+            start = rng.choice(matched or recent)
         else:
-            start = rng.randrange(0, last)
+            start = rng.choice(starts)
         factor, t, window = rng.uniform(0.5, 1.5), 0.0, []
         for row in memory[start:start + size]:
             gap, prompt, answer = row[:3]
@@ -250,6 +280,8 @@ def dream(configs: dict[str, dict[str, Any]], costs: dict[str, StepCost], incumb
     charge entry at the first arrival and reserve a return after the sampled window."""
     matched = matching_windows(memory, window_size)
     sampled = windows(memory, rng, size=window_size, matched=matched)
+    if not sampled:
+        return {"windows": 0, "window_requests": window_size, "matched_history_windows": 0, "candidates": {}}
     runs = {}
     for name, config in configs.items():
         enter, leave = (switch_costs or {}).get(name, (None, None))
@@ -336,9 +368,9 @@ class GgmlAgent:
             self.base[name] = model
         self.live = {name: 0 for name in configs}
         self.factors = {name: 1.0 for name in configs}  # live seconds over the start model's, per configuration
-        self.memory: deque[tuple[float, int, int]] = deque(maxlen=MEMORY)
+        self.memory: deque[tuple] = deque(maxlen=MEMORY)
         self.current = incumbent  # the hot path reads this
-        self.trial: dict[str, Any] | None = None  # {"from": name, "since": requests}
+        self.trial: dict[str, Any] | None = None  # previous width, start request and prior step count
         self.rejected: dict[str, int] = {}  # name -> request count at rejection
         self.requests = 0
         self.switch_seconds: dict[str, dict[str, float]] = {}
@@ -350,7 +382,9 @@ class GgmlAgent:
         self.recovery: dict[str, Any] | None = None
         self.observations: deque[dict[str, Any]] = deque(maxlen=LIVE_WINDOWS)
         self._completed: deque[_Completion] = deque(maxlen=MEMORY)
-        self._steps: list[tuple[str, int, int, int, float]] = []
+        self._steps: deque[tuple[str, int, int, int, float]] = deque(maxlen=MAX_BUFFERED_STEPS + 1)
+        self.incomplete_intervals = 0
+        self._incomplete = False
         self._last_arrival: float | None = None
         self._lock = threading.Lock()
         self._rng = random.Random(seed)
@@ -358,24 +392,35 @@ class GgmlAgent:
 
     # hot path ---------------------------------------------------------------------------------------------------------
     def observe_step(self, rows: int, prompt: int, kv: int, seconds: float) -> None:
-        self._steps.append((self.current, rows, prompt, kv, seconds))
+        with self._lock:
+            self._steps.append((self.current, rows, prompt, kv, seconds))
 
     def observe_request(self, arrived: float, prompt: int, answer: int, computed: int | None = None,
                         *, first: float = 0.0, finished: float = 0.0) -> None:
         """One finished request: when it arrived, its prompt and answer length, and how many prompt tokens were
         computed (the rest came from a kept prefix)."""
         with self._lock:
+            restarted = self._last_arrival is None and self.requests > 0
             gap = 0.0 if self._last_arrival is None else max(0.0, arrived - self._last_arrival)
             self._last_arrival = arrived if self._last_arrival is None else max(self._last_arrival, arrived)
             computed = int(prompt if computed is None else computed)
-            self.memory.append((gap, int(prompt), int(answer), computed))
+            self.memory.append((gap, int(prompt), int(answer), computed) + ((True,) if restarted else ()))
             self._completed.append(_Completion(self.current, arrived, first, finished, prompt, computed, answer))
             self.requests += 1
 
     # idle work --------------------------------------------------------------------------------------------------------
     def learn(self) -> int:
         """Fold the buffered steps into the world models; returns how many."""
-        steps, self._steps = self._steps, []
+        with self._lock:
+            steps, self._steps = self._steps, deque(maxlen=MAX_BUFFERED_STEPS + 1)
+        # A partial interval is never a sample of the whole burst. Validate before mutating any fit.
+        self._incomplete = len(steps) > MAX_BUFFERED_STEPS or any(
+            name not in self.costs or not _positive_seconds(seconds)
+            or any(type(n) is not int or not 0 <= n < 2**53 for n in (rows, prompt, kv))
+            or not (rows or prompt) for name, rows, prompt, kv, seconds in steps)
+        if self._incomplete:
+            self.incomplete_intervals += 1
+            return 0
         for name, rows, prompt, kv, seconds in steps:
             if name in self.costs and (rows or prompt):
                 self.costs[name].update(rows, prompt, kv, seconds)
@@ -434,12 +479,38 @@ class GgmlAgent:
         return {"scope": scope, "rate_ratio": rate, "ttft_ratio": ttft,
                 "candidate_windows": len(current), "reference_windows": len(base)}
 
+    def _insufficient(self, reason: str) -> str | None:
+        """A missing measurement can stop a trial but cannot count as a measured regression."""
+        safe = (self.trial or {}).get("from") or (self.recovery or {}).get("serving") or self.current
+        self.recovery = {"serving": safe, "since": self.requests, "scope": None, "matching": 0}
+        self.trial = None
+        self.pending_switch = safe if safe != self.current else None
+        self._remember({"at": time.time(), "requests": self.requests, "incumbent": self.current, "reason": reason,
+                        "action": "revert" if self.pending_switch else "stay", "to": safe})
+        return self.pending_switch
+
+    def flush(self) -> None:
+        """Graceful shutdown under the run lock. No simulated window, decision or promotion."""
+        if self.path is None or not (self._completed or self._steps or self.save_error):
+            return
+        if self._steps:
+            self.learn()
+            if self._incomplete:
+                self._insufficient("incomplete step observations")
+                self._completed.clear()
+                return
+        self._record_window(self._completed)
+        self._completed.clear()
+        self._save()
+
     def idle(self) -> str | None:
         """Learn, dream, and decide. Returns a configuration to switch to, or None."""
         self.learn()
         with self._lock:
             memory = list(self.memory)
             completed, self._completed = self._completed, deque(maxlen=MEMORY)
+        if self._incomplete:
+            return self._insufficient("incomplete step observations")
         sample = self._record_window(completed)
         if not completed and self.recovery is not None and self.current == self.recovery["serving"]:
             return None  # an empty idle tick brings no evidence or state change
@@ -452,8 +523,10 @@ class GgmlAgent:
             if self.trial is None:
                 return self.pending_switch
             self.pending_switch = self.trial = None
-        if len(memory) < MIN_ARRIVALS or len(self.configs) < 2:
-            if sample is not None:
+        # A rollback counts fresh arrivals from the first request. Its own 64-arrival guard
+        # below protects re-entry even if there is no complete window from this session yet.
+        if len(self.configs) < 2 or (self.recovery is None and not _enough_traffic(memory)):
+            if completed or self.save_error:
                 self._save()
             return None
         prices = self.prices()
@@ -474,6 +547,8 @@ class GgmlAgent:
                 decision.update(action="watch", reason="the switch is on trial; too little traffic since it")
                 self._remember(decision)
                 return None
+            if self.live[self.current] <= self.trial.get("steps_before", 0):
+                return self._insufficient("missing trial step observations")
             mine = dream({self.current: self.configs[self.current], back: self.configs[back]}, prices, back,
                          since, self._rng)["candidates"][self.current]
             if mine["gain"] <= 0.0 or mine["ttft_ratio"] > TTFT_TOLERANCE:
@@ -542,7 +617,7 @@ class GgmlAgent:
         else:
             decision.update(action="switch", to=best, reason="dreamed gain above the margin, first tokens not later")
             self.recovery = None
-            self.trial = {"from": self.current, "since": self.requests}
+            self.trial = {"from": self.current, "since": self.requests, "steps_before": self.live[best]}
             self.pending_switch = best
         self._remember(decision)
         if self.pending_switch is not None and self.save_error:
@@ -606,6 +681,7 @@ class GgmlAgent:
                 "price_switches": self.price_switches,
                 "persistence": self.persistence,
                 "save_error": self.save_error,
+                "incomplete_intervals": self.incomplete_intervals,
                 "observed_switch_s": {s: dict(v) for s, v in self.switch_seconds.items()},
                 "requests": self.requests, "live_windows": len(self.observations), "recovery": self.recovery, "trial": self.trial, "rejected": sorted(self.rejected),
                 "live_factor": {k: round(v, 4) for k, v in self.factors.items()}, "live_steps": dict(self.live),
@@ -626,6 +702,7 @@ class GgmlAgent:
             traffic = {"version": VERSION, "binding": self.binding,
                        "requests": self.requests, "memory": list(self.memory)}
         state = {**traffic, "incumbent": self.incumbent, "current": self.current, "rejected": self.rejected,
+                 "incomplete_intervals": self.incomplete_intervals,
                  "factors": self.factors, "live": self.live, "switch_seconds": self.switch_seconds,
                  "switch_scope": self.switch_scope, "trial": self.trial, "recovery": self.recovery,
                  "observations": list(self.observations), "costs": {k: c.to_json() for k, c in self.costs.items()},
@@ -656,8 +733,9 @@ class GgmlAgent:
             requests, memory = state["requests"], state["memory"]
             if (type(requests) is not int or requests < 0 or type(memory) is not list
                     or len(memory) != min(requests, MEMORY)
-                    or any(type(row) is not list or len(row) != 4 or type(row[0]) not in (int, float)
-                           or not 0 <= row[0] < 1e15 or any(type(v) is not int or v < 0 for v in row[1:])
+                    or any(type(row) is not list or len(row) not in (4, 5) or type(row[0]) not in (int, float)
+                           or len(row) == 5 and (row[4] is not True or row[0] != 0)
+                           or not 0 <= row[0] < 1e15 or any(type(v) is not int or v < 0 for v in row[1:4])
                            for row in memory)):
                 raise ValueError("invalid width traffic")
             if path == self.path:
@@ -712,6 +790,10 @@ class GgmlAgent:
                        or not _positive_seconds(w["tok_s"]) or type(w["ttft"]) not in (float, int)
                        or not 0 <= w["ttft"] < 1e15 for w in observations)):
             raise ValueError("invalid width history")
+        incomplete = state["incomplete_intervals"]
+        if type(incomplete) is not int or incomplete < 0:
+            raise ValueError("invalid incomplete interval count")
+        self.incomplete_intervals = incomplete
         self.current, self.recovery, self.costs = current, recovery, costs
         self.live, self.factors, self.rejected = live, factors, rejected
         self.switch_seconds, self.history = prices, history

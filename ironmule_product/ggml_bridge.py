@@ -931,7 +931,11 @@ class GgmlBridge:
         if idle_thread is not None and idle_thread.is_alive():
             idle_thread.join()
         with self._run_lock:
-            self._engine.close()
+            try:
+                if self._agent is not None:
+                    self._agent.flush()
+            finally:
+                self._engine.close()
         admission = getattr(self, "_admission", None)
         if admission is not None:
             admission.path.unlink(missing_ok=True)
