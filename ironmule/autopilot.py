@@ -262,41 +262,91 @@ def _converged(controller, state: dict, first: dict, cell: int) -> bool:
 class IdleLearner:
     """Keeps learning from the user's own recent prompts while nobody is waiting.
 
-    Prompts stay in memory only. A training call holds `lock`; a user request takes the
-    same lock, so it waits at most for the one call in flight. The offline grant is
-    opened and closed in this thread, as the controller requires.
+    Prompts stay in memory only. A user announces a request before trying
+    the runtime lock. Training must close its grant on the owning thread
+    before the user enters. New work requires new foreground activity.
     """
 
     def __init__(self, runtime, *, max_tokens: int, idle_s: float = 5.0, budget: int = 64,
                  keep: int = 16, log=print):
         self.runtime, self.max_tokens, self.idle_s, self.budget, self.log = runtime, max_tokens, idle_s, budget, log
         self.lock, self.stop = threading.Lock(), threading.Event()
+        self._changed = threading.Condition()
+        self._waiting = self._revision = 0
         self.recent: deque[str] = deque(maxlen=keep)
         self.last_activity = time.monotonic()
         self.calls = 0
         self.thread = threading.Thread(target=self._run, name="ironmule-idle-learner", daemon=True)
 
     def seen(self, prompt: str) -> None:
-        self.recent.append(prompt)
-        self.last_activity = time.monotonic()
+        with self._changed:
+            self.recent.append(prompt)
+            self.last_activity = time.monotonic()
+            self._revision += 1
+            self._changed.notify_all()
 
-    def _idle(self) -> bool:
-        return not self.stop.is_set() and bool(self.recent) and time.monotonic() - self.last_activity >= self.idle_s
+    def generate(self, prompt: str):
+        """Yield to a real request after at most one call already in flight."""
+        with self._changed:
+            self._waiting += 1
+            self._changed.notify_all()
+        try:
+            with self.lock:
+                result = self.runtime.generate(prompt, max_tokens=self.max_tokens)
+                self.seen(prompt)
+                return result
+        finally:
+            with self._changed:
+                self._waiting -= 1
+                self.last_activity = time.monotonic()
+                self._changed.notify_all()
+
+    def _next(self, done):
+        with self._changed:
+            while not self.stop.is_set():
+                if self._waiting or not self.recent or self._revision == done:
+                    self._changed.wait()
+                    continue
+                delay = self.last_activity + self.idle_s - time.monotonic()
+                if delay <= 0:
+                    return self._revision
+                self._changed.wait(delay)
+        return None
+
+    def _active(self, revision):
+        # Check again under the runtime lock after any wait for a user.
+        with self._changed:
+            return (not self.stop.is_set() and not self._waiting and self._revision == revision
+                    and time.monotonic() - self.last_activity >= self.idle_s)
+
+    def _train(self, controller, revision):
+        with self._changed:
+            prompts = tuple(self.recent)
+        with controller.offline_training(max_extra_comparison_executions=self.budget):
+            previous, stalled = self.budget, 0
+            # A serving fallback may never spend a comparison. Stop after
+            # one such sweep. Bound calls even if accounting never advances.
+            for attempt in range(self.budget // 2):
+                remaining = controller.snapshot()["offline_training"]["remaining"]
+                if type(remaining) is not int or not 0 <= remaining <= previous:
+                    raise RuntimeError("invalid idle training balance")
+                if attempt:
+                    stalled = stalled + 1 if remaining == previous else 0
+                if remaining < 2 or stalled >= len(prompts) or not self._active(revision):
+                    break
+                previous = remaining
+                self.runtime.generate(prompts[self.calls % len(prompts)], max_tokens=self.max_tokens)
+                self.calls += 1
 
     def _run(self) -> None:
         controller = self.runtime.online_controller
-        while not self.stop.wait(0.5):
-            if not self._idle():
-                continue
+        done = 0
+        while (revision := self._next(done)) is not None:
             try:
-                with controller.offline_training(max_extra_comparison_executions=self.budget):
-                    while self._idle() and controller.snapshot()["offline_training"]["remaining"] >= 2:
-                        with self.lock:
-                            if not self._idle():
-                                break
-                            prompt = self.recent[self.calls % len(self.recent)]
-                            self.runtime.generate(prompt, max_tokens=self.max_tokens)
-                        self.calls += 1
+                with self.lock:
+                    if self._active(revision):
+                        self._train(controller, revision)
+                        done = revision
             except RuntimeError as exc:  # a killed or quarantined controller: stop learning, keep serving
                 self.log(f"autopilot: idle learning stopped ({exc})")
                 return
@@ -306,7 +356,9 @@ class IdleLearner:
         return self
 
     def __exit__(self, *_exc) -> None:
-        self.stop.set()
+        with self._changed:
+            self.stop.set()
+            self._changed.notify_all()
         self.thread.join(timeout=60)
 
 
@@ -393,10 +445,7 @@ def main(argv: list[str] | None = None) -> int:
             for prompt in prompts:
                 if not prompt:
                     continue
-                with idle.lock if idle else contextlib.nullcontext():
-                    result = runtime.generate(prompt, max_tokens=args.max_tokens)
-                if idle:
-                    idle.seen(prompt)
+                result = idle.generate(prompt) if idle else runtime.generate(prompt, max_tokens=args.max_tokens)
                 self_report(runtime, result)
         if idle:
             print(f"autopilot: idle learning made {idle.calls} calls", flush=True)

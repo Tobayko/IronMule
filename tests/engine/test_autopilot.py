@@ -1,3 +1,4 @@
+import threading
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -176,6 +177,106 @@ def test_learning_speculation_offers_the_profile_and_compares_offsets():
     plain, learning = autopilot.controller_config(64), autopilot.controller_config(64, True)
     assert (plain.speculative_profiles, plain.state_signature) == (False, "hash")
     assert (learning.speculative_profiles, learning.state_signature) == (True, "offset")
+
+
+class IdleController:
+    def __init__(self):
+        self.started, self.closed = threading.Event(), threading.Event()
+        self.grants = []
+        self.balance = 10
+        self.active = None
+
+    @contextmanager
+    def offline_training(self, *, max_extra_comparison_executions):
+        assert self.active is None
+        self.grants.append(max_extra_comparison_executions)
+        self.active = threading.get_ident()
+        self.started.set()
+        try:
+            yield self
+        finally:
+            assert self.active == threading.get_ident()
+            self.active = None
+            self.closed.set()
+
+    def snapshot(self):
+        return {"offline_training": {"remaining": self.balance}}
+
+
+def test_idle_grant_waits_for_the_runtime_and_stops_when_comparisons_stall():
+    ctrl = IdleController()
+    runtime = FakeRuntime(ctrl)
+    runtime.generate = lambda prompt, **kw: runtime.prompts.append(prompt)
+    learner = autopilot.IdleLearner(runtime, max_tokens=8, idle_s=0.0, budget=10, keep=2)
+    with learner:
+        with learner.lock:
+            for prompt in ("expired", "first", "second"):
+                learner.seen(prompt)
+            assert not ctrl.started.wait(0.65)
+        assert ctrl.closed.wait(5)
+        ctrl.closed.clear()
+        assert not ctrl.closed.wait(0.65), "no repeated grants without fresh prompts"
+        assert runtime.prompts == ["first", "second"]
+        learner.seen("third")
+        assert ctrl.closed.wait(5)
+    assert runtime.prompts == ["first", "second", "second", "third"]
+    assert ctrl.grants == [10, 10] and ctrl.active is None and not learner.thread.is_alive()
+
+
+def test_user_arrival_revokes_the_idle_grant_before_the_next_call():
+    ctrl = IdleController()
+    runtime = FakeRuntime(ctrl)
+    started, release = threading.Event(), threading.Event()
+    result = []
+
+    def generate(prompt, max_tokens):
+        runtime.prompts.append((prompt, ctrl.active, max_tokens))
+        if prompt == "background":
+            started.set()
+            assert release.wait(5)
+            ctrl.balance -= 2
+        else:
+            # Halt after the successful request, before another idle period.
+            learner.stop.set()
+            return "answer"
+
+    runtime.generate = generate
+    learner = autopilot.IdleLearner(runtime, max_tokens=7, idle_s=0.0, budget=10)
+    with learner:
+        learner.seen("background")
+        assert started.wait(5)
+        user = threading.Thread(target=lambda: result.append(learner.generate("user")))
+        user.start()
+        try:
+            with learner._changed:
+                assert learner._changed.wait_for(lambda: learner._waiting == 1, timeout=5)
+        finally:
+            release.set()
+        user.join(5)
+        assert not user.is_alive() and result == ["answer"]
+    assert runtime.prompts == [("background", learner.thread.ident, 7), ("user", None, 7)]
+    assert ctrl.grants == [10] and ctrl.active is None and learner.calls == 1
+
+
+def test_idle_budget_that_increases_stops_learning_and_still_serves():
+    ctrl = IdleController()
+    runtime = FakeRuntime(ctrl)
+
+    def generate(prompt, max_tokens):
+        ctrl.balance += 2
+        return prompt
+
+    runtime.generate = generate
+    logged = []
+    learner = autopilot.IdleLearner(runtime, max_tokens=1, idle_s=0.0, budget=10, log=logged.append)
+    with learner:
+        learner.seen("private")
+        assert ctrl.closed.wait(5)
+        learner.thread.join(5)
+        assert not learner.thread.is_alive()
+        assert learner.generate("foreground") == "foreground"
+    assert ctrl.active is None and learner.calls == 1 and len(ctrl.grants) == 1
+    assert len(logged) == 1 and "invalid idle training balance" in logged[0] and "private" not in logged[0]
 
 
 def test_idle_learner_trains_on_recent_prompts_only_while_nobody_waits():
