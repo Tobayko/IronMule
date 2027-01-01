@@ -32,6 +32,14 @@ printed chat and monitor links after startup. Keep passing `--ggml-dir` to
 `start` or `serve` in later sessions. You can move the whole private directory
 on this machine. Build afresh on a different machine.
 
+On the first start, follow the reference checks, timing trials and individual
+options in your terminal. The search stops at the first qualifying option,
+which can be the original settings. The counter shows the search order, so
+it cannot predict time remaining. If you interrupt startup, run the same
+command again. IronMule can reuse verified steps for matching inputs. A
+changed model, machine, backend or qualification code can require fresh checks.
+Only the **Chat ready** line confirms that the server is listening.
+
 - **Offline build** — Replace `--download` with
   `--archive /path/to/llama_cpp_python-0.3.38.tar.gz`. Both paths check the
   same [pinned source and SHA-256](../ironmule_product/ggml_install.py) before

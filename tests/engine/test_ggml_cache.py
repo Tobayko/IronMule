@@ -43,10 +43,56 @@ def _gate(monkeypatch, tmp_path):
     vocab.write_text("one")
     folder = tmp_path / "cache"
 
-    def gate():
-        return engine.gate(str(tokenizer), str(model), cache=folder)
+    def gate(**options):
+        return engine.gate(str(tokenizer), str(model), cache=folder, **options)
 
     return gate, folder, model, vocab, hardware, calls
+
+
+def test_progress_distinguishes_new_stages_signed_resume_and_full_cache(monkeypatch, tmp_path):
+    gate, folder, _, _, hardware, calls = _gate(monkeypatch, tmp_path)
+    events = []
+    def observe(*event):
+        events.append(event)
+        return {"passes": False}  # the observer's return value grants no authority
+
+    measured = gate(progress=observe)
+    assert measured["passes"] and events == [
+        ("tokenize", 0, 0), ("reference", 0, 0), ("tuning", 0, 0), ("candidate", 1, 2)]
+    events.clear()
+    assert gate(progress=observe) == measured and events == [("cached", 0, 0)]
+    # Corrupt the aggregate. Only authenticated child records may be reused.
+    next(folder.glob("*.json")).write_bytes(b"partial")
+    events.clear()
+    assert gate(progress=observe)["passes"]
+    assert events.count(("checkpoint", 0, 0)) == 3 and ("cached", 0, 0) not in events
+    assert calls[engine.GATE_CANDIDATE] == 2
+    hardware[0] = "gpu-B"
+    events.clear()
+    assert gate(progress=observe)["passes"]
+    assert all(event[0] not in ("checkpoint", "cached") for event in events)
+    assert calls[engine.GATE_CANDIDATE] == 4
+
+
+def test_progress_cannot_hide_a_lost_answer_or_interfere_with_fallback(monkeypatch, tmp_path, capsys):
+    from ironmule_product.cli import _qualify_ggml_kernels, _show_gate_progress
+
+    _fake_gate_children(monkeypatch, [2.0] * CHUNKS, factual_regression=True)
+    monkeypatch.setattr(engine, "gpu_layers", lambda: 0)
+    monkeypatch.setattr(engine, "fa1_version", lambda: 0)
+    model = str(tmp_path / "private.gguf")
+    def broken_console(*event):
+        _show_gate_progress(*event)
+        raise BrokenPipeError()
+
+    result = _qualify_ggml_kernels(model, model, tmp_path / "cache", progress=broken_console)
+    assert [row["passes"] for row in result["tried"]] == [False, True]
+    assert result["settings"] == engine.DEFAULT_SETTINGS
+    output = capsys.readouterr()
+    assert "Checking option 1 of 2" in output.err and "accuracy fell" in output.err
+    assert "Keeping the original reference settings" in output.err
+    assert "private" not in output.err and "private" not in output.out
+    assert json.loads(output.out)["ggml_gate"]["passes"] is True
 
 
 def test_api_rotation_reuses_measurement_but_changed_dispatch_invalidates_it(

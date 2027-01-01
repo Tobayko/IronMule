@@ -3424,7 +3424,8 @@ def gate_key(snapshot: str, gguf: str) -> str:
     return hashlib.sha256(json.dumps(shape_key, sort_keys=True).encode()).hexdigest()[:24]
 
 
-def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | None = None) -> dict[str, Any]:
+def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | None = None,
+         progress: Callable[[str, int, int], None] | None = None) -> dict[str, Any]:
     """The owner's bar (2026-11-10, 2026-11-11): answer quality at least llama.cpp's, its own options included. The
     engine's settings (all llama.cpp options) are timed (`autotune`), and the fastest one whose perplexity on the
     numeric gate's chunks, through the multi-position decode, is within `OPTION_BOUND` of llama.cpp's default setting
@@ -3437,6 +3438,15 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     from . import ggml_gate_checkpoint as checkpoint
     from . import ggml_gate_diagnostics as diag
     from .numeric_choice import CHUNKS, CHUNK_TOKENS, GATE_VERSION, ratio_interval
+
+    def report(event: str, index: int = 0, count: int = 0) -> None:
+        # Observers receive only stage names and counts. Keep user data, gate
+        # inputs and the mutable decision outside the callback and its return.
+        if progress is not None:
+            try:
+                progress(event, index, count)
+            except Exception:  # noqa: BLE001 - a closed monitor cannot decide a quality check
+                pass
 
     root = root or Path(__file__).resolve().parents[1]
     def model_identity():
@@ -3482,6 +3492,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
                                                 factual_version=FACT_VERSION, bound=OPTION_BOUND)
                     and prefill_trial.matches_cache(trial, kept, key, OPTION_BOUND)
                     and not (gpu_layers() > 0 and kept.get("ran") and "streams" not in kept)):
+                report("cached")
                 return kept
         except (OSError, ValueError, TypeError, AttributeError):
             pass
@@ -3536,6 +3547,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
             return None, diag.make(stage, "invalid_result", status=0)
         return output, ""
 
+    report("tokenize")
     text, error = child(GATE_IDS, snapshot)
     if text is None:
         return failure(error)
@@ -3573,12 +3585,16 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         payload = json.dumps({**text, "snapshot": str(snapshot), "settings": settings, "reference": reference,
                               "shared": shared, "kg5_shape": shape, "check_prefill_batch": check_batch})
         label = {"role": "reference" if reference else "candidate", "settings": settings, "shared": shared}
+        reused = completed["reused"]
         output, error = checkpoint.stage(folder, label, lambda: child(GATE_CANDIDATE, gguf, payload, stock=reference),
                                          completed, complete)
+        if completed["reused"] > reused:
+            report("checkpoint")
         if output is not None and not complete(output):
             return None, diag.make("reference" if reference else "candidate", "invalid_result", status=0)
         return output, error
 
+    report("reference")
     reference, error = measure(DEFAULT_SETTINGS, reference=True)
     if reference is None:
         return failure(error)
@@ -3599,7 +3615,11 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         # controls and generated reductions. Every arm still runs check().
         tune = {"order": [{**DEFAULT_SETTINGS, "flash_attn": True}], "measured": []}
     else:
+        report("tuning")
+        reused = completed["reused"]
         tune, error = checkpoint.stage(folder, {"role": "tuning"}, lambda: child(TUNE_CHILD, gguf), completed, valid_tune)
+        if completed["reused"] > reused:
+            report("checkpoint")
         if tune is None:
             return failure(error)
         if not valid_tune(tune):
@@ -3641,9 +3661,11 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     tried = []
     for settings in tune["order"]:  # the fastest option passing likelihood and factual correctness serves
         if settings == DEFAULT_SETTINGS and not os.environ.get("IRONMULE_KG_LIB") and not (prefill_batch or trial):
+            report("keep_reference")
             tried.append({"settings": settings, "ratio": 1.0, "interval": [1.0, 1.0], "chunks": len(reference["nll"]),
                           "passes": True, "basis": "identical_reference"})
             break
+        report("candidate", len(tried) + 1, len(tune["order"]))
         row = check(settings)
         if "error" in row:
             details = {**row["diagnostic"], "candidates": [diag.candidate(t, OPTION_BOUND, experimental) for t in [*tried, row]]}
@@ -3651,6 +3673,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
         tried.append(row)
         if row["passes"]:
             break
+        report("rejected" if row["factual"]["passes"] else "accuracy_loss")
     chosen = tried[-1]
     if not chosen["passes"]:
         return failure(diag.make("acceptance", "quality_rejected",
@@ -3660,6 +3683,7 @@ def gate(snapshot: str, gguf: str, *, cache: Path | None = None, root: Path | No
     def probe(settings, role):
         if skipped:
             return {"settings": settings, "passes": False, "status": skipped["code"]}
+        report(role)
         row = check(settings, shared=role == "shared")
         if row["passes"]:
             return row

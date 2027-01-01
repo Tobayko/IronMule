@@ -277,13 +277,31 @@ def _local_ggml_options(args, spec, store, *, pinned: bool = False) -> dict:
                 os.environ[key] = value
 
 
-def _qualify_ggml_kernels(snapshot, gguf, cache):
+def _show_gate_progress(event: str, index: int, count: int) -> None:
+    messages = {
+        "cached": "Verified a saved quality check for this model and machine.",
+        "tokenize": "Preparing the local test prompts...",
+        "reference": "Checking the reference answers and their repeat...",
+        "tuning": "Ranking engine settings on this machine...",
+        "checkpoint": "Reused a verified checkpoint for this step.",
+        "candidate": f"Checking option {index} of {count}. The search stops at the first qualifying option.",
+        "keep_reference": "Keeping the original reference settings.",
+        "accuracy_loss": "Rejected this option because answer accuracy fell in at least one category.",
+        "rejected": "This option did not meet all quality and execution checks.",
+        "shared": "Checking shared cache access...",
+        "streams": "Checking independent streams...",
+    }
+    if event in messages:
+        print(f"  {messages[event]}", file=sys.stderr, flush=True)
+
+
+def _qualify_ggml_kernels(snapshot, gguf, cache, *, progress=None):
     """Keep only a qualified kernel selection, including after the generated kernel fails."""
     from ironmule.ggml_engine import gate
     from ironmule.ggml_gate_diagnostics import sanitize
 
     def qualify(mode):
-        result = gate(snapshot, gguf, cache=cache)
+        result = gate(snapshot, gguf, cache=cache, **({"progress": progress} if progress else {}))
         summary = {"kernel_mode": mode, "passes": result.get("passes") is True,
                    "diagnostic": sanitize(result.get("diagnostic"))}
         print(json.dumps({"ggml_gate": {**summary, "ratio": result.get("ratio"),
@@ -425,7 +443,8 @@ def _measure_ggml_options(args, spec, store, *, pinned: bool) -> dict:
         print(json.dumps({"ggml_w4_memory": memory["proposal"]}), flush=True)
     w4_startup.verify(memory, args.gguf)
     with _startup_phase(args, "Checking GGUF answer quality on this machine"):
-        checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, checks / "ggml-gate")
+        updates = {"progress": _show_gate_progress} if getattr(args, "chat_progress", False) else {}
+        checked = _qualify_ggml_kernels(spec.snapshot_path, args.gguf, checks / "ggml-gate", **updates)
     memory = w4_startup.after_gate(memory, checked)
     if memory is not None:
         w4_startup.verify(memory, args.gguf)
