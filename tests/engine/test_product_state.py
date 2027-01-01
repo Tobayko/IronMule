@@ -143,6 +143,60 @@ def test_setup_validates_existing_registry_before_writing_settings(tmp_path):
     assert (root / "settings.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("filename", ["settings.json", "models.json"])
+@pytest.mark.parametrize("damage", ["null", "conflicting_keys", "too_deep", "oversized_integer"])
+def test_restart_refuses_damaged_files_instead_of_initializing_over_them(tmp_path, filename, damage):
+    root = tmp_path / "state"
+    store = ProductStore(root)
+    store.setup("server")
+    store.set_optimization_paused(True)
+    store.register_model(_spec(tmp_path))
+    path = root / filename
+    valid = path.read_text()
+    conflict = ('"optimization_paused": false' if filename == "settings.json" else '"models": []')
+    damaged = {"null": "null", "conflicting_keys": "{" + conflict + "," + valid[1:],
+               "too_deep": "[" * 2000 + "]" * 2000, "oversized_integer": "9" * 8000}
+    path.write_text(damaged[damage])
+    before = {p: p.read_bytes() for p in root.glob("*.json")}
+    with pytest.raises(StateError):
+        ProductStore(root).setup("desktop", only_if_missing=True)
+    assert before == {p: p.read_bytes() for p in root.glob("*.json")}
+    path.write_text(valid)
+    assert store.settings()["optimization_paused"] and len(store.models()) == 1
+
+
+def test_write_boundary_includes_the_newline_and_preserves_readable_state(tmp_path, monkeypatch):
+    from ironmule_product import state
+
+    path = tmp_path / "state.json"
+    state._atomic_write(path, {"a": 1})
+    original = path.read_bytes()
+    monkeypatch.setattr(state, "_MAX_JSON_BYTES", len(original))
+    state._atomic_write(path, {"a": 1})
+    assert state._read_json(path) == {"a": 1}
+    with pytest.raises(StateError):
+        state._atomic_write(path, {"a": 10})
+    assert path.read_bytes() == original and state._read_json(path) == {"a": 1}
+
+
+def test_concurrent_first_starts_never_mix_cpu_and_server_defaults(tmp_path):
+    from threading import Barrier
+
+    root = tmp_path / "state"
+    ready = Barrier(8)
+
+    def initialize(i):
+        mode, timeout = ("server", 173) if i % 2 else ("desktop", 900)
+        ready.wait(timeout=10)
+        return ProductStore(root).setup(mode, only_if_missing=True, request_timeout_s=timeout)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(initialize, range(8)))
+    saved = ProductStore(root).settings()
+    assert all(result == saved for result in results)
+    assert (saved["mode"], saved["request_timeout_s"]) in {("server", 173), ("desktop", 900)}
+
+
 @pytest.mark.parametrize(
     "change",
     [

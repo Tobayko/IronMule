@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from .errors import InvalidRequest, ModelNotFound, ProductError, StateError
+from .errors import InvalidRequest, ModelNotFound, ProductError
 from .state import ProductStore
 from .types import ModelSpec
 
@@ -1118,12 +1118,9 @@ def start(argv: list[str]) -> int:
         parser.error("--agent decides groups itself; use it without --learning")
     store = ProductStore(args.state_dir)
     cpu_only = _cpu_only()
-    try:
-        store.settings()
-    except StateError:
-        store.setup("desktop")
-        if cpu_only:  # a CPU answer takes minutes; the 120 s default would cut every one off
-            store.set_request_timeout(CPU_REQUEST_TIMEOUT_S)
+    # A slow CPU needs a longer initial timeout. Set it in the first write only.
+    # Another process may already have chosen a server mode, pause or deadline.
+    store.setup("desktop", only_if_missing=True, request_timeout_s=CPU_REQUEST_TIMEOUT_S if cpu_only else 120)
     state = ["--state-dir", str(store.root)]
     if args.gguf is not None:
         command = ["--gguf", str(args.gguf.resolve()), "--placement", args.placement]

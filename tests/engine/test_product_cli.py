@@ -109,6 +109,25 @@ def test_start_without_a_gpu_picks_a_small_model_and_asks_before_dequantize(
     assert timeout == (product_cli.CPU_REQUEST_TIMEOUT_S if cpu_only else 120)
 
 
+@pytest.mark.parametrize("filename", ["settings.json", "models.json"])
+def test_start_explains_damaged_state_before_downloading_or_serving(tmp_path, filename, monkeypatch, capsys):
+    from ironmule_product import cli
+    from ironmule_product.state import ProductStore
+
+    root = tmp_path / "state"
+    store = ProductStore(root)
+    store.setup("server", request_timeout_s=173)
+    store.set_optimization_paused(True)
+    path = root / filename
+    path.write_text("null")
+    before = {p: p.read_bytes() for p in root.glob("*.json")}
+    monkeypatch.setattr(cli, "_start_mlx", lambda *args: pytest.fail("model processing started"))
+    assert cli.dispatch("start", ["--state-dir", str(root), "--no-browser"]) == 1
+    message = capsys.readouterr().err
+    assert filename in message and "invalid" in message and "Traceback" not in message
+    assert before == {p: p.read_bytes() for p in root.glob("*.json")}
+
+
 def test_the_dense_engine_gets_its_configuration_and_time_to_probe_its_kernels():
     import ironmule_product.cli as product_cli
     from ironmule_product.backend import DEFAULT_TIMEOUT, DENSE_STARTUP_TIMEOUT, MLXWorkerClient

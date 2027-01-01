@@ -180,6 +180,13 @@ def _read_locked(root: Path) -> Iterator[None]:
         raise StateError("product state lock failed") from exc
 
 
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("ambiguous state object")
+    return result
+
+
 def _read_json(path: Path) -> Any:
     _regular_or_missing(path)
     try:
@@ -205,10 +212,15 @@ def _read_json(path: Path) -> Any:
                 raise StateError(f"product state file is too large: {path.name}")
         finally:
             os.close(fd)
-        return json.loads(encoded.decode("utf-8"))
+        result = json.loads(encoded.decode("utf-8"), object_pairs_hook=_unique_object)
+        # None means the path did not exist. A stored JSON null is a damaged
+        # file, never permission to initialise over a user's settings or models.
+        if result is None:
+            raise ValueError("empty state")
+        return result
     except StateError:
         raise
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise StateError(f"product state file is invalid: {path.name}") from exc
 
 
@@ -221,7 +233,7 @@ def _atomic_write(path: Path, value: Any, *, compact_limit: int | None = None) -
             value, ensure_ascii=False, sort_keys=True, indent=None if compact else 2, allow_nan=False,
             separators=(",", ":") if compact else None,
         ).encode("utf-8")
-        if len(encoded) > (_MAX_JSON_BYTES if compact_limit is None else compact_limit - 1):
+        if len(encoded) + 1 > (_MAX_JSON_BYTES if compact_limit is None else compact_limit):
             raise StateError(f"product state file is too large: {path.name}")
         fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
         temporary = Path(temporary_name)
@@ -324,7 +336,9 @@ class ProductStore:
     def _models_path(self) -> Path:
         return self.root / _MODELS
 
-    def setup(self, mode: str = "desktop", *, only_if_missing: bool = False) -> dict[str, Any]:
+    def setup(self, mode: str = "desktop", *, only_if_missing: bool = False,
+              request_timeout_s: int | None = 120) -> dict[str, Any]:
+        """Validate both files and select the initial mode and timeout under one write lock."""
         if not isinstance(mode, str) or mode not in _MODES:
             raise StateError("mode must be 'desktop' or 'server'")
         with _locked(self.root):
@@ -340,14 +354,14 @@ class ProductStore:
                         _atomic_write(self._models_path, _empty_models())
                     return dict(current)
                 paused = current["optimization_paused"]
-            value = {
+            value = _settings_value({
                 "schema": _SCHEMA,
                 "mode": mode,
                 "exact": True,
                 "max_pending": _MODES[mode],
-                "request_timeout_s": 120,
+                "request_timeout_s": request_timeout_s,
                 "optimization_paused": paused,
-            }
+            })
             _atomic_write(self._settings_path, value)
             if models is None:
                 _atomic_write(self._models_path, _empty_models())
