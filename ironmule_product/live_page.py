@@ -54,10 +54,20 @@ canvas{width:100%;height:100%;display:block}
 .card strong{display:block;font-size:clamp(23px,2.7vw,34px);letter-spacing:-.06em;font-weight:620;font-variant-numeric:tabular-nums}
 .card small{font-size:11px}
 .panel{padding:18px 21px;margin:12px 0}
-.panelhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.panelhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .caption{font:11px var(--mono);color:var(--muted)}
 .timing-note{font-size:13px;color:var(--muted);margin:10px 0 0}
+.phases{margin-top:15px;border-top:1px solid var(--line);padding-top:13px}
+.phase-bar{display:flex;height:10px;border-radius:4px;overflow:hidden;margin:10px 0}
+.phase-bar i,.phase-legend dt:before{background:var(--phase)}
+.phase-legend dt:before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.phase-legend div:nth-child(1),.phase-bar i:nth-child(1){--phase:#b67211}
+.phase-legend div:nth-child(2),.phase-bar i:nth-child(2){--phase:#37619c}
+.phase-legend div:nth-child(3),.phase-bar i:nth-child(3){--phase:var(--green)}
 .table-shelf{overflow:auto}
+.table-shelf:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.table-shelf[data-scroll=true]:before{content:"↔  Scroll for more columns";display:block;position:sticky;left:0;margin-top:8px;color:var(--green);font-size:12px}
+.table-shelf[data-scroll=true] .rows :is(th,td):first-child{position:sticky;left:0;background:#fff;box-shadow:1px 0 var(--line)}
 .rows{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;white-space:nowrap}
 .rows :is(th,td){padding:9px 10px;border-top:1px solid #dce5dc;text-align:right;font-variant-numeric:tabular-nums}
 .rows :is(th,td):first-child{text-align:left;padding-left:0}
@@ -99,7 +109,8 @@ main{padding:16px 13px 32px}
 .cards{margin-bottom:16px}
 .card{padding:10px 8px}
 .card span{min-height:30px}
-.details{grid-template-columns:1fr 1fr}
+.details{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{overflow-wrap:anywhere}
 .top{padding-bottom:12px}
 }
 </style></head><body><div class="shell">
@@ -113,16 +124,26 @@ main{padding:16px 13px 32px}
 <p class="notice" id="provider" hidden></p>
 <section class="hero" aria-labelledby="rateLabel"><div><div id="rateLabel" class="kicker">Last completion throughput</div><div class="big"><strong id="rate">—</strong><span>tok/s</span></div><small class="herotext" id="scope"></small></div><div class="chart"><canvas id="plot" aria-hidden="true"></canvas><small id="plotLabel"></small></div></section>
 <div class="cards" id="cards"></div>
+<section class="panel" id="windowPanel" aria-labelledby="windowTitle" hidden>
+<div class="panelhead"><h2 id="windowTitle">Recent completions</h2><span class="caption" id="windowCount"></span></div>
+<dl class="details" id="windowDetails"></dl>
+<p class="timing-note" id="windowNote"></p>
+<div class="phases"><div class="panelhead"><h3>Average request time</h3><span class="caption" id="meanTime"></span></div>
+<div class="phase-bar" aria-hidden="true" id="phaseBar"></div><dl class="details phase-legend" id="phaseLegend"></dl></div>
+</section>
+<section class="panel" id="learnerPanel" aria-labelledby="learnerTitle" hidden>
+<div class="panelhead"><h2 id="learnerTitle">Scheduling learner</h2><span class="caption" id="learnerMode"></span></div>
+<dl class="details" id="learnerDetails"></dl></section>
 <section class="panel" id="placementPanel" hidden><div class="panelhead"><h2>Hardware routing</h2><span id="placementPhase" class="caption"></span></div><dl class="details" id="placementDetails"></dl></section>
-<section class="panel"><div class="panelhead"><h2 id="tableTitle">Request history</h2><span id="rowCount" class="caption"></span></div><div class="table-shelf"><table class="rows" id="table"></table></div><p id="empty" class="empty"></p>
+<section class="panel"><div class="panelhead"><h2 id="tableTitle">Request history</h2><span id="rowCount" class="caption"></span></div><div class="table-shelf" role="region" aria-labelledby="tableTitle"><table class="rows" id="table"></table></div><p id="empty" class="empty"></p>
 <p id="timingNote" class="timing-note" hidden>Time per output token (TPOT) estimates the interval from first to last visible text divided by the reported completion tokens minus one. Coverage counts streams with measurable timing. A dash means unavailable. Single-token and fully buffered replies have no measurable interval.</p></section>
 <section class="panel" id="loadPanel" hidden><div class="panelhead"><h2>Paired engine ratios</h2></div>
 <p class="timing-note">Each value is the median across repeats of IronMule divided by the comparison engine. Higher throughput and lower latencies are better. TPOT ratios require complete timing coverage for both engines.</p>
 <p class="timing-note" id="gapNote" hidden>Gaps measure pauses between visible stream events. One event can contain several tokens. The p95 ratios compare each request’s first pause and longest pause across the workload.</p>
-<div class="table-shelf"><table class="rows" id="loadTable"></table></div><p class="empty" id="loadEmpty"></p></section>
+<div class="table-shelf" role="region" aria-label="Paired engine ratios"><table class="rows" id="loadTable"></table></div><p class="empty" id="loadEmpty"></p></section>
 <section class="panel" id="paired" hidden><div class="panelhead"><h2>Paired deployment results</h2></div>
 <p>Ratios use IronMule GGUF divided by vLLM AWQ. Higher throughput and lower first-token latency are faster.</p>
-<div class="table-shelf"><table class="rows" id="pairedTable"></table></div><p class="empty" id="pairedEmpty"></p></section>
+<div class="table-shelf" role="region" aria-label="Paired deployment results"><table class="rows" id="pairedTable"></table></div><p class="empty" id="pairedEmpty"></p></section>
 <section class="panel" id="admissionPanel" hidden><div class="panelhead"><h2 id="admissionTitle">Prompt admission tuning</h2><span id="admissionState" class="caption"></span></div><dl class="details" id="admissionDetails"></dl></section>
 <section class="panel"><div class="panelhead"><h2 id="detailTitle">Runtime</h2><span id="detailBadge" class="caption"></span></div><dl class="details" id="details"></dl></section>
 <p class="sr" role="status" id="announce"></p></main></div>
@@ -166,13 +187,18 @@ function notice(value) {
   txt("message", value);
   $("message").hidden = !value;
 }
+function scrollHint(shelf) {
+  const wide = shelf.scrollWidth > shelf.clientWidth + 1;
+  shelf.dataset.scroll = String(wide);
+  shelf.tabIndex = wide ? 0 : -1;
+}
 function table(head, rows, empty, tableId = "table", emptyId = "empty") {
   const t = $(tableId);
   t.replaceChildren();
   t.hidden = !rows.length;
   $(emptyId).hidden = !!rows.length;
   txt(emptyId, empty);
-  if (!rows.length) return;
+  if (!rows.length) return scrollHint(t.parentElement);
   const h = t.createTHead().insertRow();
   head.forEach((v) => {
     const c = el("th", v);
@@ -184,6 +210,7 @@ function table(head, rows, empty, tableId = "table", emptyId = "empty") {
     const r = b.insertRow();
     vals.forEach((v) => r.append(el("td", v)));
   });
+  scrollHint(t.parentElement);
 }
 function cards(rows) {
   const box = $("cards");
@@ -202,6 +229,50 @@ function details(rows, id = "details") {
     d.append(el("dt", k), el("dd", v ?? "—"));
     box.append(d);
   });
+}
+function renderWindow(w) {
+  $("windowPanel").hidden = !w;
+  if (!w) return;
+  const rate = n => fmt(n) + " tok/s";
+  txt("windowCount", fmt(w.requests, 0) + (w.requests === 1 ? " request" : " requests"));
+  details([
+    ["During active requests", rate(w.active_tokens_per_second)],
+    ["Including idle gaps", rate(w.elapsed_tokens_per_second)],
+    ["Output tokens", fmt(w.completion_tokens, 0)],
+    ["Median time to first token", ms(w.ttft_median_ms)],
+    ["p95 time to first token", ms(w.ttft_p95_ms)],
+    ["Peak requests in progress", fmt(w.peak_outstanding, 0)]
+  ], "windowDetails");
+  txt("windowNote", "Successful requests only. Active time includes queueing and counts overlaps once." +
+    (w.requests < 20 ? " With fewer than 20 requests, p95 is the slowest first token." : ""));
+  const m = w.mean_ms, phases = [["Queue", m.queue], ["Dispatch to first token", m.dispatch_to_first],
+    ["First token to finish", m.first_to_end]];
+  const total = phases.reduce((sum, [, value]) => sum + value, 0);
+  txt("meanTime", ms(total));
+  const bar = $("phaseBar");
+  bar.replaceChildren();
+  for (const [, value] of phases) {
+    const segment = el("i");
+    segment.style.width = (100 * value / total) + "%";
+    bar.append(segment);
+  }
+  details(phases.map(([name, value]) => [name, ms(value)]), "phaseLegend");
+}
+function renderLearner(l) {
+  $("learnerPanel").hidden = !l;
+  if (!l) return;
+  const modes = {active: "Learning", paused: "Paused", unavailable: "Unavailable", evaluating: "Frozen evaluation"};
+  const policies = {reference: "Reference", learned: "Learned", canary: "Limited rollout", frozen: "Frozen"};
+  txt("learnerMode", modes[l.mode]);
+  const candidate = l.candidate === "qualifying" && present(l.triplets) && present(l.triplets_needed)
+    ? fmt(l.triplets, 0) + " of " + fmt(l.triplets_needed, 0) + " checks" : l.candidate;
+  const rows = [
+    ["Serving policy", policies[l.strategy]], ["Real transitions", fmt(l.transitions, 0)],
+    ["Latest candidate", candidate], ["Last Dream status", l.dream],
+    ["Dream steps in budget window", fmt(l.dream_steps_hour, 0)],
+    ["Promotions / withdrawals", fmt(l.promotions, 0) + " / " + fmt(l.withdrawals, 0)]
+  ];
+  details(l.mode === "unavailable" ? [] : rows, "learnerDetails");
 }
 function renderPlacement(p) {
   $("placementPanel").hidden = !p;
@@ -363,6 +434,8 @@ function draw() {
   $("loadPanel").hidden = !tpot || !b.paired_loads?.length;
   renderPlacement(isBench ? null : r.placement);
   renderAdmission(isBench ? null : r.admission_learning, r.workers);
+  renderWindow(isBench ? null : r.window);
+  renderLearner(isBench ? null : r.learning);
   if (!isBench) {
     status(r.status);
     txt("title", "Inference");
@@ -595,6 +668,9 @@ $("auth").onsubmit = (e) => {
   locked = false;
   poll();
 };
-window.addEventListener("resize", () => chart(points));
+window.addEventListener("resize", () => {
+  chart(points);
+  document.querySelectorAll(".table-shelf").forEach(scrollHint);
+});
 poll();
 </script></body></html>"""

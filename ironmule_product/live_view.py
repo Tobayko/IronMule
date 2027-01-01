@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import statistics
 import time
 from datetime import datetime
 from pathlib import Path
@@ -62,6 +63,8 @@ def provider_event(value):
 
 
 def number(value):
+    if type(value) is int and value.bit_length() > 1023:
+        return None  # an oversized JSON integer cannot be converted to a finite float
     return value if type(value) in (float, int) and math.isfinite(value) and value >= 0 else None
 
 
@@ -326,6 +329,95 @@ def placement_learning(value, devices):
     return result
 
 
+def _span(sample):
+    pair = sample.get("_span_ns")
+    if (isinstance(pair, tuple) and len(pair) == 2 and all(type(t) is int and abs(t) < 2**64 for t in pair)
+            and pair[0] < pair[1]):
+        return pair
+    return None
+
+
+def _window(rows):
+    """Union of successful foreground lifetimes. Queued time counts, idle gaps do not.
+
+    Stages are per-request means, never an attribution of CPU or GPU busy time.
+    Raw clock readings stay in this process. Never infer spans from wall-clock times.
+    """
+    events, firsts, tokens = [], [], 0
+    phases = ("queue_ms", "dispatch_to_first_ms", "first_to_end_ms")
+    for row in rows:
+        span = _span(row)
+        count = row.get("completion_tokens")
+        if not span or type(count) is not int or not 0 < count <= 2**31:
+            return None
+        begin, end = span
+        queue, dispatch, finish, first = (number(row.get(k)) for k in (*phases, "ttft_ms"))
+        if (None in (queue, dispatch, finish, first)
+                or not math.isclose(queue + dispatch, first, abs_tol=1e-6, rel_tol=1e-12)
+                or not math.isclose(first + finish, (end - begin) / 1e6, abs_tol=1e-6, rel_tol=1e-12)):
+            return None
+        firsts.append(first)
+        tokens += count
+        events.extend(((begin, 1), (end, -1)))
+    if not events:
+        return None
+    events.sort()  # half-open intervals: finish before admitting at the same instant
+    previous = events[0][0]
+    depth = peak = active = 0
+    for when, change in events:
+        if depth:
+            active += when - previous
+        depth += change
+        peak = max(peak, depth)
+        previous = when
+    elapsed = events[-1][0] - events[0][0]
+    return {"requests": len(rows), "completion_tokens": tokens, "peak_outstanding": peak,
+            "active_ms": active / 1e6, "elapsed_ms": elapsed / 1e6,
+            "active_tokens_per_second": tokens * 1e9 / active,
+            "elapsed_tokens_per_second": tokens * 1e9 / elapsed,
+            "ttft_median_ms": statistics.median(firsts),
+            "ttft_p95_ms": sorted(firsts)[math.ceil(.95 * len(firsts)) - 1],
+            "mean_ms": {k.removesuffix("_ms"): statistics.fmean(row[k] for row in rows) for k in phases}}
+
+
+def _history(shards):
+    rows = []
+    for shard in shards:
+        read = getattr(shard, "_recent_completions", None) or getattr(shard, "live_samples", None)
+        if read:
+            rows.extend(read())
+    # All local workers use this process's monotonic clock. Older sample providers
+    # still support a history table but have no reliable overlap information.
+    if all(_span(row) for row in rows):
+        rows.sort(key=lambda s: s["_span_ns"][1])
+        return rows[-32:], _window(rows[-32:])
+    rows.sort(key=lambda s: number(s.get("at")) or 0)
+    return rows[-32:], None
+
+
+def _local_learning(service, summary):
+    """Keep replay data, policy IDs, model paths and free-form reasons off the monitor."""
+    read = getattr(getattr(service, "learning", None), "monitor_progress", None)
+    state = read() if callable(read) else summary
+    if not isinstance(state, dict) or state.get("mode") not in ("active", "paused", "unavailable", "evaluating"):
+        return None
+    result = {"mode": state["mode"]}
+    if result["mode"] == "unavailable":
+        return result
+    if state.get("strategy") in ("reference", "learned", "canary", "frozen"):
+        result["strategy"] = state["strategy"]
+    if state.get("candidate") in ("qualifying", "qualified", "rejected", "aborted"):
+        result["candidate"] = state["candidate"]
+    for key in ("transitions", "triplets", "triplets_needed", "promotions", "withdrawals", "dream_steps_hour"):
+        if type(state.get(key)) is int and 0 <= state[key] < 2**53:
+            result[key] = state[key]
+    if state.get("dream") in ("not run since start", "dreaming disabled", "no experience yet", "paused for demand",
+                              "hourly budget exhausted", "waiting for new experience", "paced over the hour",
+                              "model too uncertain", "no state with enough real support", "dreaming"):
+        result["dream"] = state["dream"]
+    return result
+
+
 def runtime(service):
     if service is None:
         return {"status": "detached", "samples": []}
@@ -341,8 +433,7 @@ def runtime(service):
             decisions.append({"at": number(entry.get("at")), "action": entry["action"],
                               "to": dest if CONFIG.fullmatch(dest) else None})
     shards = getattr(service, "shards", [service])
-    history = sorted((s for shard in shards if hasattr(shard, "live_samples") for s in shard.live_samples()),
-                     key=lambda sample: sample["at"])[-32:]
+    history, window = _history(shards)
     samples = [{k: number(s.get(k)) for k in ("at", "completion_tokens", "tokens_per_second", "ttft_ms",
                                               "prompt_tokens", "queue_ms", "dispatch_to_first_ms", "first_to_end_ms")}
                for s in history]
@@ -353,13 +444,14 @@ def runtime(service):
     return {"status": state, "model": label(health.get("loaded_model")), "engine": label(health.get("execution")),
             "backend": label(health.get("backend")), "device": label(health.get("device")),
             "active": active, "queued": queued, "completed": number(health.get("completed_requests")),
-            "failed": number(health.get("failed_requests")), "samples": samples, "decisions": decisions,
+            "failed": number(health.get("failed_requests")), "samples": samples, "window": window, "decisions": decisions,
             "config": label(agent.get("serving")) or label(group_agent.get("serving")),
             "planner": group_agent.get("planner") if group_agent.get("planner") in ("idle", "running") else None,
             "schedule_width": number(schedule.get("max_width")),
             "schedule_order": schedule.get("order") if schedule.get("order") in ("fifo", "sjf") else None,
             "workers": len(shards), "live_windows": number(agent.get("live_windows")),
             "decision_us": number(group_agent.get("decision_us")), "gate": gate if type(gate) is bool else None,
+            "learning": _local_learning(service, health.get("learning")),
             "admission_learning": admission_learning(ggml.get("admission_learning")),
             "placement": placement_learning(health.get("placement"), health.get("devices"))}
 

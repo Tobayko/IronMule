@@ -362,6 +362,13 @@ class ProductService:
 
     def live_samples(self) -> list[dict]:
         """Recent completed real requests, limited to timings and counts."""
+        samples = self._recent_completions()
+        for sample in samples:
+            sample.pop("_span_ns", None)
+        return samples
+
+    def _recent_completions(self) -> list[dict]:
+        """Only the in-process monitor needs the monotonic clock to merge concurrent workers."""
         with self._lock:
             return [sample.copy() for sample in self._live_samples]
 
@@ -977,6 +984,7 @@ class ProductService:
         with self._lock:
             if _is_foreground(session) and session.outcome == "ok" and elapsed > 0 and session.tokens > 0:
                 self._live_samples.append({
+                    "_span_ns": (session.submitted_ns, session.end_ns),
                     "at": time.time(), "completion_tokens": session.tokens,
                     "tokens_per_second": session.tokens / elapsed,
                     "ttft_ms": first_seconds * 1000 if first_seconds is not None else None,

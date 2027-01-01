@@ -324,14 +324,18 @@ def test_promotion_withdrawal_and_rollback_paths(tmp_path, library):
         learner._close_triplet(**record)
     assert learner.candidate["state"] == "qualified" and learner.active["version"] == "v1"
     assert learner.status()["strategy"]["active"] == "learned"
+    assert learner.monitor_progress()["strategy"] == "canary"
     for _ in range(CONTRACT["watcher"]["canary_groups"]):
         learner._watch_active([SimpleNamespace(outcome="ok", first_ns=100, submitted_ns=0)])
+    assert learner.monitor_progress()["strategy"] == "learned"
     # Ordinary observations may withdraw it: failed requests under it, two windows in a row.
     failed = [SimpleNamespace(outcome="failed")] * 8
     for _ in range(2 * CONTRACT["withdrawal"]["window_decisions"]):
         learner._watch_active(failed)
     assert learner.active is None
     assert "withdrawn" in learner.status()["strategy"]["reason"]
+    view = learner.monitor_progress()
+    assert view["strategy"] == "reference" and view["withdrawals"] == view["promotions"] == 1
 
 
 def test_compare_runs_five_arms_on_frozen_held_out_traces(tmp_path, library):
@@ -632,6 +636,14 @@ def test_http_serving_learns_from_real_requests_and_reports_status(live_server):
     assert max(backend.groups) > 1, "bursts ran as groups"
     health = json.loads(_call(server, "GET", "/health")[1])
     assert health["learning"]["mode"] == "active"
+    # The monitor must not take the learner's lock, even while the idle loop is busy.
+    with service.learning._lock:
+        status, raw = _call(server, "GET", "/v1/ironmule/live")
+    assert status == 200 and not any(prompt in raw.decode() for prompt in ("alpha", "beta", "gamma"))
+    recent = json.loads(raw)["runtime"]
+    assert recent["learning"]["transitions"] >= 6 and recent["learning"]["strategy"] == "reference"
+    assert recent["window"]["requests"] == len(recent["samples"]) > 1
+    assert recent["window"]["peak_outstanding"] > 1
 
 
 def test_http_pause_resume_and_invalid_control(live_server):

@@ -167,6 +167,33 @@ from first token to completion. The benchmark tab can also read a prompt-process
 trial report and show each configuration's throughput, p95 latency and checked answers.
 Prompts and responses stay private.
 
+**Reading concurrent requests.** The top number describes one completed request,
+including its wait in the queue. The *Recent completions* panel covers up to 32
+successful foreground requests with output, across workers. For that same set,
+IronMule divides the output token count by two different durations.
+
+* **During active requests** counts the time from submission to completion,
+  counting overlaps once and skipping gaps between requests.
+* **Including idle gaps** spans the earliest submission to the latest completion.
+
+The peak counts outstanding requests, including queued work. The bar shows
+the mean time each request spent waiting for dispatch, waiting for the first
+token after dispatch and finishing its answer. Those phases can include work
+on other requests. They cannot establish GPU utilisation. The first-token p95
+uses nearest rank, so it equals the largest observation below 20 requests.
+The server omits the aggregate if timings are incomplete or inconsistent.
+The API returns these values in `runtime.window` and keeps raw monotonic
+timestamps private. The numbers describe recent traffic and confer no approval
+on a scheduler.
+
+**Watching learning.** With [live learning](LIVE_LEARNING.md) enabled, the
+scheduling panel separates real transitions from simulated Dream steps in
+the learner's current hourly budget window. It shows the last Dream state,
+candidate checks, promotions and withdrawals. A limited rollout still routes
+some work through the previous scheduler. A previously qualified candidate may
+have been withdrawn. Check *Serving policy* for the current state. Refreshing
+the page leaves training, budgets and qualification unchanged.
+
 For current `ironmule compare` reports, the workload table includes median and p95
 time per output token (TPOT). Each request contributes the time from first to last
 visible text divided by the completion-token count minus one. Coverage shows how

@@ -143,6 +143,7 @@ def test_runtime_projects_status_recent_requests_and_width_decisions():
                                                              SimpleNamespace(live_samples=lambda: make_samples(0))])
     data = runtime(service)
     assert data["status"] == "idle" and data["completed"] == 33
+    assert data["window"] is None  # legacy wall times alone cannot establish overlap
     assert [s["at"] for s in data["samples"]] == list(range(32, 64))
     assert data["config"] == "w4" and data["gate"] is True
     assert data["decisions"] == [{"action": "switch", "at": 15., "to": "w4"}]
@@ -182,8 +183,9 @@ def test_scheduler_retirement_records_only_successful_delivery():
         assert service._pending.unfinished_tasks == 0
 
     service.note = check_terminal_record
-    for outcome, count in [("ok", 3)] * 33 + [("cancelled", 2), ("failed", 1), ("ok", 0)]:
-        item = _Session(SimpleNamespace(request_id="private"), None)
+    service._hardware_probes = 1
+    for outcome, count in [("ok", 3)] * 33 + [("cancelled", 2), ("failed", 1), ("ok", 0), ("ok", 99)]:
+        item = _Session(SimpleNamespace(request_id="private", hardware_probe=count == 99), None)
         item.submitted_ns, item.first_ns, item.end_ns = 0, 250_000_000, 2_000_000_000
         item.dispatched_ns, item.prompt_tokens = 100_000_000, 36
         item.outcome, item.tokens = outcome, count
@@ -192,7 +194,7 @@ def test_scheduler_retirement_records_only_successful_delivery():
         service._pending.put(item)
         service._retire(service._pending.get_nowait())
     samples = service.live_samples()
-    assert len(samples) == 32 and service._pending.unfinished_tasks == 0
+    assert len(samples) == 32 and service._pending.unfinished_tasks == service._hardware_probes == 0
     assert all(set(s) == {"at", "completion_tokens", "tokens_per_second", "ttft_ms", "prompt_tokens",
                           "queue_ms", "dispatch_to_first_ms", "first_to_end_ms"} for s in samples)
     assert all((s["prompt_tokens"], s["queue_ms"], s["dispatch_to_first_ms"], s["first_to_end_ms"]) ==
@@ -200,6 +202,74 @@ def test_scheduler_retirement_records_only_successful_delivery():
     assert all(s["tokens_per_second"] == 1.5 and s["ttft_ms"] == 250 and s["completion_tokens"] == 3 for s in samples)
     samples[-1]["ttft_ms"] = 0
     assert service.live_samples()[-1]["ttft_ms"] == 250
+    service.health = lambda: {"ready": True}
+    window = runtime(service)["window"]
+    assert window["requests"] == window["peak_outstanding"] == 32
+    assert window["active_tokens_per_second"] == 48
+
+
+def _completion(begin, end, tokens, first, queue):
+    # Monotonic milliseconds, with a wall clock that goes backwards.
+    clock = 8_100_000_000_000_000
+    return {"at": 50000 - end, "completion_tokens": tokens, "tokens_per_second": tokens * 1000 / (end - begin),
+            "_span_ns": (clock + begin * 10**6, clock + end * 10**6), "request_id": "private",
+            "queue_ms": queue, "ttft_ms": first, "dispatch_to_first_ms": first - queue,
+            "first_to_end_ms": end - begin - first}
+
+
+def _monitor(*workers):
+    return runtime(SimpleNamespace(health=lambda: {"ready": True},
+                                   shards=[SimpleNamespace(_recent_completions=lambda rows=w: rows) for w in workers]))
+
+
+def test_window_merges_nested_adjacent_and_overlapping_requests_across_workers():
+    a = [_completion(0, 5000, 20, 3000, 1000), _completion(8000, 9000, 4, 300, 0)]
+    b = [_completion(2000, 3000, 5, 300, 125), _completion(4000, 8000, 7, 1500, 1250),
+         _completion(12000, 13000, 4, 500, 5)]
+    data = _monitor(a, b)
+    assert [row["completion_tokens"] for row in data["samples"]] == [5, 20, 7, 4, 4]
+    assert data["window"] == {"requests": 5, "completion_tokens": 40, "peak_outstanding": 2,
+                              "active_ms": 10000, "elapsed_ms": 13000, "active_tokens_per_second": 4,
+                              "elapsed_tokens_per_second": 40 / 13, "ttft_median_ms": 500, "ttft_p95_ms": 3000,
+                              "mean_ms": {"queue": 476, "dispatch_to_first": 644, "first_to_end": 1280}}
+    assert not any(key in json.dumps(data) for key in ("private", "span_ns", "8100000000000000"))
+    assert _monitor(b, a) == data
+
+
+def test_window_selects_last_32_by_completion_and_uses_nearest_rank_p95():
+    rows = [_completion(n * 100, n * 100 + 100, n, n, 0) for n in range(1, 65)]
+    window = _monitor(rows[::2], rows[1::2])["window"]
+    assert window["requests"] == 32 and window["completion_tokens"] == sum(range(33, 65))
+    assert window["ttft_median_ms"] == 48.5 and window["ttft_p95_ms"] == 63
+    assert window["active_ms"] == window["elapsed_ms"] == 3200 and window["peak_outstanding"] == 1
+
+
+@pytest.mark.parametrize("bad", [{"_span_ns": None}, {"_span_ns": (4, 4)}, {"_span_ns": (6, 5)},
+                                 {"_span_ns": (False, 100000000)}, {"completion_tokens": True},
+                                 {"ttft_ms": None}, {"queue_ms": float("inf")}, {"queue_ms": 10**400},
+                                 {"first_to_end_ms": -1},
+                                 {"dispatch_to_first_ms": 41}, {"first_to_end_ms": 51}])
+def test_partial_or_inconsistent_measurements_never_become_a_more_favourable_subset(bad):
+    sample = _completion(0, 100, 2, 50, 10)
+    data = _monitor([sample, sample | bad])
+    assert len(data["samples"]) == 2 and data["window"] is None
+    json.dumps(data, allow_nan=False)
+
+
+def test_live_learner_only_exposes_known_states_and_bounded_counters():
+    state = {"mode": "active", "strategy": "canary", "candidate": "qualifying", "transitions": 44,
+             "dream": "waiting for new experience", "triplets": 3, "triplets_needed": 8, "withdrawals": 0}
+    learner = SimpleNamespace(monitor_progress=lambda: state | {"error": "private", "promotions": True,
+                                                                 "dream_steps_hour": -1})
+    service = SimpleNamespace(health=lambda: {"ready": True}, learning=learner)
+    assert runtime(service)["learning"] == state
+    state.update(strategy="private", candidate="private", dream="private", transitions=2**53)
+    assert "private" not in json.dumps(runtime(service))
+    assert "transitions" not in runtime(service)["learning"]
+    state["mode"] = "unavailable"
+    assert runtime(service)["learning"] == {"mode": "unavailable"}
+    state["mode"] = "private"
+    assert runtime(service)["learning"] is None
 
 
 def test_progress_file_precedence(tmp_path, monkeypatch):

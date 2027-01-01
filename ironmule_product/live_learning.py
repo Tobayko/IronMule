@@ -1553,6 +1553,20 @@ class LiveLearning:
                 "strategy": "learned" if active else "reference",
                 "candidate": None if candidate is None else candidate.get("state")}
 
+    def monitor_progress(self) -> dict[str, Any]:
+        """Approximate progress for /live. Never take the decision lock or call native code here."""
+        active, candidate, counters = self.active, self.candidate or {}, self.counters
+        mode = self.mode if self.eligible else "unavailable"
+        if self.evaluating is not None and self.eligible:
+            mode = "evaluating"
+        strategy = "canary" if active and active.get("canary") else "learned" if active else "reference"
+        return {"mode": mode, "strategy": "frozen" if mode == "evaluating" else strategy,
+                "candidate": candidate.get("state"), "triplets": len(candidate.get("triplets", [])),
+                "triplets_needed": candidate.get("requirements", {}).get("pairs"),
+                "transitions": counters.get("transitions"), "withdrawals": counters.get("withdrawals"),
+                "dream_steps_hour": counters.get("dream_steps_hour"), "promotions": self.promotions,
+                "dream": self.dream_state if self.dreaming else "dreaming disabled"}
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             out: dict[str, Any] = {"schema": SCHEMA, "mode": self.mode if self.eligible else "unavailable",
