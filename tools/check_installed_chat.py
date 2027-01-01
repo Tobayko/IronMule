@@ -173,6 +173,24 @@ def check_start(data, version, previous):
     return counts
 
 
+def dream_sample(status):
+    """Keep the functional check independent of whether the simulator found usable actions."""
+    data = status["dreaming"]
+    waiting = data["waiting_for_observation"]
+    require(type(waiting) is bool, "Invalid Dream wait status.")
+    counts = {key: data[key] for key in ("rollouts", "synthetic_updates", "empty_slices")}
+    require(all(type(v) is int and v >= 0 for v in counts.values()), "Invalid Dream counters.")
+    require(counts["empty_slices"] <= 3 and waiting == (counts["empty_slices"] == 3),
+            "The idle simulator did not respect its empty-slice limit.")
+    return {**counts, "waiting_for_observation": waiting}
+
+
+def check_idle(first, last):
+    if first["waiting_for_observation"]:
+        require(first == last, "Dream restarted without new traffic.")
+    return {"at_five_seconds": first, "at_seven_seconds": last}
+
+
 def exercise(request, version, previous):
     require(LIVE.encode() in request("/live"), "Missing live monitor.")
     request(LIVE, reject=True)
@@ -201,7 +219,9 @@ def exercise(request, version, previous):
         for group in groups(previous is not None):
             list(pool.map(arithmetic, group))
             total += len(group)
-    time.sleep(7)  # fixed idle opportunity, no minimum synthetic step count or assumed speedup
+    time.sleep(5)
+    idle = dream_sample(request(LEARNING))
+    time.sleep(2)  # fixed idle opportunity, no minimum synthetic step count or assumed speedup
     live = request(LIVE)["runtime"]
     require(live["device"] == "cpu" and live["gate"] is True and live["workers"] == 1
             and live["group_capacity"] == 3,
@@ -219,7 +239,7 @@ def exercise(request, version, previous):
     strategy = final["strategy"]["active"]
     require(strategy in ("reference", "learned"), "Unexpected serving policy.")
     return (initial["persistence"]["binding_sha256"], counts), {
-        "correct_requests": total, "initial": before, "final": counts,
+        "correct_requests": total, "initial": before, "final": counts, "idle": check_idle(idle, dream_sample(final)),
         "restored": initial["persistence"]["restored"], "serving": strategy}
 
 

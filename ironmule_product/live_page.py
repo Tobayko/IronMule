@@ -288,6 +288,7 @@ function renderLearner(l) {
     ["Promotions / withdrawals", fmt(l.promotions, 0) + " / " + fmt(l.withdrawals, 0)]
   ];
   const source = {new: "New", restored: "Restored", reset: "Checkpoint set aside"};
+  if (l.waiting_for_observation) rows.push(["Next Dream attempt", "After new measured traffic"]);
   if (source[l.started_from]) rows.push(["Memory at startup", source[l.started_from]]);
   if (l.review_error) rows.push(["Qualification paused", "Review history unavailable"]);
   if (l.save_error) rows.push(["Checkpoint", "Could not save"]);

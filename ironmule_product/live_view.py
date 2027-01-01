@@ -417,7 +417,7 @@ def _local_learning(service, summary):
         return result
     if state.get("started_from") in ("new", "restored", "reset"):
         result["started_from"] = state["started_from"]
-    for key in ("save_error", "journal_error", "review_error"):
+    for key in ("save_error", "journal_error", "review_error", "waiting_for_observation"):
         if type(state.get(key)) is bool:
             result[key] = state[key]
     if state.get("strategy") in ("reference", "learned", "canary", "frozen"):
@@ -429,7 +429,7 @@ def _local_learning(service, summary):
             result[key] = state[key]
     if state.get("dream") in ("not run since start", "dreaming disabled", "no experience yet", "paused for demand",
                               "hourly budget exhausted", "waiting for new experience", "paced over the hour",
-                              "model too uncertain", "no state with enough real support", "dreaming"):
+                              "model too uncertain", "no state with enough real support", "time slice exhausted", "dreaming"):
         result["dream"] = state["dream"]
     return result
 

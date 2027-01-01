@@ -304,9 +304,11 @@ def test_live_learner_only_exposes_known_states_and_bounded_counters():
                                                                  "dream_steps_hour": -1})
     service = SimpleNamespace(health=lambda: {"ready": True}, learning=learner)
     assert runtime(service)["learning"] == state
-    state.update(started_from="restored", save_error=True, journal_error=False, review_error=True)
+    state.update(started_from="restored", save_error=True, journal_error=False, review_error=True,
+                 waiting_for_observation=True)
     assert runtime(service)["learning"] == state
-    state.update(started_from="private", save_error="private", journal_error=1, review_error="private")
+    state.update(started_from="private", save_error="private", journal_error=1, review_error="private",
+                 waiting_for_observation="private")
     state.update(strategy="private", candidate="private", dream="private", transitions=2**53)
     assert "private" not in json.dumps(runtime(service))
     assert "transitions" not in runtime(service)["learning"]

@@ -83,7 +83,7 @@ CONTRACT = {
     # adds nothing (cap 2,000). The hour is also paced: steps so far may not exceed the hourly
     # cap times the elapsed share of the hour plus the allowance cap. Counters survive pause
     # and restart.
-    "dreaming": {"slice_ms": 10, "rollouts_per_slice": 32, "idle_call_ms": 50,
+    "dreaming": {"slice_ms": 10, "rollouts_per_slice": 32, "idle_call_ms": 50, "empty_slice_limit": 3,
                  "cpu_s_per_hour": 60, "rollout_steps_per_hour": 20000,
                  "grant_new_information": 50, "grant_expected": 10, "allowance_cap": 2000},
     # First content = known waiting (ages of the waiting members, gather) + expected members x the
@@ -423,6 +423,7 @@ class LiveLearning:
         self.last_dream: dict[str, Any] | None = None
         self.dream_state = "not run since start"  # set by the first idle call; never a guess
         self._dream_allowance = 0
+        self._empty_dreams: list[str] = []
         self.evaluation = ModelEvaluation()
         self.preemptions: list[dict[str, Any]] = []
         self.replay_suspended: str | None = None
@@ -687,6 +688,11 @@ class LiveLearning:
                 allowance = envelope.get("dream_allowance")
                 if type(allowance) is int and 0 <= allowance <= CONTRACT["dreaming"]["allowance_cap"]:
                     self._dream_allowance = allowance
+                stops = envelope.get("empty_dreams")
+                if (type(stops) is list and len(stops) <= CONTRACT["dreaming"]["empty_slice_limit"]
+                        and all(reason in ("model too uncertain", "no state with enough real support")
+                                for reason in stops)):
+                    self._empty_dreams = stops
                 try:
                     if not decision_ok:
                         raise ValueError("unauthenticated serving decision")
@@ -737,6 +743,7 @@ class LiveLearning:
                 "history": self.history[-32:], "trials_used": self.trials_used, "counters": self.counters,
                 "evaluation": self.evaluation.data, "preemptions": self.preemptions[-CONTRACT["preemption"]["samples"]:],
                 "replay_suspended": self.replay_suspended, "dream_allowance": self._dream_allowance,
+                "empty_dreams": self._empty_dreams,
                 "frozen": self.frozen, "bandit_payload": base64.b64encode(bandit).decode("ascii")}))
             saved_unix = self.wall()
             self._dirty = False
@@ -978,6 +985,7 @@ class LiveLearning:
                 started = time.perf_counter_ns()
                 # Predicted before this transition is learned: an out-of-sample forecast.
                 forecast = _Decision()
+                grant = 0
                 if self.lib.isl_predict(self.handle, C.byref(pending["state"]), action, C.byref(forecast)) == 0:
                     self.evaluation.add(forecast, service=service, first=first_exec if firsts else None,
                                         ttft_sum=ttft_sum, members=len(rows), clean=not bad)
@@ -991,12 +999,13 @@ class LiveLearning:
                                  > forecast.predicted_service_std)
                     grant = (0 if not firsts else CONTRACT["dreaming"]["grant_new_information"] if surprised
                              else CONTRACT["dreaming"]["grant_expected"])
-                    self._dream_allowance = min(self._dream_allowance + grant, CONTRACT["dreaming"]["allowance_cap"])
                 accepted = [self.lib.isl_observe(h, C.byref(transition)) == 0
                             for h in (self.handle, self.twin, self.bandit)]
                 self._recent_bins.append(self.lib.isl_bin(self.handle, C.byref(pending["state"])))
                 self.counters["learning_cpu_ns"] += time.perf_counter_ns() - started
                 if all(accepted):
+                    self._dream_allowance = min(self._dream_allowance + grant, CONTRACT["dreaming"]["allowance_cap"])
+                    self._empty_dreams.clear()
                     self.counters["transitions"] += 1
                     self._dirty = True
                 else:
@@ -1460,21 +1469,34 @@ class LiveLearning:
                 if preempted():
                     state = "paused for demand"
                     break
-                if (self.counters["dream_cpu_ns_hour"] >= dreaming["cpu_s_per_hour"] * 1e9
-                        or self.counters["dream_steps_hour"] >= dreaming["rollout_steps_per_hour"]):
+                # The native API accepts a rollout count, not a step count. Reserve the
+                # full horizon per rollout and charge only the steps actually executed.
+                horizon = CONTRACT["learner"]["horizon"]
+                cpu_left = dreaming["cpu_s_per_hour"] * 10**9 - self.counters["dream_cpu_ns_hour"]
+                used = self.counters["dream_steps_hour"]
+                hour_left = dreaming["rollout_steps_per_hour"] - used
+                if cpu_left <= 0 or hour_left < horizon:
                     state = "hourly budget exhausted"
                     break
-                if self._dream_allowance <= 0:
+                if self._dream_allowance < horizon:
                     state = "waiting for new experience"
                     break
                 elapsed = min(1.0, max(0.0, (now_unix - self.counters["hour_start_unix"]) / 3600))
-                if (self.counters["dream_steps_hour"]
-                        >= dreaming["rollout_steps_per_hour"] * elapsed + dreaming["allowance_cap"]):
+                pace_left = int(dreaming["rollout_steps_per_hour"] * elapsed) + dreaming["allowance_cap"] - used
+                if pace_left < horizon:
                     state = "paced over the hour"
                     break
+                if len(self._empty_dreams) >= dreaming["empty_slice_limit"]:
+                    state = self._empty_dreams[-1]
+                    break  # Only the simulator waits. Replay, saving and serving remain available.
+                steps = min(self._dream_allowance, hour_left, pace_left)
+                duration = min(cpu_left, dreaming["slice_ms"] * 1_000_000, deadline - time.perf_counter_ns())
+                if duration <= 0:
+                    break
                 out = _Dream()
-                code = self.lib.isl_dream(self.handle, min(dreaming["rollouts_per_slice"], self._dream_allowance),
-                                          dreaming["slice_ms"] * 1_000_000, C.byref(out))
+                code = self.lib.isl_dream(self.handle, min(dreaming["rollouts_per_slice"], steps // horizon),
+                                          duration, C.byref(out))
+                self._dirty = True  # persist elapsed time and unsuccessful attempts as well
                 self.counters["dream_cpu_ns_hour"] += out.elapsed_ns
                 self.counters["dream_steps_hour"] += out.steps  # a rollout stopped before its first step is free
                 self._dream_allowance = max(0, self._dream_allowance - out.steps)
@@ -1483,12 +1505,18 @@ class LiveLearning:
                 if code == 3:
                     state = "no experience yet"
                     break
+                if code:
+                    raise LearningUnavailable("native dreaming failed")
                 if out.steps == 0:
+                    if not out.rollouts or out.stopped_uncertain + out.stopped_unsupported != out.rollouts:
+                        state = "time slice exhausted"
+                        break
                     state = ("model too uncertain" if out.stopped_uncertain >= out.stopped_unsupported
                              else "no state with enough real support")
+                    self._empty_dreams.append(state)
                     break
+                self._empty_dreams.clear()
                 state = "dreaming"
-                self._dirty = True
             if state is not None:
                 self.dream_state = state
             if total["rollouts"]:
@@ -1623,6 +1651,7 @@ class LiveLearning:
                 "triplets_needed": candidate.get("requirements", {}).get("pairs"),
                 "transitions": counters.get("transitions"), "withdrawals": counters.get("withdrawals"),
                 "dream_steps_hour": counters.get("dream_steps_hour"), "promotions": self.promotions,
+                "waiting_for_observation": len(self._empty_dreams) >= CONTRACT["dreaming"]["empty_slice_limit"],
                 "dream": self.dream_state if self.dreaming else "dreaming disabled"}
 
     def status(self) -> dict[str, Any]:
@@ -1672,7 +1701,9 @@ class LiveLearning:
                                "synthetic_updates": native.synthetic_updates,
                                "rollouts": native.rollouts, "rollout_steps": native.rollout_steps,
                                "stopped_outside_support": native.stopped_unsupported,
-                               "stopped_uncertain": native.stopped_uncertain, "last": self.last_dream}
+                               "stopped_uncertain": native.stopped_uncertain, "last": self.last_dream,
+                               "empty_slices": len(self._empty_dreams),
+                               "waiting_for_observation": len(self._empty_dreams) >= CONTRACT["dreaming"]["empty_slice_limit"]}
             d, q = CONTRACT["dreaming"], CONTRACT["qualification"]
             out["budgets"] = {"dream_cpu_s_hour": [self.counters["dream_cpu_ns_hour"] / 1e9, d["cpu_s_per_hour"]],
                               "dream_steps_hour": [self.counters["dream_steps_hour"], d["rollout_steps_per_hour"]],

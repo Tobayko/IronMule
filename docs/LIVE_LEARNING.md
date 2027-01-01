@@ -183,19 +183,25 @@ to that interval. The reward is the negative cost, scaled by 10 s, discounted by
   and action have fewer than three real observations, where the model's relative
   uncertainty exceeds 0.5, when the simulated queue empties, or when the slice (10 ms)
   ends. Synthetic updates are counted separately, use half the step size, never count
-  as support and are never stored as experience. Budget: 60 CPU-seconds and 20,000
-  rollout steps per hour (a rollout that stops before its first step costs no step).
-  Planning follows new information: a real transition the model did not support, or whose
-  service time it missed by more than one predictive standard deviation, adds 50 steps to an
-  allowance; one it forecast within that adds 10; one without first content adds nothing (cap 2,000). Dreams
-  draw on the allowance, and the hour is paced: steps so far may not exceed the hourly cap
-  times the elapsed share of the hour plus 2,000 (the allowance is spent per slice, so a
-  slice may overshoot it by up to 32 rollouts). Counters and allowance survive pause and
-  restart. `dreaming.state`: dreaming, not run since start, no experience yet, model too
-  uncertain (also shown when a slice made no step for another reason), no state with enough
-  real support, waiting for new experience, paced over the hour, paused for demand, hourly
-  budget exhausted, dreaming disabled, learning paused. A second learner (the twin) receives
-  the same real transitions and never dreams; it is the "RL without dreaming" arm.
+  as support and are never stored as experience.
+- **Planning limits.** The hourly limits are 60 CPU-seconds and 20,000
+  simulated steps. Each accepted transition with a known first token grants 50
+  steps for a new state or a forecast outside one standard deviation. Otherwise
+  it grants 10. Missing first tokens and rejected observations add no credit.
+  The balance is capped at 2,000. The pace limit equals 2,000 plus the elapsed
+  fraction of the hourly step budget. Each rollout needs room for its full
+  six-step horizon under all three step limits. Only executed steps are charged.
+  Unused credit remains available, including a balance under six. Each native
+  call receives the smaller of its time slice and the remaining time. Checks
+  inside the native loop are cooperative. The full elapsed time counts.
+- **Waiting for better evidence.** Three consecutive slices with zero steps
+  because all sampled actions lacked support or were too uncertain suspend
+  simulation. Only a new accepted real transition reopens this search. The
+  learner retains the stop reasons, counters and credit across pause and
+  restart. Replay checks, new requests and checkpoint saves can continue.
+  `dreaming.waiting_for_observation` and `dreaming.empty_slices` distinguish
+  this wait from a time limit. A second learner receives the same real
+  transitions without dreaming and provides the RL comparison arm.
 
 ## Candidates and qualification
 

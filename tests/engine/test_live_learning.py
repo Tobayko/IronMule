@@ -69,6 +69,7 @@ class Plant:
         self.noise = noise
         self.replays: list[tuple] = []
         self.wrong_outputs = False
+        self.corrupted_windows = 0
         self.queue: list[SimpleNamespace] = []
         self.next_arrival = 0
         self.ids = 0
@@ -139,7 +140,7 @@ class Plant:
     def replay(self, trace, choose, preempted):
         """The same engine replaying a held-out trace on its own virtual timeline."""
         self.replays.append((len(trace), choose))
-        t, admitted, waiting, rows, other = 0.0, 0, [], {}, False
+        t, admitted, waiting, rows = 0.0, 0, [], {}
         dispatch = []
         items = [{"index": k, "arrive": off, "chars": c, "tokens": m} for k, (off, c, m) in enumerate(trace)]
         while admitted < len(items) or waiting:
@@ -154,7 +155,6 @@ class Plant:
             meta = [(int(w["arrive"] * 1e9), GenerationRequest("local/model", (("user", "y" * w["chars"]),),
                                                                 max_tokens=w["tokens"])) for w in waiting[:8]]
             width, gather = choose(len(waiting), meta, 3.0, int(t * 1e9))
-            other = other or (width, gather) != self.learner.actions[0]
             applied = 0
             if gather and len(waiting) < width:
                 applied = gather
@@ -171,7 +171,13 @@ class Plant:
                 rows[g["index"]] = {"ttft_s": first - g["arrive"], "itl_s": decode / max(g["tokens"] - 1, 1),
                                     "token_stream_sha256": hashlib.sha256(f"fake {g['index']}".encode()).hexdigest(),
                                     "e2e_s": t - g["arrive"], "tokens": g["tokens"], "outcome": "ok"}
-        wrong = self.wrong_outputs and other
+        # Inject into B itself. A frozen policy can make a reference decision
+        # on this particular trace, which must not accidentally disable the fault.
+        wrong = False
+        if self.wrong_outputs:
+            current = self.learner.candidate["current"]
+            wrong = current["order"][len(current["windows"])] == "B"
+            self.corrupted_windows += int(wrong)
         texts = [f"answer {k}" + ("!" if wrong else "") for k in range(len(items))]
         return {"rows": [rows[k] for k in range(len(items))], "texts": texts, "span_s": t, "dispatch": dispatch}
 
@@ -321,6 +327,7 @@ def test_different_outputs_veto_a_candidate_whatever_its_speed(tmp_path, library
     plant = Plant(learner, exponent=2.2)
     plant.wrong_outputs = True
     _run_until_decided(learner, plant)
+    assert plant.corrupted_windows == 1 and len(plant.replays) == 3
     assert learner.candidate["state"] == "rejected"
     assert learner.candidate["verdict"]["reason"] == "correctness"
     assert learner.active is None
@@ -940,6 +947,96 @@ def test_replay_that_does_not_yield_is_suspended_with_a_visible_reason(tmp_path,
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_rejected_transition_cannot_grant_new_dream_steps(tmp_path, library, monkeypatch):
+    CLOCK[0] = 0
+    learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])
+    plant = Plant(learner)
+    monkeypatch.setattr(learner.lib, "isl_observe", lambda *_: 1)
+    plant.step()
+    plant.step()
+    assert learner.counters["transitions"] == 0 and learner.counters["dropped"] == 1
+    assert learner._dream_allowance == 0
+    learner.close()
+
+
+def test_unsupported_dreams_wait_for_new_real_evidence_even_across_restart(tmp_path, library, monkeypatch):
+    """A single observation cannot support any action. Repeated idle polls must become free."""
+    CLOCK[0] = 0
+    learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])
+    plant = Plant(learner)
+    plant.step()
+    plant.step()
+    assert learner.counters["transitions"] == 1 and learner._dream_allowance > 0
+    for _ in range(3):
+        learner.idle(lambda: False)
+    stalled = learner.status()["dreaming"]
+    assert 0 < stalled["rollouts"] <= 3 * CONTRACT["dreaming"]["rollouts_per_slice"]
+    assert stalled["stopped_outside_support"] == stalled["rollouts"] and stalled["synthetic_updates"] == 0
+    for _ in range(100):
+        learner.idle(lambda: False)
+    assert learner.status()["dreaming"]["rollouts"] == stalled["rollouts"]
+    assert learner.monitor_progress()["waiting_for_observation"] is True
+    # Waiting for new evidence affects only simulation, never pending qualification.
+    calls = []
+    with monkeypatch.context() as patch:
+        patch.setattr(learner, "_maybe_candidate", lambda: calls.append(1))
+        learner.idle(lambda: False)
+    assert calls == [1]
+    learner.control("pause")
+    learner.control("resume")
+    learner.close()
+
+    again = _learner(tmp_path, library, clock=lambda: CLOCK[0])
+    assert again.restored
+    again.counters["hour_start_unix"] -= 3601
+    again.idle(lambda: False)
+    assert again.status()["dreaming"]["rollouts"] == stalled["rollouts"]
+    assert again.counters["dream_cpu_ns_hour"] == 0
+    next_plant = Plant(again)
+    for _ in range(3):
+        next_plant.step()
+        if again.counters["transitions"] > 1:
+            break
+    assert again.counters["transitions"] == 2
+    assert again.monitor_progress()["waiting_for_observation"] is False
+    again.idle(lambda: False)
+    assert again.status()["dreaming"]["rollouts"] > stalled["rollouts"]
+    again.close()
+
+
+@pytest.mark.parametrize("limit", ["hour", "grant", "pace"])
+def test_even_full_depth_rollouts_fit_remaining_step_and_time_budgets(tmp_path, library, monkeypatch, limit):
+    """A native call accepts a rollout count. Each rollout can generate six distinct updates."""
+    CLOCK[0] = 0
+    learner = _learner(tmp_path, library, clock=lambda: CLOCK[0], wall=lambda: 7200.)
+    plant = Plant(learner)
+    plant.step()
+    plant.step()
+    dreaming = CONTRACT["dreaming"]
+    horizon = CONTRACT["learner"]["horizon"]
+    left = 2 * horizon + 1
+    learner._dream_allowance = left if limit == "grant" else 200
+    prior = {"hour": dreaming["rollout_steps_per_hour"] - left,
+             "grant": 0, "pace": dreaming["allowance_cap"] - left}[limit]
+    learner.counters.update(dream_steps_hour=prior, hour_start_unix=7200. if limit == "pace" else 3601.,
+                            dream_cpu_ns_hour=dreaming["cpu_s_per_hour"] * 10**9 - 800000)
+    calls = []
+
+    def full_depth(_handle, rollouts, duration, output):
+        calls.append((rollouts, duration))
+        output._obj.rollouts = rollouts
+        output._obj.steps = rollouts * horizon
+        output._obj.elapsed_ns = duration
+        return 0
+
+    monkeypatch.setattr(learner.lib, "isl_dream", full_depth)
+    learner.idle(lambda: False)
+    assert learner.counters["dream_steps_hour"] - prior <= left
+    assert calls == [(left // horizon, 800000)]
+    assert learner.counters["dream_cpu_ns_hour"] == dreaming["cpu_s_per_hour"] * 10**9
+    learner.close()
 
 
 def test_dreaming_follows_new_experience_and_its_budget_survives_pause_and_restart(tmp_path, library):

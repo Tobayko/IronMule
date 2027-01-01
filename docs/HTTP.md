@@ -249,6 +249,9 @@ candidate checks, promotions and withdrawals. A limited rollout still routes
 some work through the previous scheduler. A previously qualified candidate may
 have been withdrawn. Check *Serving policy* for the current state. *Memory at
 startup* tells you whether this worker resumed a checkpoint or started fresh.
+**Next Dream attempt** appears when simulation is waiting for new measured
+traffic after repeated unsupported or uncertain predictions. The service
+can still answer requests and check pending candidates.
 The panel reports unavailable learning, paused qualification and failures to
 save a checkpoint or experience journal separately. It uses fixed messages so
 local paths and exception details stay out of the monitor. Refreshing the page

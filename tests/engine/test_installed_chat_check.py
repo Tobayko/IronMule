@@ -84,3 +84,17 @@ def test_restart_sees_fresh_arithmetic_inputs_at_every_concurrency():
     training, after_restart = operands(False), operands(True)
     assert len(training) == 108 and len(after_restart) == 24
     assert set(training) == set(range(1, 8)) and set(after_restart) == set(range(8, 15))
+
+
+def test_stopped_simulation_cannot_consume_attempts_in_an_unchanged_idle_window():
+    state = {"rollouts": 24, "synthetic_updates": 0, "empty_slices": 3,
+             "waiting_for_observation": True}
+    before = check.dream_sample({"dreaming": state | {"private": "never include"}})
+    assert before == state and check.check_idle(before, before)["at_seven_seconds"] == state
+    with pytest.raises(check.CheckFailed, match="restarted"):
+        check.check_idle(before, before | {"rollouts": 25})
+    for bad in ({"empty_slices": 4}, {"rollouts": True}, {"waiting_for_observation": False}):
+        with pytest.raises(check.CheckFailed):
+            check.dream_sample({"dreaming": state | bad})
+    active = state | {"empty_slices": 0, "waiting_for_observation": False}
+    assert check.check_idle(active, state)["at_five_seconds"] == active
