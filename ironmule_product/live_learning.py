@@ -43,15 +43,20 @@ from typing import Any, Callable, NamedTuple
 from friday_evidence.canonical import canonical_sha256
 from ironmule.experience import Memory, directory
 
-from . import live_watcher
+from . import learning_store, live_watcher
 from .code_identity import sources_digest
-from .errors import NativeInstallError
+from .errors import NativeInstallError, StateError
 from .serving_policy import ServingLog
 
 SCHEMA = "ironmule.live_learning.v1"
 MAX_ACTIONS = 12
 STATES = 30
 MODES = ("active", "paused")
+
+# Restoring verified observations does not grant permission to serve a policy.
+# Check all decision state together, including the age and rollback chain.
+_DECISIONS = frozenset({"saved_unix", "active", "stable", "candidate", "compare",
+                        "active_window", "active_failed_windows", "frozen"})
 ARMS = ("reference", "best_fixed", "queue_rule", "rl", "rl_dream")
 CONTRACT = {
     "schema": "ironmule.live_learning.contract.v4",
@@ -370,7 +375,7 @@ class LiveLearning:
                         # any change starts fresh, never with old experience or qualifications.
                         "code": {"server_sources_sha256": sources_digest(),
                                  "worker_sources_sha256": binding.get("worker_sources_sha256")}}
-        self.root = Path(root) / "live-learning"
+        self.root = Path(root) / "live-learning" / learning_store.FOLDER
         self._experience_root = directory(root)
         self.journal_id: str | None = None
         self.journal_error: str | None = None
@@ -401,6 +406,7 @@ class LiveLearning:
         self.history: list[dict[str, Any]] = []
         self.trials_used = 0
         self.promotions = 0
+        self.review_error: str | None = None
         self._stable: list[dict[str, Any]] = []
         self._observed_version: str | None = None
         self._active_failed_windows = 0
@@ -431,15 +437,16 @@ class LiveLearning:
             self.lib = _load(path)
             self.config = self._config()
             self.bandit_config = self._config(CONTRACT["bandit"]["tau_s"])
-            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            learning_store.prepare(self.root)
             self.path = self.root / f"state-{self.binding_sha256[:16]}.json"
             self.log = ServingLog(self.root, max_bytes=CONTRACT["retention"]["experience_log_bytes"],
                                   name=f"experience-{self.binding_sha256[:16]}.jsonl")
             self._restore()
-        except (OSError, AttributeError, LearningUnavailable, ValueError) as exc:
+        except (OSError, AttributeError, LearningUnavailable, ValueError, StateError) as exc:
             # A broken library or state never stops serving: the reference schedule serves.
             self.handle = self.twin = self.bandit = None
-            self.reason = f"the serving learner could not start ({type(exc).__name__}); the reference schedule serves"
+            detail = self.review_error or type(exc).__name__
+            self.reason = f"the serving learner could not start ({detail}). The reference schedule serves."
 
     # ---- native state ----
 
@@ -503,7 +510,7 @@ class LiveLearning:
                     or not last_promotion < entry["promotion"] <= self.promotions
                     or not self._valid_policy(entry.get("policy"))):
                 raise ValueError("invalid serving policy")
-            if self._revocation_path(entry["version"]).exists():
+            if os.path.lexists(self._revocation_path(entry["version"])):
                 raise ValueError("checkpoint contains a withdrawn serving policy")
             proof = entry["proof"]
             if entry["proof_sha256"] != self._proof_digest(entry):
@@ -549,20 +556,19 @@ class LiveLearning:
         self.active = self.candidate = self.compare = self.frozen = None
         self._stable = []
         self._active_window, self._active_failed_windows = None, 0
-        self.promotions = 0
-        self.trials_used = 0
 
     def _restore_qualification(self, envelope) -> None:
         saved_unix = envelope["saved_unix"]
+        now = self.wall()
         if (type(saved_unix) not in (int, float)
-                or not self.wall() - CONTRACT["retention"]["days"] * 86400 <= saved_unix < 1e15):
+                or not now - CONTRACT["retention"]["days"] * 86400 <= saved_unix <= now):
             raise ValueError("stale qualification checkpoint")
+        if (envelope["trials_used"], envelope["promotions"]) != (self.trials_used, self.promotions):
+            raise ValueError("checkpoint predates a completed review")
         self.active = envelope["active"]
         self._stable = envelope["stable"]
-        self.promotions = envelope["promotions"]
         self._active_window = envelope["active_window"]
         self._active_failed_windows = envelope["active_failed_windows"]
-        self.trials_used = envelope["trials_used"]
         self._validate_serving_state()
         # A restart discards qualification in flight and its process-local
         # replay clock. A fresh candidate needs fresh held-out traffic.
@@ -592,11 +598,7 @@ class LiveLearning:
                 self.frozen = frozen
 
     def _quarantine(self, reason: str) -> None:
-        quarantine = self.path.with_name(self.path.name + f".rejected-{int(self.wall())}")
-        try:
-            self.path.replace(quarantine)
-        except OSError:
-            pass
+        learning_store.quarantine(self.path, self.wall())
         self.quarantined = reason
 
     def _free_native(self) -> None:
@@ -606,15 +608,26 @@ class LiveLearning:
         self.handle = self.twin = self.bandit = None
 
     def _restore(self) -> None:
-        errors = (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError)
-        if self.path.exists():
+        errors = (*learning_store.ERRORS, KeyError, AttributeError)
+        try:
+            self.trials_used, self.promotions = learning_store.review_counts(
+                self.path, CONTRACT["qualification"]["max_trials"])
+        except learning_store.ERRORS as exc:
+            self.review_error = "unreadable local review counters"
+            raise LearningUnavailable(self.review_error) from exc
+        if os.path.lexists(self.path):
             try:
-                envelope = json.loads(self.path.read_text())
+                envelope = learning_store.read(self.path)
                 expected = envelope.pop("sha256")
                 if expected != canonical_sha256(envelope):
                     raise ValueError("checkpoint digest mismatch")
+                envelope, decision_ok = learning_store.verify(self.path, envelope, decisions=_DECISIONS)
                 if envelope.get("schema") != SCHEMA or envelope.get("binding") != self.binding:
                     raise ValueError("checkpoint belongs to another hardware, model, plan or learner")
+                if envelope["trials_used"] > self.trials_used or envelope["promotions"] > self.promotions:
+                    # Preserve both files for recovery. Never overwrite evidence of a spent trial.
+                    self.review_error = "missing local review counters"
+                    raise LearningUnavailable(self.review_error)
                 main, twin, bandit = (envelope[key] for key in ("payload", "twin_payload", "bandit_payload"))
                 if not all(type(payload) is str and payload for payload in (main, twin, bandit)):
                     raise ValueError("checkpoint is missing native learner state")
@@ -656,6 +669,8 @@ class LiveLearning:
                 if type(allowance) is int and 0 <= allowance <= CONTRACT["dreaming"]["allowance_cap"]:
                     self._dream_allowance = allowance
                 try:
+                    if not decision_ok:
+                        raise ValueError("unauthenticated serving decision")
                     self._restore_qualification(envelope)
                 except errors as exc:
                     self._reset_qualification()
@@ -727,18 +742,12 @@ class LiveLearning:
             envelope = {"schema": SCHEMA, "binding": self.binding, "saved_unix": saved_unix,
                         "payload": base64.b64encode(main).decode("ascii"),
                         "twin_payload": base64.b64encode(twin).decode("ascii"), **rest}
-            envelope["sha256"] = canonical_sha256(envelope)
-            checkpoint = json.dumps(envelope, sort_keys=True).encode()
-            tmp = self.path.with_suffix(".tmp")
             try:
-                descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(checkpoint)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                tmp.replace(self.path)
+                signed = learning_store.seal(self.path, envelope, decisions=_DECISIONS)
+                signed["sha256"] = canonical_sha256(signed)
+                learning_store.write_reviewed(self.path, signed, CONTRACT["qualification"]["max_trials"])
                 self.last_save_unix, self.save_error = saved_unix, None
-            except OSError:
+            except learning_store.ERRORS:
                 self.save_error = "the learning state could not be written"
                 self._dirty = True  # retried at the next save point
             # The shared journal is an independent copy. Its writer never
@@ -751,6 +760,9 @@ class LiveLearning:
                 digest = canonical_sha256({k: v for k, v in envelope.items() if k not in ("sha256", "saved_unix")})
                 if digest == self._journal_digest:
                     continue
+                # The research archive contains no local authority to restore a scheduler.
+                checkpoint = json.dumps({**envelope, "sha256": canonical_sha256(envelope)},
+                                        sort_keys=True, allow_nan=False).encode()
                 active = rest["active"]
                 payload = {"saved_unix": saved_unix, "checkpoint_sha256": canonical_sha256(checkpoint),
                            "version": active["version"] if active else "reference",
@@ -1028,7 +1040,7 @@ class LiveLearning:
                                f"{self._active_failed_windows} windows in a row")
 
     def _revocation_path(self, version: str) -> Path:
-        return self.path.with_name(f"{self.path.stem}.withdrawn-{canonical_sha256(version)}")
+        return learning_store.marker(self.path, canonical_sha256(version))
 
     def _withdraw(self, reason: str, *, reference: bool = False) -> None:
         if self.candidate and self.candidate["state"] == "qualifying":
@@ -1042,14 +1054,8 @@ class LiveLearning:
         # even if the process exits before the full snapshot is written.
         try:
             for entry in revoked:
-                descriptor = os.open(self._revocation_path(entry["version"]), os.O_WRONLY | os.O_CREAT, 0o600)
-                os.close(descriptor)
-            descriptor = os.open(self.path.parent, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-        except OSError:
+                learning_store.revoke(self.path, canonical_sha256(entry["version"]))
+        except learning_store.ERRORS:
             self._quarantine("withdrawal marker could not be written")
         if reference:
             self._stable.clear()
@@ -1065,6 +1071,15 @@ class LiveLearning:
 
     def _requirements(self):
         return live_watcher.requirements(CONTRACT["qualification"]["pairs"], self.promotions)
+
+    def _record_review(self, *, passed: bool) -> None:
+        try:
+            learning_store.record_review(self.path, CONTRACT["qualification"]["max_trials"],
+                                         self.trials_used, self.promotions, passed=passed)
+        except learning_store.ERRORS as exc:
+            self.review_error = "qualification paused because local review counters could not be committed"
+            raise ValueError(self.review_error) from exc
+        self.trials_used += 1
 
     def _proof_digest(self, entry):
         return canonical_sha256({"binding_sha256": self.binding_sha256, **{
@@ -1099,7 +1114,7 @@ class LiveLearning:
 
     def _maybe_candidate(self) -> None:
         q = CONTRACT["qualification"]
-        if (self.trials_used >= q["max_trials"] or self.active and self.active.get("canary")
+        if (self.review_error or self.trials_used >= q["max_trials"] or self.active and self.active.get("canary")
                 or (self.candidate is not None and self.candidate.get("state") == "qualifying")):
             return
         native = self._native_status(self.handle)
@@ -1117,7 +1132,7 @@ class LiveLearning:
         checkpoint = canonical_sha256(self._checkpoint(self.handle))
         version = canonical_sha256({"policy": policy, "checkpoint_sha256": checkpoint,
                                     "binding_sha256": self.binding_sha256})[:16]
-        if self._revocation_path(version).exists():
+        if os.path.lexists(self._revocation_path(version)):
             return
         self.candidate = {
             "version": version,
@@ -1295,7 +1310,7 @@ class LiveLearning:
         try:
             if self.candidate.get("baseline", "reference") != (self.active["version"] if self.active else "reference"):
                 raise ValueError("changed serving version")
-            if self._revocation_path(self.candidate["version"]).exists():
+            if os.path.lexists(self._revocation_path(self.candidate["version"])):
                 raise ValueError("candidate version was withdrawn")
             triplets.append(self._check_triplet(windows, order, triplets))
             verdict = judge(self.lib, triplets, pairs=self._requirements()["pairs"])
@@ -1305,7 +1320,10 @@ class LiveLearning:
         self.candidate["verdict"] = verdict
         if verdict["status"] == "incomplete":
             return
-        self.trials_used += 1
+        try:
+            self._record_review(passed=verdict["status"] == "qualified")
+        except ValueError as exc:
+            verdict = self.candidate["verdict"] = {"status": "aborted", "reason": str(exc)}
         self.candidate["state"] = verdict["status"]
         self.candidate["decided_unix"] = self.wall()
         self.history.append({k: self.candidate[k] for k in ("version", "state", "verdict", "decided_unix")})
@@ -1480,7 +1498,7 @@ class LiveLearning:
                 or evidence.get("version") != self.frozen["arms"][arm]["version"]
                 or type(evidence.get("verdict")) is not dict or evidence["verdict"].get("status") != "qualified"
                 or evidence.get("baseline") != (self.active["version"] if self.active else "reference")
-                or self.trials_used >= CONTRACT["qualification"]["max_trials"]
+                or self.review_error or self.trials_used >= CONTRACT["qualification"]["max_trials"]
                 or self.active and self.active.get("canary")
                 or self.candidate and self.candidate.get("state") == "qualifying"
                 or self.evaluating is not None):
@@ -1499,10 +1517,10 @@ class LiveLearning:
             raise ValueError("external measurements failed the native judge")
         verdict["watcher"] = required
         version = evidence["version"]
-        if self._revocation_path(version).exists() or any(
+        if os.path.lexists(self._revocation_path(version)) or any(
                 row["version"] == version for row in self.history if row["state"] in ("activated", "qualified")):
             raise ValueError("this version has already served")
-        self.trials_used += 1
+        self._record_review(passed=True)
         self._promote(self.frozen["arms"][arm]["policy"], version, verdict, checked,
                       arm=arm, evidence_sha256=canonical_sha256(checked))
         self.history.append({"version": version, "state": "activated", "arm": arm, "verdict": verdict,
@@ -1632,6 +1650,7 @@ class LiveLearning:
                 "frozen_unix": self.frozen["frozen_unix"],
                 "arms": {k: {kk: vv for kk, vv in v.items() if kk != "policy"} for k, v in self.frozen["arms"].items()}}
             out["persistence"] = {"restored": self.restored, "quarantined": self.quarantined,
+                                  "review_error": self.review_error,
                                   "journal_id": self.journal_id, "journal_error": self.journal_error,
                                   "last_save_unix": self.last_save_unix, "save_error": self.save_error, "identity": self.binding_sha256[:16], "binding_sha256": self.binding_sha256,
                                   "binding": {k: self.binding.get(k) for k in (
@@ -1645,6 +1664,8 @@ class LiveLearning:
     def _reference_reason(self) -> str:
         if self.reason:
             return self.reason
+        if self.review_error:
+            return self.review_error
         if self.replay_suspended:
             return self.replay_suspended
         c = self.candidate

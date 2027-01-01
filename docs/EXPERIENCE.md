@@ -73,8 +73,11 @@ builds and study files have their own storage. See the
 - **Live scheduling learner.** When active, the live learner resumes from its
   own scoped checkpoint file. Its background writer also archives checkpoint
   copies and their adoption history as `live_checkpoint` entries. The copy
-  includes the checkpoint bytes, learner version, promotion count and
-  transition history. The learner generally archives changed state at most
+  includes the learner payload, version, promotion count and transition
+  history. Local authentication keys and tags stay outside the journal.
+  Importing an archive never authorizes a serving policy. See the
+  [checkpoint recovery rules](LIVE_LEARNING.md#persistence-and-identity).
+  The learner generally archives changed state at most
   hourly, with separate save points for history changes and forced saves.
   Journal archive failures are exposed in learning status and do not stop
   serving. Restoring a journal backup leaves the live learner's checkpoint

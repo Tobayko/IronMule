@@ -187,20 +187,21 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _read_json(path: Path) -> Any:
+def _read_json(path: Path, *, max_bytes: int | None = None) -> Any:
+    limit = _MAX_JSON_BYTES if max_bytes is None else max_bytes
     _regular_or_missing(path)
     try:
         os.lstat(path)
     except FileNotFoundError:
         return None
     try:
-        fd = _open_state_file(path, os.O_RDONLY)
+        fd = _open_state_file(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
             size = os.fstat(fd).st_size
-            if size > _MAX_JSON_BYTES:
+            if size > limit:
                 raise StateError(f"product state file is too large: {path.name}")
             chunks: list[bytes] = []
-            remaining = _MAX_JSON_BYTES + 1
+            remaining = limit + 1
             while remaining:
                 chunk = os.read(fd, min(65536, remaining))
                 if not chunk:
@@ -208,7 +209,7 @@ def _read_json(path: Path) -> Any:
                 chunks.append(chunk)
                 remaining -= len(chunk)
             encoded = b"".join(chunks)
-            if len(encoded) > _MAX_JSON_BYTES:
+            if len(encoded) > limit:
                 raise StateError(f"product state file is too large: {path.name}")
         finally:
             os.close(fd)

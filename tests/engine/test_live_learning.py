@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -1060,6 +1061,160 @@ def _promote_with_replay(learner, version, action=1):
     assert learner.active["version"] == version
 
 
+@pytest.mark.parametrize("damage", ["stale", "torn", "missing"])
+def test_restoring_observations_cannot_refund_a_completed_review_or_lower_its_floor(tmp_path, library, damage):
+    """A crash between the decision and the background checkpoint cannot reset the review budget."""
+    learner = _learner(tmp_path, library, mode="paused")
+    learner.save()
+    before = learner.path.read_bytes()
+    initial = learner._requirements()
+    _promote_with_replay(learner, "v1")
+    required = learner._requirements()
+    assert required["pairs"] > initial["pairs"] and required["gain_bp"] > initial["gain_bp"]
+    learner.close()
+    if damage == "missing":
+        learner.path.unlink()
+    else:
+        learner.path.write_bytes(before if damage == "stale" else before[:13])
+    again = _learner(tmp_path, library, mode="paused")
+    assert again.eligible and again.active is None
+    assert (again.trials_used, again.promotions) == (1, 1)
+    assert again._requirements() == required
+    # A rejected answer also consumes a trial, without increasing the number of promotions.
+    again.candidate = {"version": "bad", "policy": [1] * 30, "state": "qualifying", "triplets": []}
+    bad = _proof(again)[0]
+    bad["windows"]["B"]["outputs_sha256"] = "0" * 64
+    again._close_triplet(**bad)
+    assert again.candidate["state"] == "rejected"
+    again.close()
+    restored = _learner(tmp_path, library, mode="paused")
+    assert (restored.trials_used, restored.promotions) == (2, 1)
+    assert restored._requirements() == required and restored.active is None
+    restored.close()
+
+
+def test_two_learners_cannot_spend_the_same_review_or_replace_the_winners_checkpoint(tmp_path, library):
+    first = _learner(tmp_path, library, mode="paused")
+    stale = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(first, "one")
+    first.close()
+    saved = first.path.read_bytes()
+    stale.candidate = {"version": "two", "policy": [1] * 30, "state": "qualifying", "triplets": []}
+    for record in _proof(stale):
+        stale._close_triplet(**record)
+    assert stale.active is None and stale.candidate["state"] == "aborted"
+    stale.close()
+    assert stale.path.read_bytes() == saved
+    restored = _learner(tmp_path, library, mode="paused")
+    assert restored.active["version"] == "one" and restored.trials_used == 1
+    restored.close()
+
+
+@pytest.mark.parametrize("damage", ["changed", "missing", "key"])
+def test_unverifiable_review_history_keeps_the_reference_and_preserves_recovery_files(tmp_path, library, damage):
+    learner = _learner(tmp_path, library, mode="paused")
+    _promote_with_replay(learner, "v1")
+    learner.close()
+    folder = learner.path.parent.parent / ".local-auth"
+    counter = folder / f"{learner.path.stem}.reviews.json"
+    original = learner.path.read_bytes()
+    if damage == "missing":
+        counter.unlink()
+    elif damage == "key":
+        (folder / "local.key").write_text(json.dumps("0" * 64))
+    else:
+        record = json.loads(counter.read_bytes())
+        record["promotions"] = 0
+        counter.write_text(json.dumps(record))
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    again = _learner(tmp_path, library)
+    assert not again.eligible and "review counters" in again.status()["reason"]
+    assert again.status()["strategy"]["active"] == "reference"
+    assert again.decide(2, [], explore=False) is None  # the scheduler receives no override
+    again.close()
+    assert learner.path.read_bytes() == original
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+
+@pytest.mark.parametrize("part", ["observations", "policy", "journal", "other_directory"])
+def test_rehashed_or_imported_state_cannot_authorize_a_live_policy(tmp_path, library, monkeypatch, part):
+    """Only locally authenticated observations survive a separate proof failure."""
+    from friday_evidence.canonical import canonical_sha256
+    from ironmule.experience import Memory
+
+    monkeypatch.delenv("IRONMULE_EXPERIENCE_DIR", raising=False)
+    CLOCK[0] = 0
+    learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])
+    plant = Plant(learner)
+    for _ in range(12):
+        plant.step()
+    _promote_with_replay(learner, "v1")
+    learner.close()
+    path = learner.path
+    state = json.loads(path.read_text())
+    original = state["counters"]["transitions"]
+    assert original > 0 and state["active"] and "_local_auth" in state
+    if part in ("observations", "policy"):
+        if part == "policy":
+            # A different valid action with recomputed public checksums.
+            state["active"]["policy"] = [2] * 30
+            state["active"]["proof_sha256"] = learner._proof_digest(state["active"])
+        else:
+            state["counters"]["transitions"] += 1
+        del state["sha256"]
+        state["sha256"] = canonical_sha256(state)
+        path.write_text(json.dumps(state))
+    elif part == "journal":
+        journal = Memory(tmp_path / "experience")
+        artifact = journal.read_artifact(learner.journal_id, "checkpoint.json")
+        assert b"_local_auth" not in artifact
+        key = json.loads((path.parent.parent / ".local-auth" / "local.key").read_text())
+        assert key.encode() not in artifact and key.encode() not in path.read_bytes()
+        path.write_bytes(artifact)
+    else:
+        target = tmp_path / "other"
+        shutil.copytree(path.parent, target / "live-learning" / path.parent.name)
+        tmp_path = target
+    again = _learner(tmp_path, library, mode="paused")
+    assert again.eligible and again.quarantined
+    assert again.active is None and not again._stable and again.candidate is None
+    assert again.decide(2, [], explore=False).source == "reference"
+    assert again.counters["transitions"] == (original if part == "policy" else 0)
+    again.close()
+
+
+@pytest.mark.parametrize("target", ["temporary", "checkpoint", "key", "directory"])
+def test_learner_never_follows_redirected_state_on_save_or_restart(tmp_path, library, target):
+    destination = tmp_path / "unrelated"
+    destination.write_bytes(b"untouched")
+    destination.chmod(0o600)
+    if target == "directory":
+        outside = tmp_path / "other"
+        outside.mkdir(mode=0o700)
+        (tmp_path / "live-learning").symlink_to(outside, target_is_directory=True)
+        learner = _learner(tmp_path, library)
+        assert not learner.eligible and not list(outside.iterdir())
+        return
+    learner = _learner(tmp_path, library)
+    path = learner.path
+    if target == "temporary":
+        path.with_suffix(".tmp").symlink_to(destination)
+    elif target == "key":
+        parent = path.parent.parent / ".local-auth"
+        parent.mkdir(mode=0o700, exist_ok=True)
+        (parent / "local.key").symlink_to(destination)
+    else:
+        os.link(destination, path)
+    learner.save()
+    assert (learner.save_error is None) == (target == "temporary")
+    learner.close()
+    assert destination.read_bytes() == b"untouched"
+    again = _learner(tmp_path, library)
+    assert again.active is None and again.restored == (target == "temporary")
+    again.close()
+    assert destination.read_bytes() == b"untouched"
+
+
 def _canary_observation(learner, *, first_ns=100, refused=False):
     for _ in range(CONTRACT["watcher"]["canary_every"]):
         decision = learner.decide(2, [], explore=False)
@@ -1090,9 +1245,12 @@ def test_restart_preserves_a_valid_policy_and_resumes_canary_observations(tmp_pa
     with_stable.close()
 
 
-@pytest.mark.parametrize("damage", ["policy", "proof", "canary", "missing_canary", "rollback", "refused_verdict", "stale"])
-def test_corrupt_qualification_restores_reference_and_data_only_history(tmp_path, library, damage):
+@pytest.mark.parametrize("authenticate", [False, True])
+@pytest.mark.parametrize("damage", ["policy", "proof", "canary", "missing_canary", "rollback", "refused_verdict",
+                                    "stale", "future"])
+def test_corrupt_qualification_restores_reference_and_data_only_history(tmp_path, library, damage, authenticate):
     from friday_evidence.canonical import canonical_sha256
+    from ironmule_product import learning_store, live_learning
 
     CLOCK[0] = 0
     learner = _learner(tmp_path, library, clock=lambda: CLOCK[0])
@@ -1118,15 +1276,22 @@ def test_corrupt_qualification_restores_reference_and_data_only_history(tmp_path
         envelope["stable"] = [active.copy()]
     elif damage == "refused_verdict":
         active["verdict"] = None
+    elif damage == "future":
+        envelope["saved_unix"] += 86400
     else:
         envelope["saved_unix"] -= (CONTRACT["retention"]["days"] + 1) * 86400
     del envelope["sha256"]
+    if authenticate:
+        # Exercise the independent semantic checks even if a trusted writer produced the bad state.
+        del envelope["_local_auth"]
+        envelope = learning_store.seal(path, envelope, decisions=live_learning._DECISIONS)
     envelope["sha256"] = canonical_sha256(envelope)
     path.write_text(json.dumps(envelope))
 
     restored = _learner(tmp_path, library, mode="paused")
     status = restored.status()
     assert status["persistence"]["quarantined"]
+    assert (status["persistence"]["quarantined"] == "unauthenticated serving decision") != authenticate
     assert restored.decide(2, [], explore=False).source == "reference"
     assert status["strategy"]["active"] == "reference" and status["watcher"]["previous"] == []
     assert status["learning"]["real_updates"] == real_updates

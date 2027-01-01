@@ -290,7 +290,7 @@ windows; dreaming's extra CPU time is reported, not matched.
 
 ## Persistence and identity
 
-State lives in `<state-dir>/live-learning/state-<identity>.json` (owner-only), written
+State lives in `<state-dir>/live-learning/signed-v1/state-<identity>.json` (owner-only), written
 atomically and synced when changed state is 30 s old (after a group or while idle) and
 on pause, resume and shutdown. Only a consistent snapshot is taken on the scheduler
 thread; encoding, digest, write and fsync run in a writer thread. It binds the hardware (chip and GPU names), the worker's
@@ -313,9 +313,24 @@ If the envelope and native learner state are intact but the qualification is cor
 or stale, the service quarantines the checkpoint, resumes on the reference, and retains
 usable native learner data and diagnostic history. If the checkpoint digest, binding
 or native payload fails, the service starts with fresh state. Quarantined checkpoints
-are renamed `*.rejected-<time>`. A small durable marker prevents a withdrawn policy
-from coming back through an older checkpoint. The full checkpoint is written
-asynchronously. The experience journal is a separate archive. Its default directory
+are renamed `*.rejected-<time>-<suffix>` when safe to move. Keep the owner-only
+`live-learning/.local-auth/` directory private and in place. It holds the local
+authentication key, withdrawal markers and completed review counts. IronMule
+authenticates observations and policy decisions separately. Editing a policy
+and recalculating the public checksum cannot authorize it. Unsigned checkpoints
+from older versions stay untouched. An upgrade starts with the reference.
+
+A completed trial is charged before activation, including a rejected trial.
+Earlier checkpoints cannot restore a withdrawn version, refund attempts or
+reduce the evidence required after a promotion. Two processes competing for
+the same trial cannot both activate a policy. If the review history cannot
+be verified, the reference serves and the local files remain available for
+recovery. Check `persistence.review_error` or the startup reason in the
+learning status. These checks assume a trusted local user and private storage.
+Anyone controlling the account can replace both the files and the key.
+
+The full checkpoint is written asynchronously. The experience journal is a
+separate archive. Its default directory
 is `experience/` within the service state directory. Set `IRONMULE_EXPERIENCE_DIR`
 to use a different local directory.
 
