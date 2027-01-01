@@ -8,7 +8,19 @@ framework, and the package gains no dependency for it.
 
 ## Start a chat with a local GGUF
 
-After [building the GGML backend](#build-the-ggml-backend-on-linux), run `ironmule start --gguf /path/to/chat.gguf --placement auto`. The file needs a chat template. This command initializes missing settings, checks local workers and opens the chat when ready. Add `--port 0` for a free port and `--no-browser` to print the address without opening it. `--placement auto` enables the worker agent unless you pass `--agent off`. Plain `start --gguf FILE` uses one worker with agent mode off.
+After [building the GGML backend](#build-the-ggml-backend-on-linux), run
+`ironmule start --ggml-dir ./ggml-cpu --gguf /path/to/chat.gguf`.
+The file needs a chat template. This command initializes missing settings,
+checks one local worker and opens the chat when ready. Add `--port 0` for a
+free port and `--no-browser` to print the address without opening it.
+
+Learning is off by default. Choose one of these options for the same command.
+
+| Option | What changes |
+| --- | --- |
+| `--learning active` | [Learn how to group chats](LIVE_LEARNING.md#start-it) on a single worker. Requires the native learning library and at least two slots. Use `--learning paused` to start with updates paused. |
+| `--agent on` | Let the worker test eligible batch sizes and prompt budgets. |
+| `--placement auto` | Check available workers and learn where to send requests. This also enables the worker agent unless you add `--agent off`. |
 
 The chat starts with a 1,024-token reply limit. A shorter limit may truncate the answer. Learned routing is only available for limits up to 128 and within the measured prompt and queue range. The last route shown belongs to the whole server. [Placement measurements](../training/hardware-placement.md)
 
@@ -205,8 +217,12 @@ scheduling panel separates real transitions from simulated Dream steps in
 the learner's current hourly budget window. It shows the last Dream state,
 candidate checks, promotions and withdrawals. A limited rollout still routes
 some work through the previous scheduler. A previously qualified candidate may
-have been withdrawn. Check *Serving policy* for the current state. Refreshing
-the page leaves training, budgets and qualification unchanged.
+have been withdrawn. Check *Serving policy* for the current state. *Memory at
+startup* tells you whether this worker resumed a checkpoint or started fresh.
+The panel reports unavailable learning, paused qualification and failures to
+save a checkpoint or experience journal separately. It uses fixed messages so
+local paths and exception details stay out of the monitor. Refreshing the page
+leaves training, budgets and qualification unchanged.
 
 For current `ironmule compare` reports, the workload table includes median and p95
 time per output token (TPOT). Each request contributes the time from first to last

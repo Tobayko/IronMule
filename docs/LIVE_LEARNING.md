@@ -56,7 +56,20 @@ ironmule models add mlx-community/gemma-3-1b-it-4bit
 ironmule serve --model mlx-community/gemma-3-1b-it-4bit --engine tuned --learning active
 ```
 
-`ironmule start --learning active --engine tuned` does the same and opens the chat page.
+`ironmule start --learning active --engine tuned` opens chat with a registered model.
+For a local GGUF, install the [GGML backend](HTTP.md#from-the-installed-command)
+and the [native libraries](#install-the-learning-libraries-on-linux), then run
+
+```bash
+ironmule start --gguf /path/to/chat.gguf --ggml-dir ./ggml-cpu --learning active --port 0
+```
+
+Keep the native library directory exported in the shell that starts IronMule.
+The GGUF must first pass its local answer checks. Live learning requires one
+worker with at least two slots. Leave `--placement auto` and `--agent on` off
+for this mode. If learning is unavailable, see the reason in the live monitor
+or `GET /v1/ironmule/learning`. The reference schedule can still serve.
+
 The chat page shows one status line: serving ready (and on which device), learning
 active or paused, a candidate in qualification, the strategy that serves and, for the
 reference, why. Its buttons pause, resume and roll back.

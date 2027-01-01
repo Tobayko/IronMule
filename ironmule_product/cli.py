@@ -1134,14 +1134,17 @@ def start(argv: list[str]) -> int:
                         help="defaults to ggml with --gguf, otherwise see `ironmule serve --help`")
     parser.add_argument("--chat-reuse", action="store_true", help="see `ironmule serve --help`")
     parser.add_argument("--learning", choices=("off", "active", "paused"), default="off",
-                        help="see `ironmule serve --help`")
+                        help="learn how to group chats on one worker. Requires the native learning library. "
+                             "Use separately from --agent on and --placement auto.")
     _agent_arguments(parser)
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("--port must be from 0 to 65535")
+    if args.learning != "off" and (args.agent == "on" or args.placement == "auto"):
+        parser.error("--learning decides groups on one worker. Use it without --agent on or --placement auto.")
     if args.gguf is not None:
-        if args.engine not in (None, "ggml") or args.chat_reuse or args.learning != "off":
-            parser.error("--gguf uses ggml. Use --agent on or --placement auto for local learning.")
+        if args.engine not in (None, "ggml") or args.chat_reuse:
+            parser.error("--gguf uses the ggml engine with its own cache.")
         if not args.gguf.is_file():
             raise InvalidRequest("--gguf must name a local file")
         # A standalone worker detects the tokenizer from the resolved snapshot path.
@@ -1151,8 +1154,6 @@ def start(argv: list[str]) -> int:
         parser.error("--ggml-dir requires --gguf FILE")
     elif args.placement == "auto" or args.engine == "ggml":
         parser.error("--placement auto and --engine ggml require --gguf FILE")
-    elif args.agent == "on" and args.learning != "off":
-        parser.error("--agent decides groups itself; use it without --learning")
     store = ProductStore(args.state_dir)
     cpu_only = _cpu_only()
     # A slow CPU needs a longer initial timeout. Set it in the first write only.
@@ -1161,6 +1162,8 @@ def start(argv: list[str]) -> int:
     state = ["--state-dir", str(store.root)]
     if args.gguf is not None:
         command = ["--gguf", str(args.gguf.resolve()), "--placement", args.placement]
+        if args.learning != "off":
+            command.extend(["--learning", args.learning])
         if args.ggml_dir is not None:
             command.extend(["--ggml-dir", str(args.ggml_dir)])
         if cpu_only:

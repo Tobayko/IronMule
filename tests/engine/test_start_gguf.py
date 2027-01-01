@@ -15,6 +15,8 @@ from ironmule_product.state import ProductStore
     (["--placement", "auto", "--no-browser"], True, True, False),
     (["--placement", "auto", "--agent", "off"], False, False, True),
     (["--agent", "on", "--no-browser"], True, False, False),
+    (["--learning", "active", "--no-browser"], False, False, False),
+    (["--agent", "off", "--learning", "paused"], False, False, True),
 ])
 def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeypatch, capsys,
                                                                flags, agent, switches, browser):
@@ -38,7 +40,15 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     monkeypatch.setattr(ggml_engine, "gate", lambda *args, **kwargs: {"passes": True})
     monkeypatch.setattr(ggml_engine, "choose_sequences", lambda *args, **kwargs: {
         "seq_ctx": 512, "sequences": 4, "step_s": {"4": 0.1, "8": 0.25}})
-    pinned, launches, ports = [], [], []
+    pinned, launches, ports, learning = [], [], [], []
+
+    def attach(store, service, spec, args):
+        assert spec.snapshot_path == str(gguf)
+        assert args.agent == "off" and args.placement == "reference"
+        assert len(launches) == 1 and launches[0]["ggml_gate"]["passes"]
+        learning.append(args.learning)
+
+    monkeypatch.setattr(cli, "_live_learning", attach)
 
     def measure(device, *args):
         pinned.append(device)
@@ -60,6 +70,7 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
     assert cli.start(["--state-dir", str(store.root), "--gguf", str(gguf), "--port", "0", *flags]) == 0
     assert pinned == (["cpu"] if auto else [])
     assert len(launches) == 1
+    assert learning == ([flags[flags.index("--learning") + 1]] if "--learning" in flags else [])
     assert launches[0]["thinking"] is False
     gate = launches[0]["ggml_gate"]
     assert gate["passes"] and launches[0]["engine_configuration"] == "ggml"
@@ -85,7 +96,8 @@ def test_gguf_chat_uses_qualified_worker_and_actual_bound_port(tmp_path, monkeyp
 @pytest.mark.parametrize("flags", [
     ["--placement", "auto"], ["--port", "-1"], ["--gguf", "x", "--model", "m"],
     ["--gguf", "x", "--chat-reuse"], ["--gguf", "x", "--engine", "reference"],
-    ["--gguf", "x", "--learning", "active"],
+    ["--gguf", "x", "--learning", "active", "--agent", "on"],
+    ["--gguf", "x", "--learning", "paused", "--placement", "auto", "--agent", "off"],
     ["--agent", "on", "--learning", "active"],
 ])
 def test_invalid_chat_options_fail_before_setup_or_download(tmp_path, flags):
@@ -102,14 +114,16 @@ def test_missing_local_file_never_triggers_a_download(tmp_path, monkeypatch, cap
     assert "--gguf must name a local file" in capsys.readouterr().err
 
 
-def test_gguf_gate_failure_never_announces_chat(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("extra", [[], ["--learning", "active"]])
+def test_gguf_gate_failure_never_announces_chat(tmp_path, monkeypatch, capsys, extra):
     gguf = tmp_path / "chat.gguf"
     gguf.write_bytes(b"fixture")
     monkeypatch.setattr(ggml_engine, "available", lambda: None)
     monkeypatch.setattr(ggml_engine, "gpu_layers", lambda: 0)
     monkeypatch.setattr(ggml_engine, "gate", lambda *args, **kwargs: {"passes": False})
     monkeypatch.setattr(backend, "MLXWorkerClient", lambda *args, **kwargs: pytest.fail("unqualified"))
-    assert cli.dispatch("start", ["--state-dir", str(tmp_path / "state"), "--gguf", str(gguf)]) == 1
+    monkeypatch.setattr(cli, "_live_learning", lambda *_: pytest.fail("unqualified learner"))
+    assert cli.dispatch("start", ["--state-dir", str(tmp_path / "state"), "--gguf", str(gguf), *extra]) == 1
     output = capsys.readouterr()
     assert "did not pass the quality gate" in output.err and "Chat ready" not in output.out
     assert "Checking GGUF answer quality" in output.err and "Live monitor at" not in output.out
