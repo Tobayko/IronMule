@@ -1,0 +1,68 @@
+{
+  "schema": "ironmule.installed-chat.v1",
+  "version": "0.2.0",
+  "model_sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+  "wheel_sha256": "d420dbfc09fb9ac2742a4e066a8452113eff81863c85638e1a63f101f60f57a6",
+  "device": "cpu",
+  "qualification": "functional check only",
+  "sessions": [
+    {
+      "correct_requests": 109,
+      "initial": {
+        "real_updates": 0,
+        "observations": 0,
+        "dream_steps": 0
+      },
+      "final": {
+        "real_updates": 54,
+        "observations": 54,
+        "dream_steps": 1978
+      },
+      "idle": {
+        "at_five_seconds": {
+          "rollouts": 7201,
+          "synthetic_updates": 1978,
+          "empty_slices": 3,
+          "waiting_for_observation": true
+        },
+        "at_seven_seconds": {
+          "rollouts": 7201,
+          "synthetic_updates": 1978,
+          "empty_slices": 3,
+          "waiting_for_observation": true
+        }
+      },
+      "restored": false,
+      "serving": "reference"
+    },
+    {
+      "correct_requests": 25,
+      "initial": {
+        "real_updates": 54,
+        "observations": 54,
+        "dream_steps": 1978
+      },
+      "final": {
+        "real_updates": 66,
+        "observations": 66,
+        "dream_steps": 2385
+      },
+      "idle": {
+        "at_five_seconds": {
+          "rollouts": 8349,
+          "synthetic_updates": 2385,
+          "empty_slices": 3,
+          "waiting_for_observation": true
+        },
+        "at_seven_seconds": {
+          "rollouts": 8349,
+          "synthetic_updates": 2385,
+          "empty_slices": 3,
+          "waiting_for_observation": true
+        }
+      },
+      "restored": true,
+      "serving": "reference"
+    }
+  ]
+}
