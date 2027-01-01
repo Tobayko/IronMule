@@ -13,6 +13,7 @@ import time
 import pytest
 
 from ironmule_product import agent as ag
+from ironmule_product import agent_review, live_watcher
 from ironmule_product.agent import Agent, Job, WorldModel, decode_rounds, judge, plan, simulate
 from ironmule_product.learned_dispatch import Policy, View
 from ironmule_product.state import ProductStore
@@ -195,6 +196,16 @@ def _agent(tmp_path, **kwargs):
     return Agent(tmp_path / "agent", BINDING, capacity=8, reference=REFERENCE, **kwargs)
 
 
+def _synthetic_replay(rows, texts=None, span=None):
+    """Keep simulated arm costs, with consistent per-request counts and wall-clock spans."""
+    for i, row in enumerate(rows):
+        tokens = row["tokens"]
+        row["itl_s"] = (row["e2e_s"] - row["ttft_s"]) / (tokens - 1) if tokens > 1 else None
+        row["token_stream_sha256"] = live_watcher.stream_digest([i] * tokens, 24, tokens, "length")
+    return {"rows": rows, "texts": ["same"] * len(rows) if texts is None else texts,
+            "span_s": max(row["e2e_s"] for row in rows) if span is None else span}
+
+
 def _replay_factory(costs, texts=None):
     """A replay stand-in: each arm's mean cost from `costs(arm_index)`, with identical answers unless `texts`."""
     calls = []
@@ -204,7 +215,7 @@ def _replay_factory(costs, texts=None):
         calls.append(choose(len(trace), [], 0.0, 0))
         cost = costs(index)
         rows = [{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 4, "outcome": "ok"} for _ in trace]
-        return {"rows": rows, "texts": (texts or (lambda i: ["same"] * len(trace)))(index), "span_s": 1.0}
+        return _synthetic_replay(rows, texts(index) if texts else None)
     return replay, calls
 
 
@@ -230,7 +241,7 @@ def test_a_candidate_serves_only_after_it_wins_replayed_triplets_on_held_out_tra
         sjf = choose(len(trace), [], 0.0, 0)[2]
         cost = 8.0 if sjf else 10.0
         rows = [{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 4, "outcome": "ok"} for _ in trace]
-        return {"rows": rows, "texts": ["same"] * len(trace), "span_s": 1.0}
+        return _synthetic_replay(rows)
 
     for _ in range(ag.MIN_TRIPLETS):
         assert not agent.active
@@ -264,7 +275,7 @@ def test_an_arm_demand_cut_runs_again_in_the_next_idle_spell_and_finished_arms_a
             if len(runs) > n:
                 return None
             rows = [{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace]
-            return {"rows": rows, "texts": ["same"] * len(trace), "span_s": 1.0}
+            return _synthetic_replay(rows)
         return replay
 
     agent._qualify(cut_after(1), lambda: False)  # A runs, B is cut
@@ -286,8 +297,17 @@ def test_a_window_cut_again_and_again_gives_way_to_the_next(tmp_path):
 
 
 def _promote(agent, policy=None):
-    agent.candidate = {"policy": policy or ag.fixed_policy(2, True), "plan": {}, "since": 0.0, "triplets": [], "used": 0}
-    agent._promote(agent.candidate, {"gain": 0.1, "gain_ci95": [0.05, 0.15], "floor": 0.01, "noise": 0.02})
+    """Use a full accepted synthetic receipt even in tests concerned only with rollback."""
+    triplets = []
+    for i in range(ag.MIN_TRIPLETS):
+        order = live_watcher.order(i)
+        digest = hashlib.sha256(f"held out {i}".encode()).hexdigest()
+        done = {k.lower(): agent_review.window(_review_result(range(ag.TRACE), 9. if k == "B" else 10.),
+                                                digest, ag.TRACE, ag.MAX_REPLAY_TOKENS) for k in order}
+        triplets.append(agent._scored({**done, "order": order}, triplets))
+    agent.candidate = {"policy": policy or ag.fixed_policy(2, True), "plan": {}, "since": 0.0,
+                       "triplets": triplets, "used": len(triplets), "incumbent": agent._incumbent_key()}
+    agent._promote(agent.candidate, judge(triplets, objective=agent.objective))
 
 
 def test_errors_failures_and_the_operator_withdraw_and_the_withdrawal_holds(tmp_path):
@@ -571,8 +591,6 @@ def test_replay_runs_the_agents_order_and_teaches_the_world_model(tmp_path):
 
 def test_replay_identity_includes_invisible_token_ids_and_stop_reasons(tmp_path, monkeypatch):
     """Two workers can send identical visible text and counts but different underlying tokens."""
-    from ironmule_product import live_watcher
-
     service, backend, _ = _service(tmp_path)
     original = backend.complete_batch
 
@@ -644,7 +662,7 @@ def _arm_cost_replay(costs, fail_arm=None):
         rows = [{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 4, "outcome": "ok"} for _ in trace]
         if fail_arm is not None and index % 3 == fail_arm:
             rows[0] = {**rows[0], "outcome": "failed"}
-        return {"rows": rows, "texts": ["same"] * len(trace), "span_s": 1.0}
+        return _synthetic_replay(rows)
     return replay, calls
 
 
@@ -654,7 +672,7 @@ def test_a_failure_under_the_incumbent_never_counts_for_the_candidate(tmp_path):
     agent.candidate = {"policy": ag.fixed_policy(2, True), "plan": {}, "since": 0.0, "triplets": [], "used": 0}
     replay, calls = _arm_cost_replay(lambda width, sjf: 10.0, fail_arm=0)  # arm A fails, all cost the same
     agent._qualify(replay, lambda: False)
-    assert [sjf for _, sjf in calls] == [False, True, False]  # always A, B, AA
+    assert [sjf for _, sjf in calls] == [False, True, False]  # first triplet A, B, AA
     assert agent.candidate["triplets"] == [] and agent.candidate["used"] == 1
 
 
@@ -803,7 +821,7 @@ def test_a_replay_window_spans_the_backlog_and_the_next_window_starts_after_it(t
     def replay(trace, choose, preempted):
         seen.append(len(trace))
         rows = [{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace]
-        return {"rows": rows, "texts": ["same"] * len(trace), "span_s": 1.0}
+        return _synthetic_replay(rows)
 
     agent._qualify(replay, lambda: False)
     assert seen == [31] * 3  # every recorded arrival after the plan: the burst never ended
@@ -1223,8 +1241,8 @@ _REFERENCE = {"width": 8, "sjf": False, "gather_ms": 0}
 
 
 def _review_result(trace, cost):
-    return {"rows": [{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 64, "outcome": "ok"} for _ in trace],
-            "texts": ["same"] * len(trace), "span_s": 1.0}
+    return _synthetic_replay([{"ttft_s": cost / 4, "e2e_s": cost * 3 / 4, "tokens": 64, "outcome": "ok"}
+                              for _ in trace])
 
 
 def test_qualification_keeps_finding_windows_after_the_traffic_memory_drops_old_arrivals(tmp_path):
@@ -1238,7 +1256,8 @@ def test_qualification_keeps_finding_windows_after_the_traffic_memory_drops_old_
     def replay(trace, choose, preempted):
         index = calls[0]
         calls[0] += 1
-        return _review_result(trace, 10. if index % 3 != 1 else 9. if (index // 3) % 2 == 0 else 11.)
+        candidate = choose(len(trace), [], 0., 0)[2]
+        return _review_result(trace, 10. if not candidate else 9. if (index // 3) % 2 == 0 else 11.)
 
     for _ in range(16):
         agent._qualify(replay, lambda: False)
@@ -1256,8 +1275,8 @@ def test_a_candidates_triplets_against_a_withdrawn_schedule_do_not_count_against
     serves now, promoted a candidate that costs 50 % more than that reference. Its evidence starts over."""
     agent = Agent(tmp_path, {"review": "incumbent-change"}, capacity=8, reference=_REFERENCE, objective="latency")  # AG1's cost, as reviewed
     agent.traffic.extend([[1 + i * 100, 24, False, 64, 64, None] for i in range(16 * 12)])
-    incumbent = {"policy": ag.fixed_policy(8, True), "plan": {}, "since": 0., "triplets": [], "used": 0}
-    agent._promote(incumbent, {"gain": .1, "gain_ci95": [.05, .15], "floor": 0., "noise": 0.})
+    _promote(agent, ag.fixed_policy(8, True))
+    assert agent.active
     agent.candidate = {"policy": ag.fixed_policy(2, True), "plan": {}, "since": 0., "triplets": [], "used": 0}
 
     def replay(trace, choose, preempted):  # candidate 15, the old incumbent 20, the reference 10
@@ -1326,8 +1345,7 @@ def _windows(agent, rounds):
 
     def replay(trace, choose, preempted):
         arms.append(tuple(row[3] for row in trace))
-        return {"rows": [{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace],
-                "texts": ["same"] * len(trace), "span_s": 1.0}
+        return _synthetic_replay([{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace])
 
     for _ in range(rounds):
         before = len(arms)
@@ -1368,8 +1386,7 @@ def test_an_interrupted_triplet_resumes_on_its_window_across_a_restart_and_the_n
             cut[0] = -1
             return None
         arms.append(tuple(row[3] for row in trace))
-        return {"rows": [{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace],
-                "texts": ["same"] * len(trace), "span_s": 1.0}
+        return _synthetic_replay([{"ttft_s": 1.0, "e2e_s": 3.0, "tokens": 4, "outcome": "ok"} for _ in trace])
 
     agent._qualify(replay, lambda: False)
     assert len(arms) == 1 and agent.candidate["trace"] and agent.candidate["used"] == 0
@@ -1589,7 +1606,7 @@ def test_ag8_a_candidate_that_ends_the_same_window_sooner_qualifies_and_one_that
         def replay(trace, choose, preempted):
             sjf = choose(len(trace), [], 0.0, 0)[2]
             rows = [{"ttft_s": firsts[sjf], "e2e_s": 2.0, "tokens": 4, "outcome": "ok"} for _ in trace]
-            return {"rows": rows, "texts": ["same"] * len(trace), "span_s": spans[sjf]}
+            return _synthetic_replay(rows, span=spans[sjf])
         for _ in range(ag.MIN_TRIPLETS):
             agent._qualify(replay, lambda: False)
         return agent

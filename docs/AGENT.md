@@ -33,9 +33,11 @@ On several GPUs each card has its own agent, and the pool keeps placing requests
 queue. A two-card simulation put almost all of the gain in each card's order and 1-2 points in placement
 (BACKLOG AG2, "Multi-GPU").
 
-What it optimises (AG8, 2026-11-09): by default tokens per second, with the mean first token at most 2 % later
-(`objective: throughput` in its status); AG1's request cost (time in the system plus time to the first token) is
-`latency`. The planner, the replay qualification and the audit all use the same objective, and the objective is part
+The default objective is tokens per second (`objective: throughput`). A 2% first-token
+tolerance guides the planner. Before serving, every measured window must also meet both
+controls on latency and throughput. The alternative `latency` objective uses time in
+the system plus time to the first token. The planner, replay qualification and audit
+use the same objective, and the objective is part
 of the agent's binding, so nothing learned under one serves under the other. In simulation at the T4's grouped
 batch-1 price no width made more tokens per second than the reference's, so the throughput agent kept the reference
 (BACKLOG AG8).
@@ -57,17 +59,24 @@ Four steps repeat while the server runs (`ironmule_product/agent.py`):
    fixed schedule, including "shortest predicted first" once predictions are recorded. It proposes only what
    the model prices below the schedule that serves.
 3. **Qualify.** While idle, recorded arrivals are replayed through the real model with filler prompts: the
-   serving schedule, the candidate, the serving schedule again. Each replayed request makes its recorded number
-   of tokens and is ordered by its recorded limit or prediction. A group-sequential judge looks at 12, 24, 48
-   and 96 triplets. The candidate passes when the gain's lower bound is above zero and above the A/A floor, and
-   every replayed answer matched.
+   the incumbent A and repeat AA against the candidate B. Windows alternate A/B/AA and
+   B/A/AA, including after a restart. Each request uses its recorded output length as a cap
+   and is ordered by its recorded limit or prediction. A group-sequential judge looks at
+   12, 24, 48 and 96 triplets. The gain's lower bound must clear zero and the A/A floor.
+   In throughput mode every window must also match or beat each control on output tokens
+   and requests per second, mean inter-token time where available, and mean, median, p95
+   and maximum first-token and end-to-end time. At startup the agent reconstructs the
+   scores and reruns the decision at each planned look before resuming a learned policy.
 4. **Serve and watch.** A qualified policy decides every group. Decision errors, failed live windows, a replay
    audit it loses, or the operator withdraw it. A withdrawn policy never serves again under that binding.
 
 ## Guarantees
 
 - **Answers do not change.** The agent changes the order and width of grouped batch-1 work only. Every replay
-  compares answer digests across its arms, and a difference vetoes the candidate.
+  compares ordered token streams, stop reasons, prompt and completion counts, and answer
+  digests. A difference vetoes the candidate. A later audit withdraws the schedule if
+  the two controls agree and the learned policy returns a different answer. Disagreement
+  between the controls is inconclusive.
 - **Fail closed.** State is bound to the hardware, card, device, model, revision, plan and software. A foreign,
   corrupt or stale state starts fresh, and a serving policy resumes only with evidence that names it.
   The group scheduler authenticates its checkpoint in `agent/signed-v1/`. The owner-only
@@ -497,13 +506,15 @@ ironmule serve --agent on --gguf Qwen3-4B-Q8_0.gguf  # the GGUF's own tokenizer 
 `GET /health` and `GET /v1/ironmule/dispatch` show each agent: what serves and its measured gain, the world
 model, the length model's `lengths` block, the planner, the candidate and its triplets, and decision counts and
 times. `POST /v1/ironmule/dispatch` with `{"action": "off"}` withdraws and pauses every agent, and `"on"` resumes
-learning. Learning lives in `agent/` in the state directory, one file per binding.
+learning. Each binding has its own checkpoint in `agent/signed-v1/` in the state directory.
 
 ## Code map
 
 | Path | What it holds |
 | :-- | :-- |
 | `ironmule_product/agent.py` | the agent: world model, planner, replay qualification, judge, decisions, state |
+| `ironmule_product/agent_review.py` | independent checks on measured windows and reconstruction of group replay scores |
+| `ironmule_product/learning_store.py` | private checkpoint authentication, review counts and withdrawal markers |
 | `ironmule/ggml_agent.py` | AG10: the ggml engine's agent: step-cost model, traffic memory, dreaming, switch and revert |
 | `ironmule/pilot.py`, `ironmule/pilot_weights.npz`, `ironmule/pilot_weights_gpu.npz` | PI1, PI3: the Pilot, its features, decision and open weights (CPU and GPU) |
 | `ironmule/draft_model.py` | DM1: the draft model's stopping rule, calibration and KV bookkeeping |

@@ -125,6 +125,11 @@ answers longer than 512 tokens are therefore not represented. A schedule it qual
 the traffic that machine saw. Where idle spells are shorter than a replay window, nothing qualifies and the
 server's own schedule keeps serving.
 
+The current throughput agent applies additional per-window checks to both controls
+and rechecks the full receipt after restart. The [group replay contract](AGENT.md#how-it-learns)
+is tested with synthetic controls and service fixtures. Earlier experiments describe
+the builds measured at the time. No speed gain follows from passing the new code tests.
+
 ### Its own setup at startup (AG4)
 
 AG4-C run 3 (BACKLOG AG4) is the one measured gain: on one cloud CPU (x86_64, 4 cores), with

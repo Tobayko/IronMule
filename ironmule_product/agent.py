@@ -22,7 +22,8 @@ greedy answer on the grouped batch-1 path, and a replayed comparison checks that
    backend with filler prompts: incumbent, candidate, incumbent again (A, B, AA, or B, A, AA). The candidate
    passes when its paired gain's lower 2.5 % bootstrap bound is above zero and above what the same estimator
    finds between the two incumbent runs (KP1's "every resolved gain" rule), and every replayed answer matched
-   across the three; there is no minimum effect size. A width the model has never seen is measured in a
+   across the three. Throughput candidates also have to protect latency and rate in each comparison.
+   A width the model has never seen is measured in a
    replay window, never on a user's request. A triplet's arms may run in separate idle spells.
 4. *Serve and watch.* A qualified policy decides every group. Two consecutive live windows with failed
    requests, three decision errors, a later comparison it loses, or the operator withdraws it; a withdrawn
@@ -57,14 +58,16 @@ import threading
 import time
 from typing import Any, Callable, Iterable
 
-from . import learning_store, state as state_files
+from friday_evidence.canonical import canonical_sha256
+
+from . import agent_review, learning_store, live_watcher, state as state_files
 from .learned_dispatch import (LONG_PROMPT_CHARS, LONG_TOKENS, ORDER_FEATURES, PLACEMENT_FEATURES, Policy,
                                SJF_AGE_S, View, WIDTH_CHOICES, order_features)
 from .hardware_profile import utilisation
 from .length_model import LengthModel, features as length_features
 
-STATE_SCHEMA = "ironmule.agent.state.v2"
-EVIDENCE_SCHEMA = "ironmule.agent.evidence.v1"
+STATE_SCHEMA = "ironmule.agent.state.v3"
+EVIDENCE_SCHEMA = "ironmule.agent.evidence.v2"
 PLAN_SCHEMA = "ironmule.agent.plan.v1"
 ENGINE_WIDTH = 4            # ironmule.executor.MAX_GROUP_WIDTH: sessions one grouped decode round serves
 PRIOR = (0.05, 0.2, 0.0, 0.025, 0.004)  # prefill s/member, s/1000 prompt tokens, s/group; decode s/round, s/session
@@ -1188,7 +1191,7 @@ class Agent:
 
     def _triplet(self, state: dict[str, Any], replay: Callable, preempted: Callable[[], bool],
                  a: Policy | None, b: Policy | None) -> dict[str, Any] | None:
-        """Run what is left of one A, B, AA triplet (always in that order, so B sits in the middle of any drift)
+        """Run what is left of a triplet (alternate A/B/AA and B/A/AA, with the second control last)
         on the next held-out trace of `state` (arrivals recorded after `state["since"]`). An arm that demand cut
         runs again in the next idle spell and the arms already run are kept (cost, whether a request failed, a
         digest per answer; AG1 S, run 2), bound to the serving schedule they ran against: if that changed or
@@ -1208,7 +1211,11 @@ class Agent:
         if done.get("bound", bound) != bound:
             done.clear()
         done["bound"] = bound
-        for arm in ("a", "b", "aa"):
+        index = len(state["triplets"]) if state.get("incumbent", bound[0]) == bound[0] else 0
+        done["order"] = live_watcher.order(index)
+        trace_digest = canonical_sha256([state.get("trace_end"), trace])
+        for label in done["order"]:
+            arm = label.lower()
             if arm in done:
                 continue
             result = replay(trace, self._arm(b if arm == "b" else a), preempted)
@@ -1222,10 +1229,7 @@ class Agent:
                         self._next_window(state, skip, trace)
                     self._dirty()
                     return None
-                done[arm] = {"cost": window_cost(result["rows"], self.deadline_s),
-                             **window_rate(result),
-                             "failed": any(row.get("outcome") != "ok" for row in result["rows"]),
-                             "answers": [hashlib.sha256(text.encode()).hexdigest()[:16] for text in result["texts"]]}
+                done[arm] = agent_review.window(result, trace_digest, len(trace), MAX_REPLAY_TOKENS)
                 state["preempted"] = 0
                 self._dirty()
         with self._lock:
@@ -1260,8 +1264,8 @@ class Agent:
             if self.candidate is not candidate:
                 return
             self.counters["triplets"] += 1
-            if not (done["a"]["answers"] == done["b"]["answers"] == done["aa"]["answers"]):
-                self._reject("a replayed answer differed between the arms")
+            if any(done[arm].get("invalid") for arm in ("a", "b", "aa")):
+                self._reject("incomplete group replay measurement")
                 return
             if done["b"]["failed"]:
                 self._reject("a replayed request failed under the candidate")
@@ -1275,7 +1279,11 @@ class Agent:
                 candidate["triplets"], candidate["verdict"] = [], None
                 self._event("restarted", policy=candidate["policy"]["sha256"][:12], reason="the serving schedule changed")
             candidate["incumbent"] = incumbent
-            candidate["triplets"].append(self._scored(done))
+            try:
+                candidate["triplets"].append(self._scored(done, candidate["triplets"]))
+            except ValueError as exc:
+                self._reject(str(exc))
+                return
             verdict = judge(candidate["triplets"], objective=self.objective)
             candidate["verdict"] = verdict
             if verdict["verdict"] == "pass":
@@ -1300,10 +1308,19 @@ class Agent:
         with self._lock:
             if self.audit is not audit or self.policy is None or self.policy.sha256 != audit["incumbent"]:
                 return
-            if any(done[arm]["failed"] for arm in ("a", "aa")) or \
-                    not (done["a"]["answers"] == done["b"]["answers"] == done["aa"]["answers"]):
-                return  # not a valid audit triplet; a differing answer is the candidate check's business
-            audit["triplets"].append(self._scored(done))
+            if (any(done[k].get("invalid") or done[k].get("failed") for k in ("a", "aa"))
+                    or done["a"]["outputs_sha256"] != done["aa"]["outputs_sha256"]):
+                self._event("audit_inconclusive", reason="the controls failed or disagreed")
+                return
+            if (done["b"].get("invalid") or done["b"].get("failed")
+                    or done["a"]["outputs_sha256"] != done["b"]["outputs_sha256"]):
+                self._withdraw("the audited policy failed to reproduce the two controls")
+                return
+            try:
+                audit["triplets"].append(self._scored(done, audit["triplets"], audit=True))
+            except ValueError as exc:
+                self._event("audit_inconclusive", reason=str(exc))
+                return
             verdict = harm(audit["triplets"], objective=self.objective)
             audit["verdict"] = verdict["verdict"]
             self.counters["audits"] = self.counters.get("audits", 0) + 1
@@ -1314,17 +1331,40 @@ class Agent:
                 self._event("audited", policy=audit["incumbent"][:12], gain=verdict["gain"], low=verdict["low"])
             self._dirty()
 
-    def _scored(self, done: dict[str, Any]) -> dict[str, float]:
-        """A triplet as the objective scores it: AG1's cost per arm, or (AG8) seconds per token per arm with each
-        arm's mean first token beside it."""
-        if self.objective == "latency":
-            return {k: done[k]["cost"] for k in ("a", "b", "aa")}
-        return {**{k: done[k]["spt"] for k in ("a", "b", "aa")}, **{f"f{k}": done[k]["first"] for k in ("a", "b", "aa")}}
+    def _scored(self, done, previous, *, audit=False):
+        windows = {key.upper(): done[key] for key in ("a", "b", "aa")}
+        return agent_review.score(windows, done["order"], previous, self.objective, min_requests=TRACE,
+                                  max_requests=MAX_WINDOW, token_limit=MAX_REPLAY_TOKENS, audit=audit)
+
+    def _recheck(self, triplets):
+        """Rebuild the sequential decision at the planned looks from both measured controls."""
+        if type(triplets) is not list or len(triplets) not in LOOKS:
+            raise ValueError("incomplete group qualification")
+        checked = []
+        for row in triplets:
+            score = agent_review.score(row["windows"], row["order"], checked, self.objective,
+                                       min_requests=TRACE, max_requests=MAX_WINDOW, token_limit=MAX_REPLAY_TOKENS)
+            if score != row:
+                raise ValueError("inconsistent group replay score")
+            checked.append(score)
+            if len(checked) in LOOKS:
+                verdict = judge(checked, objective=self.objective)
+                expected = "pass" if len(checked) == len(triplets) else "open"
+                if verdict["verdict"] != expected:
+                    raise ValueError("group decision disagrees with the measured evidence")
+        return verdict
 
     def _promote(self, candidate: dict[str, Any], verdict: dict[str, Any]) -> None:
         policy = Policy.from_json(candidate["policy"])
         if self._revoked(candidate["policy"]):
             self._reject("the proposed policy was withdrawn or its status is unavailable")
+            return
+        try:
+            if (candidate.get("incumbent") != self._incumbent_key()
+                    or self._recheck(candidate["triplets"]) != verdict):
+                raise ValueError("the candidate lacks matched evidence for this incumbent")
+        except (ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+            self._reject("the group qualification could not be verified")
             return
         body = {"schema": EVIDENCE_SCHEMA, "policy_sha256": policy.sha256, "binding_sha256": self.binding_sha256,
                 "objective": self.objective, **({"first_token": verdict["first_token"]}
@@ -1601,8 +1641,11 @@ class Agent:
                         or body.get("schema") != EVIDENCE_SCHEMA or body.get("objective") != self.objective
                         or self._revoked(state["policy"])):
                     raise ValueError("its serving policy is not proven for this setup")
+                verdict = self._recheck(body["triplets"])
+                if any(body.get(k) != verdict.get(k) for k in ("gain", "gain_ci95", "floor", "noise", "first_token")):
+                    raise ValueError("the serving verdict does not match the stored measurements")
                 self.policy, self.evidence = policy, evidence
-        except (*learning_store.ERRORS, KeyError, AttributeError, IndexError) as exc:
+        except (*learning_store.ERRORS, KeyError, AttributeError, IndexError, ArithmeticError) as exc:
             learning_store.quarantine(self.path, time.time())
             self._reset()
             self.reason = f"its saved state was set aside ({type(exc).__name__}). Learning starts fresh."

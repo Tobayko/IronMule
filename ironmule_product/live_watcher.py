@@ -73,13 +73,13 @@ def measure(result, weight, penalty):
     return out
 
 
-def _valid(row, requests, weight):
+def _valid(row, requests, weight, *, token_limit=128):
     if (type(row) is not dict or set(row) != {"trace_sha256", "outputs_sha256", "requests", "failed",
                                                "tokens", "span_s", "cost", *LOWER, *HIGHER}
             or not all(_digest(row[key]) for key in ("trace_sha256", "outputs_sha256"))
             or type(row["requests"]) is not int or row["requests"] != requests
             or type(row["failed"]) is not int or row["failed"] != 0
-            or type(row["tokens"]) is not int or not requests <= row["tokens"] <= requests * 128):
+            or type(row["tokens"]) is not int or not requests <= row["tokens"] <= requests * token_limit):
         return False
     fields = (*LOWER, *HIGHER, "cost", "span_s")
     if row["tokens"] == requests and row["mean_itl_s"] is None:

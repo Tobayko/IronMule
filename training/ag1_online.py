@@ -30,6 +30,7 @@ is measured on that machine (AG1-V).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -203,7 +204,7 @@ def run(traces: int = 300, seed: int = 90_000, machine: str = "t4", drift_at: in
         for row in trace:  # (offset, chars, tokens to make[, limit, prediction]) as the service's replay takes them
             offset, chars, tokens = row[:3]
             limit, predicted = (row[3], row[4]) if len(row) > 4 else (tokens, tokens)
-            jobs.append({"arrive": clock[0] + offset, "prompt_tokens": max(1, chars // 4), "chars": chars,
+            jobs.append({"index": len(jobs), "arrive": clock[0] + offset, "prompt_tokens": max(1, chars // 4), "chars": chars,
                          "max_tokens": limit, "tokens": tokens, "predicted": predicted})
         decide = lambda views: choose(len(views), [(0, v) for v in views[:8]], 0.0, 0)  # noqa: E731
         key = [None]
@@ -222,10 +223,13 @@ def run(traces: int = 300, seed: int = 90_000, machine: str = "t4", drift_at: in
         clock[0] = end
         for members in groups:
             agent.observe_group([{**m, "ok": True, "prompt_chars": m["chars"]} for m in members], replay=True)
+        # Simulation only. Align by original arrival, even when the policy reordered the groups.
+        ordered = sorted((m for group in groups for m in group), key=lambda m: m["index"])
         rows = [{"ttft_s": m["first"] - m["arrive"], "e2e_s": m["end"] - m["arrive"], "tokens": m["tokens"],
-                 "outcome": "ok"} for members in groups for m in members]
-        # grouped batch-1 keeps each answer; the real server compares the texts
-        return {"rows": rows, "texts": ["same"] * len(rows), "span_s": end - jobs[0]["arrive"]}
+                 "itl_s": (m["end"] - m["first"]) / (m["tokens"] - 1) if m["tokens"] > 1 else None,
+                 "token_stream_sha256": hashlib.sha256(f"simulation/{m['index']}/{m['tokens']}".encode()).hexdigest(),
+                 "outcome": "ok"} for m in ordered]
+        return {"rows": rows, "texts": ["simulated"] * len(rows), "span_s": end - jobs[0]["arrive"]}
 
     windows, t, end = [], 0.0, -ag.QUIET_S
     next_arrival = [0.0]
