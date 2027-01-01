@@ -136,6 +136,8 @@ main{padding:16px 13px 32px}
 <div class="panelhead"><h2 id="learnerTitle">Scheduling learner</h2><span class="caption" id="learnerMode"></span></div>
 <dl class="details" id="learnerDetails"></dl></section>
 <section class="panel" id="placementPanel" hidden><div class="panelhead"><h2>Hardware routing</h2><span id="placementPhase" class="caption"></span></div><dl class="details" id="placementDetails"></dl></section>
+<section class="panel" id="admissionPanel" hidden><div class="panelhead"><h2 id="admissionTitle">Prompt admission tuning</h2><span id="admissionState" class="caption"></span></div><dl class="details" id="admissionDetails"></dl></section>
+<section class="panel"><div class="panelhead"><h2 id="detailTitle">Runtime</h2><span id="detailBadge" class="caption"></span></div><dl class="details" id="details"></dl></section>
 <section class="panel"><div class="panelhead"><h2 id="tableTitle">Request history</h2><span id="rowCount" class="caption"></span></div><div class="table-shelf" role="region" aria-labelledby="tableTitle"><table class="rows" id="table"></table></div><p id="empty" class="empty"></p>
 <p id="timingNote" class="timing-note" hidden>Time per output token (TPOT) estimates the interval from first to last visible text divided by the reported completion tokens minus one. Coverage counts streams with measurable timing. A dash means unavailable. Single-token and fully buffered replies have no measurable interval.</p></section>
 <section class="panel" id="loadPanel" hidden><div class="panelhead"><h2>Paired engine ratios</h2></div>
@@ -145,8 +147,6 @@ main{padding:16px 13px 32px}
 <section class="panel" id="paired" hidden><div class="panelhead"><h2>Paired deployment results</h2></div>
 <p>Ratios use IronMule GGUF divided by vLLM AWQ. Higher throughput and lower first-token latency are faster.</p>
 <div class="table-shelf" role="region" aria-label="Paired deployment results"><table class="rows" id="pairedTable"></table></div><p class="empty" id="pairedEmpty"></p></section>
-<section class="panel" id="admissionPanel" hidden><div class="panelhead"><h2 id="admissionTitle">Prompt admission tuning</h2><span id="admissionState" class="caption"></span></div><dl class="details" id="admissionDetails"></dl></section>
-<section class="panel"><div class="panelhead"><h2 id="detailTitle">Runtime</h2><span id="detailBadge" class="caption"></span></div><dl class="details" id="details"></dl></section>
 <p class="sr" role="status" id="announce"></p></main></div>
 <script>
 "use strict";
@@ -411,7 +411,7 @@ function status(state, stale = false) {
   const name = !connected
     ? "Disconnected"
     : paused
-      ? "Paused"
+      ? "Updates paused"
       : stale
         ? "Awaiting update"
         : stateNames[state] || "Unknown";
@@ -519,20 +519,22 @@ function draw() {
       new: "Fresh start", rejected: "Rejected checkpoint" };
     const action = decision?.action === "rebuild_failed" ? "Rebuild failed" : decision?.action;
     details([
-      ["Reported configuration", r.config],
+      ...(r.config ? [["Reported configuration", r.config]] : []),
       ...(width ? [
         ["Width agent", phases[width.context] || "Last response"],
         ["Memory at start", memory[width.persistence]],
         ["Observed requests", present(width.requests) ? fmt(width.requests, 0) : null],
         ...(width.save_error ? [["Checkpoint", "Save failed"]] : [])
       ] : []),
-      ["Latest width decision", decision ? [action, decision.to].filter(Boolean).join(" → ") : null],
-      ["Decision time", decision ? at(decision.at) : null],
-      ...(r.backend ? [["Engine", r.backend]] : []),
+      ...(decision ? [["Latest width decision", [action, decision.to].filter(Boolean).join(" → ")],
+                       ["Decision time", at(decision.at)]] : []),
+      ...(r.engine ? [["Engine", r.engine]] : []),
       ...(r.planner ? [["Planner", r.planner]] : []),
       ["Failed requests", fmt(r.failed, 0)],
       ...(r.schedule_order ? [["Queue order", r.schedule_order.toUpperCase()]] : []),
-      ...(present(r.schedule_width) ? [["Queue width limit", fmt(r.schedule_width, 0)]] : []),
+      ...(present(r.group_capacity) ? [["Worker group limit", fmt(r.group_capacity, 0)]] : []),
+      ...(present(r.schedule_width) && r.schedule_width !== r.group_capacity
+        ? [["Policy width limit", fmt(r.schedule_width, 0)]] : []),
       ...(present(r.live_windows) ? [["Observed workload windows", fmt(r.live_windows, 0)]] : []),
       ...(present(r.decision_us) ? [["Mean scheduler decision", fmt(r.decision_us) + " µs"]] : [])
     ]);

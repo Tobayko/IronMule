@@ -206,6 +206,13 @@ The API returns these values in `runtime.window` and keeps raw monotonic
 timestamps private. The numbers describe recent traffic and confer no approval
 on a scheduler.
 
+For one ready worker, *Worker group limit* is the scheduler's effective
+maximum after applying the worker capacity and the policy limit. IronMule
+shows *Policy width limit* separately when it differs. A three-slot worker
+with a policy limit of 32 can still start at most three requests per group.
+Pausing display updates freezes the view only. It leaves serving and learning
+running.
+
 **Watching width changes.** With the [GGML width agent](AGENT.md) running, *Controller*
 shows idle decisions, trials and recovery without needing a new request. An interrupted or
 unavailable status update falls back to the last completed response. The private snapshot

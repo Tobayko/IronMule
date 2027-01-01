@@ -460,6 +460,10 @@ def runtime(service):
                               "to": dest if isinstance(dest, str) and CONFIG.fullmatch(dest) else None})
     serving = agent.get("serving")
     shards = getattr(service, "shards", [service])
+    # A configured policy limit can be larger than the actual worker. The
+    # maximum legal group size is separate from the last observed peak.
+    capacity = getattr(shards[0], "_batch_capacity", None) if ready and len(shards) == 1 else None
+    group = capacity() if callable(capacity) else None
     history, window = _history(shards)
     samples = [{k: number(s.get(k)) for k in ("at", "completion_tokens", "tokens_per_second", "ttft_ms",
                                               "prompt_tokens", "queue_ms", "dispatch_to_first_ms", "first_to_end_ms")}
@@ -476,6 +480,7 @@ def runtime(service):
             "width_agent": _width_view(agent),
             "planner": group_agent.get("planner") if group_agent.get("planner") in ("idle", "running") else None,
             "schedule_width": number(schedule.get("max_width")),
+            "group_capacity": group if type(group) is int and 1 <= group <= 32 else None,
             "schedule_order": schedule.get("order") if schedule.get("order") in ("fifo", "sjf") else None,
             "workers": len(shards), "live_windows": number(agent.get("live_windows")),
             "decision_us": number(group_agent.get("decision_us")), "gate": gate if type(gate) is bool else None,

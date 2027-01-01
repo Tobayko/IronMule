@@ -148,6 +148,24 @@ def test_width_recovery_view_excludes_free_form_checkpoint_and_error_fields():
     assert "private" not in json.dumps(runtime(service))
 
 
+@pytest.mark.parametrize("slots,policy,expected", [(3, 32, 3), (16, 2, 2), (1, 8, 1)])
+def test_monitor_distinguishes_the_scheduler_limit_from_an_actual_group_capacity(slots, policy, expected):
+    health = {"ready": True, "schedule": {"max_width": policy}}
+    worker = SimpleNamespace(health=lambda: health, backend=SimpleNamespace(batch_capacity=slots),
+                             policy=SimpleNamespace(max_width=policy))
+    worker._batch_capacity = lambda: ProductService._batch_capacity(worker)
+    sample = runtime(worker)
+    assert sample["schedule_width"] == policy and sample["group_capacity"] == expected
+    health["ready"] = False
+    assert runtime(worker)["group_capacity"] is None
+    health["ready"] = True
+    pool = SimpleNamespace(health=lambda: health, shards=[worker, worker])
+    assert runtime(pool)["group_capacity"] is None
+    for bad in [True, 0, "private", 33]:
+        worker._batch_capacity = lambda: bad
+        assert runtime(worker)["group_capacity"] is None
+
+
 def test_runtime_projects_status_recent_requests_and_width_decisions():
     health = {"ready": True, "active_requests": 0, "queued_requests": 0, "completed_requests": 33,
               "ggml": {"gate": {"passes": True}, "agent": {"serving": "w4", "last_decisions": [
