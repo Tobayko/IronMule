@@ -179,10 +179,20 @@ def test_device_change_wrong_anchor_and_study_change_are_not_replays(
 def test_imported_journal_cannot_supply_a_local_replay(recorded, tmp_path):
     review, key = recorded
     foreign = _local(tmp_path / "foreign")
+    # Match Review.begin. Import creates only the observations directory
+    # privately, leaving intermediate paths to the process umask.
+    foreign.root.mkdir(mode=0o700, parents=True)
     archive = review.memory.export(tmp_path / "copy.zip")
     assert foreign.memory.import_file(archive) == 3
     with pytest.raises(ValueError, match="provenance"):
         foreign.replay(key, tmp_path, tmp_path)
+
+
+def test_replay_rejects_nonprivate_study_even_with_local_journal(recorded, tmp_path):
+    review, key = recorded
+    review.root.chmod(0o750)
+    with pytest.raises(ValueError, match="experience directory must be private"):
+        review.replay(key, tmp_path, tmp_path)
 
 
 def test_authenticated_restore_after_corruption_preserves_old_veto(recorded, tmp_path):
