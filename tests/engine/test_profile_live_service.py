@@ -243,6 +243,44 @@ def test_worker_rejects_resealed_path_ambiguity(name):
         worker.check(files, sha(worker.worker._pack(files)))
 
 
+def test_worker_binds_all_current_forecast_and_credit_sources():
+    """Prevent a stale observer from rejecting the first real generation after upload."""
+    from pathlib import Path
+
+    from ironmule import ttft_feedback
+    from lab.portable_gpu import profile_contract as contract
+
+    learning = [*generations.performance.sources(), Path(ttft_feedback.__file__),
+                Path(ttft_feedback.ttft_credit.__file__)]
+    assert sorted(contract.LIVE_LEARNING) == sorted(
+        "im/" + p.relative_to(worker.worker.ROOT).as_posix() for p in learning)
+    assert receiver.LEARNING == {generations.performance.FIELD: generations.performance.VERSION,
+                                 "live_credit": ttft_feedback.LIVE_CREDIT}
+    assert len(set(worker.DEPENDENCIES)) == len(worker.DEPENDENCIES)
+    for path in worker.DEPENDENCIES:
+        assert path.startswith(("im/ironmule/", "im/ironmule_product/", "im/lab/portable_gpu/"))
+        assert Path(path).suffix == ".py" and ".." not in Path(path).parts
+
+
+def test_resealed_template_cannot_omit_or_replace_one_runtime_dependency():
+    frozen = worker.worker
+    inputs = {k: b"data" for k in worker.STATIC}
+    inputs.update({frozen.LAB + k + ".py": b"source" for k in worker.GENERATION})
+    inputs.update({frozen.LAB + k: v for k, v in worker.binding.sources().items()})
+    inputs.update({k: frozen._read(frozen.ROOT / k[3:]) for k in worker.DEPENDENCIES})
+
+    def reseal(data):
+        files = {**data, worker.INVENTORY: frozen._manifest(data)}
+        return worker.check(files, sha(frozen._pack(files)))
+
+    assert reseal(inputs) == sha(frozen._manifest(inputs))
+    for key in ("im/ironmule/ggml_recurrent.py", "im/ironmule/performance_learning.py"):
+        with pytest.raises(ValueError, match="runtime dependency mismatch"):
+            reseal({k: v for k, v in inputs.items() if k != key})
+        with pytest.raises(ValueError, match="runtime dependency mismatch"):
+            reseal({**inputs, key: inputs[key] + b"\n"})
+
+
 def test_restart_requires_each_prefix_shape_even_when_totals_are_intact(
     live,  # noqa: F811
     loopback,  # noqa: F811

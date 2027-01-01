@@ -71,6 +71,33 @@ GENERATION = [
 ]
 
 
+# The live service binds these sources independently in generations.binding.
+# Keep the historical non-live panel fingerprint unchanged.
+LIVE_LEARNING = (
+    "im/ironmule/critical_path.py",
+    "im/ironmule/performance_architecture.py",
+    "im/ironmule/performance_audit.py",
+    "im/ironmule/performance_balance.py",
+    "im/ironmule/performance_fifo.py",
+    "im/ironmule/performance_learning.py",
+    "im/ironmule/performance_limits.py",
+    "im/ironmule/performance_metrics.py",
+    "im/ironmule/performance_paths.py",
+    "im/ironmule/performance_plan.py",
+    "im/ironmule/performance_work.py",
+    "im/ironmule/resource_roofline.py",
+    "im/ironmule/trial_forecast.py",
+    "im/ironmule/trial_history.py",
+    "im/ironmule/ttft_credit.py",
+    "im/ironmule/ttft_feedback.py",
+    "im/ironmule_product/hardware_profile.py",
+    "im/lab/portable_gpu/dream_performance_generation.py",
+    "im/lab/portable_gpu/dream_performance_input.py",
+    "im/lab/portable_gpu/dream_performance_qwen.py",
+    "im/lab/portable_gpu/performance_observation.py",
+)
+
+
 def fingerprints(files, *, live_release=None):
     """Match the actual overlay, Rust library and generated study code by path."""
     additional = ()
@@ -103,7 +130,9 @@ def fingerprints(files, *, live_release=None):
         worker.LAB + "mmvq_oracle.cu",
         "im/ironmule/ttft_policy.py",
         "im/ironmule/moe_codegen.py",
+        *(LIVE_LEARNING if live_release is not None else ()),
     ):
+        worker._need(Path(name).name not in generation, "ambiguous generation source")
         generation[Path(name).name] = sha(files[name])
     return {
         "code_sha256": sha(encode(core)),

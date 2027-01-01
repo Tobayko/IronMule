@@ -18,6 +18,7 @@ from contextlib import chdir
 from pathlib import Path
 
 PROBE = "d0cffe4d5f09afaaec36c733e31692bf4df061a4f03522a321852f5bd713b63f"
+LEARNING = {"performance_model": "generation-performance/2", "live_credit": "paired-drift-v1"}
 DENY = {
     "serving_authorized": False,
     "import_authorized": False,
@@ -236,7 +237,8 @@ def _run(data, receiver, root):
     card = data["hardware"]
     receipts = service.receipts(anchors, card, *panels)
     receipts.update(
-        short_wave=t.SHORT_WAVE, before_send=t.BEFORE, paired_prefix=t.PREFIX
+        short_wave=t.SHORT_WAVE, before_send=t.BEFORE, paired_prefix=t.PREFIX,
+        **LEARNING,
     )
     expected = receiver["_base"](card, receipts, data["sources"])
     env, _ = receiver["_environment"](*panels)

@@ -40,6 +40,79 @@ GENERATION = (
     "profile_routes",
 )
 INVENTORY = "live-service.sha256"
+# The frozen template predates the cache, traffic feedback and performance
+# model. Carry the reviewed dependency closure explicitly. An untracked
+# file in a developer checkout must never silently become part of a worker.
+DEPENDENCIES = (
+    "im/ironmule/arrival_forecast.py",
+    "im/ironmule/arrival_plan.py",
+    "im/ironmule/critical_path.py",
+    "im/ironmule/engine_deadlines.py",
+    "im/ironmule/engine_evidence.py",
+    "im/ironmule/expert_header.py",
+    "im/ironmule/expert_profile.py",
+    "im/ironmule/expert_race.py",
+    "im/ironmule/expert_residency.py",
+    "im/ironmule/expert_sector_layout.py",
+    "im/ironmule/expert_study.py",
+    "im/ironmule/expert_tiles.py",
+    "im/ironmule/expert_transfer.py",
+    "im/ironmule/ggml_cache.py",
+    "im/ironmule/ggml_recurrent.py",
+    "im/ironmule/matrix_layout.py",
+    "im/ironmule/native_exposure.py",
+    "im/ironmule/native_study.py",
+    "im/ironmule/partition_probe.py",
+    "im/ironmule/partition_reduction.py",
+    "im/ironmule/performance_architecture.py",
+    "im/ironmule/performance_audit.py",
+    "im/ironmule/performance_balance.py",
+    "im/ironmule/performance_fifo.py",
+    "im/ironmule/performance_learning.py",
+    "im/ironmule/performance_limits.py",
+    "im/ironmule/performance_metrics.py",
+    "im/ironmule/performance_paths.py",
+    "im/ironmule/performance_plan.py",
+    "im/ironmule/performance_work.py",
+    "im/ironmule/resource_roofline.py",
+    "im/ironmule/trial_ablation.py",
+    "im/ironmule/trial_audit.py",
+    "im/ironmule/trial_book.py",
+    "im/ironmule/trial_coverage.py",
+    "im/ironmule/trial_curve.py",
+    "im/ironmule/trial_evidence.py",
+    "im/ironmule/trial_factorial.py",
+    "im/ironmule/trial_forecast.py",
+    "im/ironmule/trial_history.py",
+    "im/ironmule/trial_horizon.py",
+    "im/ironmule/trial_policy.py",
+    "im/ironmule/trial_portfolio.py",
+    "im/ironmule/trial_random.py",
+    "im/ironmule/trial_replay.py",
+    "im/ironmule/trial_risk.py",
+    "im/ironmule/trial_tree.py",
+    "im/ironmule/trial_window.py",
+    "im/ironmule/ttft_credit.py",
+    "im/ironmule/w4_memory.py",
+    "im/ironmule/warp_coefficient.py",
+    "im/ironmule/warp_exchange.py",
+    "im/ironmule/warp_replay.py",
+    "im/ironmule_product/agent_review.py",
+    "im/ironmule_product/ggml_install.py",
+    "im/ironmule_product/learning_store.py",
+    "im/ironmule_product/local_build.py",
+    "im/ironmule_product/native_install.py",
+    "im/ironmule_product/w4_startup.py",
+    "im/ironmule_product/width_monitor.py",
+    "im/lab/portable_gpu/dream_performance_generation.py",
+    "im/lab/portable_gpu/dream_performance_input.py",
+    "im/lab/portable_gpu/dream_performance_qwen.py",
+    "im/lab/portable_gpu/late_pair_history.py",
+    "im/lab/portable_gpu/odd_feedback.py",
+    "im/lab/portable_gpu/packet_history.py",
+    "im/lab/portable_gpu/performance_observation.py",
+    "im/lab/portable_gpu/recovery_study.py",
+)
 STATIC = frozenset(("setup.sh", "stage.sh", "seed.json", "routes.json"))
 _ANCHORS = b"""test -s /work/live-ticket.json
 for key in IRONMULE_PROFILE_LIVE IRONMULE_PROFILE_LIVE_STUDY IRONMULE_PROFILE_LIVE_TIP; do
@@ -73,6 +146,9 @@ def assemble(base):
         if name.startswith("im/") or name in STATIC
     }
     generated = binding.sources()
+    for path in DEPENDENCIES:
+        require(path not in files, "duplicate runtime dependency")
+        files[path] = worker._read(worker.ROOT / path[3:])
     for module in GENERATION:
         name = module + ".py"
         files[worker.LAB + name] = (
@@ -115,6 +191,8 @@ def check(files, expected):
     )
     for name, body in binding.sources().items():
         require(files.get(worker.LAB + name) == body, "live overlay mismatch")
+    for path in DEPENDENCIES:
+        require(files.get(path) == worker._read(worker.ROOT / path[3:]), "runtime dependency mismatch")
     for module in GENERATION:
         require(worker.LAB + module + ".py" in files, "missing live code")
     return sha(files[INVENTORY])
