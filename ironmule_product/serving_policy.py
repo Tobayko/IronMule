@@ -5,15 +5,23 @@ recommendations are advisory. A simulation cannot authorize a worker.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import math
+import os
+import stat
 import statistics
+import tempfile
 import threading
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from . import state
+from .errors import StateError
 
 POLICY_FILE = "serving-policy.json"
 LOG_FILE = "serving-log.jsonl"
@@ -42,15 +50,41 @@ class ServingPolicy:
             raise ValueError("order must be fifo or sjf")
 
 
+@contextmanager
+def _local_file(path: Path, flags: int):
+    """Allow owner-written legacy logs in a private product root. Never follow a redirected file."""
+    state._ensure_directory(path.parent)
+    fd = os.open(path, flags | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) & ~0o644):
+            raise StateError("unsafe serving state")
+        # Older versions used the account umask. Narrow permissions only on an explicit write.
+        if flags & os.O_RDWR and info.st_mode & 0o077:
+            os.fchmod(fd, 0o600)
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def load_policy(root: Path) -> ServingPolicy:
     """The stored policy, or the default (widest groups, no joining, no wait: SERVE4's queueing)
     if none is stored. A malformed file is ignored rather than trusted: scheduling falls back to it."""
     path = Path(root) / POLICY_FILE
     try:
-        data = json.loads(path.read_text())
+        if not path.exists():
+            return ServingPolicy()
+        with _local_file(path, os.O_RDONLY) as fd:
+            raw = os.pread(fd, state._MAX_JSON_BYTES + 1, 0)
+        if len(raw) > state._MAX_JSON_BYTES:
+            return ServingPolicy()
+        data = json.loads(raw, object_pairs_hook=state._unique_object)
+        if type(data["source"]) is not str:
+            return ServingPolicy()
         return ServingPolicy(**{k: data[k] for k in ("max_width", "join", "gather_ms", "source")},
                              order=data.get("order", "fifo"))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, StateError):
         return ServingPolicy()
 
 
@@ -99,45 +133,73 @@ def schedule_record(experiment: str, binding: dict[str, Any], policy: ServingPol
 
 def save_policy(root: Path, policy: ServingPolicy, evidence: dict[str, Any] | None = None) -> Path:
     path = Path(root) / POLICY_FILE
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({**asdict(policy), "evidence": evidence or {}}, indent=1, sort_keys=True) + "\n")
-    tmp.replace(path)
+    state._ensure_directory(path.parent)
+    if os.path.lexists(path):
+        try:
+            with _local_file(path, os.O_RDWR):
+                pass  # verify or upgrade the permissions of a private legacy file
+        except OSError as exc:
+            raise StateError("cannot open serving policy") from exc
+    state._atomic_write(path, {**asdict(policy), "evidence": evidence or {}})
     return path
 
 
 class ServingLog:
     """JSON lines, one per completed request; times in seconds on one monotonic clock. Capped at
-    ``max_bytes`` (about 5000 requests at the default): when the next line would pass it, the older
-    half is dropped, since the dreamer needs recent traffic, not history."""
+    ``max_bytes`` (about 5000 requests at the default): keep recent complete rows on rotation."""
 
     def __init__(self, root: Path, max_bytes: int = 1 << 20, name: str = LOG_FILE):
+        if Path(name).name != name or name in ("", ".", "..") or type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("a local log name and a positive byte limit are required")
         self.path = Path(root) / name
         self.max_bytes = max_bytes
         self._lock = threading.Lock()
 
     def append(self, record: dict[str, Any]) -> None:
-        line = json.dumps(record, sort_keys=True) + "\n"
-        with self._lock:
-            try:
-                if self.path.exists() and self.path.stat().st_size + len(line) > self.max_bytes:
-                    lines = self.path.read_text(errors="replace").splitlines(keepends=True)
-                    tmp = self.path.with_suffix(".tmp")
-                    tmp.write_text("".join(lines[len(lines) // 2:]))
-                    tmp.replace(self.path)
-                with self.path.open("a") as stream:
-                    stream.write(line)
-            except OSError:
-                pass  # logging never fails a request
+        try:
+            line = (json.dumps(record, sort_keys=True, allow_nan=False) + "\n").encode()
+            if len(line) > self.max_bytes:
+                return
+            with self._lock, _local_file(self.path, os.O_RDWR | os.O_APPEND | os.O_CREAT) as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                size = os.fstat(fd).st_size
+                if size + len(line) <= self.max_bytes and (not size or os.pread(fd, 1, size - 1) == b"\n"):
+                    os.write(fd, line)
+                    return
+                room = self.max_bytes - len(line)
+                previous = self._tail(fd, size, room if size <= room else min(room, self.max_bytes // 2))
+                temp_fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}.")
+                try:
+                    with os.fdopen(temp_fd, "wb") as stream:
+                        stream.write(previous)
+                        stream.write(line)
+                    os.replace(temp, self.path)
+                finally:
+                    Path(temp).unlink(missing_ok=True)
+        except (OSError, StateError, TypeError, ValueError, RecursionError, OverflowError):
+            pass  # logging never fails a request
+
+    @staticmethod
+    def _tail(fd: int, size: int, limit: int) -> bytes:
+        # Include the preceding byte when clipping so a line exactly at the boundary survives.
+        start = max(0, size - limit - 1)
+        data = os.pread(fd, size - start, start)
+        if size > limit:
+            data = data.partition(b"\n")[2]
+        return data[:data.rfind(b"\n") + 1]  # a torn final write is not a training example
 
     def read(self) -> list[dict[str, Any]]:
         try:
-            lines = self.path.read_bytes().splitlines()
-        except OSError:
+            if not self.path.exists():
+                return []
+            with self._lock, _local_file(self.path, os.O_RDONLY) as fd:
+                lines = self._tail(fd, os.fstat(fd).st_size, self.max_bytes).splitlines()
+        except (OSError, StateError):
             return []
         out = []
         for line in lines:
             try:
-                record = json.loads(line)
+                record = json.loads(line, object_pairs_hook=state._unique_object)
             except (ValueError, RecursionError):
                 continue
             if type(record) is not dict:

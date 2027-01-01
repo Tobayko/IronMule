@@ -427,7 +427,10 @@ memory flags of errors the engine's fallbacks caught in that run, never a messag
 and outcome. Every line carries a monotonic and a wall time,
 and, when several workers share the state directory, the shard it comes from. It holds ids, times
 and codes, no prompt or answer text; the stderr tail can hold library messages, so keep the
-file private like the rest of the state directory.
+file private like the rest of the state directory. New request, stability and learning logs use
+owner-only permissions. The server skips redirected files, discards incomplete final lines on the
+next append and bounds reads even if a log was replaced with a larger file. Logging is best effort.
+An unavailable log does not stop inference or count as evidence for a new schedule.
 
 ## CUDA memory (MEM2)
 

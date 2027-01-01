@@ -3,6 +3,9 @@ Model-free: no MLX, no timing claim."""
 from __future__ import annotations
 
 import json
+import os
+
+import pytest
 
 from ironmule_product.serving_policy import (
     CostModel,
@@ -86,6 +89,71 @@ def test_the_log_stays_under_its_cap_and_keeps_the_newest_requests(tmp_path):
     assert (tmp_path / "serving-log.jsonl").stat().st_size <= 2000
     rows = log.read()
     assert rows[-1]["arrive"] == 199 and [r["arrive"] for r in rows] == sorted(r["arrive"] for r in rows)
+
+
+_REQUEST = {"arrive": 1, "start": 2, "first": 3, "end": 4, "prompt_tokens": 2, "new_tokens": 5, "width": 1}
+
+
+@pytest.mark.parametrize("kind", ["file", "hardlink", "directory"])
+def test_learner_and_manual_policy_ignore_redirected_state(tmp_path, kind):
+    from ironmule_product.errors import StateError
+
+    dest, root = tmp_path / "outside", tmp_path / "state"
+    dest.mkdir(mode=0o700)
+    if kind == "directory":
+        root.symlink_to(dest)
+    else:
+        root.mkdir(mode=0o700)
+    log = ServingLog(root)
+    private = ServingLog(dest)
+    private.append(_REQUEST)
+    external = save_policy(dest, ServingPolicy(2, order="sjf", source="manual"))
+    originals = [p.read_bytes() for p in (private.path, external)]
+    if kind != "directory":
+        for path in private.path, external:
+            if kind == "hardlink":
+                os.link(path, root / path.name)
+            else:
+                (root / path.name).symlink_to(path)
+    log.append({**_REQUEST, "new_tokens": 100})
+    assert log.read() == [] and load_policy(root) == ServingPolicy()
+    with pytest.raises(StateError):
+        save_policy(root, ServingPolicy(3))
+    assert [p.read_bytes() for p in (private.path, external)] == originals
+
+
+def test_private_rotation_ignores_prepared_temporary_names_and_preserves_legacy_rows(tmp_path):
+    log = ServingLog(tmp_path, max_bytes=640)
+    old = save_policy(tmp_path, ServingPolicy(3))
+    log.path.write_text(json.dumps(_REQUEST) + "\n")
+    for path in (log.path, old):
+        path.chmod(0o644)  # legacy files within the owner's private product root
+        path.with_suffix(".tmp").symlink_to(tmp_path / "unrelated")
+    assert log.read() == [_REQUEST] and load_policy(tmp_path).max_width == 3
+    log.append({**_REQUEST, "new_tokens": 6})
+    assert [r["new_tokens"] for r in log.read()] == [5, 6]
+    for i in range(7, 37):
+        log.append({**_REQUEST, "new_tokens": i})
+    save_policy(tmp_path, ServingPolicy(4))
+    assert not (tmp_path / "unrelated").exists()
+    assert log.read()[-1]["new_tokens"] == 36 and load_policy(tmp_path).max_width == 4
+    assert all(p.stat().st_mode & 0o077 == 0 for p in (log.path, old))
+
+
+def test_torn_and_oversized_log_cannot_consume_the_next_request_or_exceed_the_cap(tmp_path):
+    log = ServingLog(tmp_path, max_bytes=400)
+    log.append(_REQUEST)
+    with log.path.open("ab") as stream:
+        stream.write(b'{"arrive":')
+    log.append(_REQUEST)
+    assert log.read() == [_REQUEST, _REQUEST]
+    log.append({**_REQUEST, "data": "x" * 4096})
+    assert log.path.stat().st_size <= 400 and log.read()[-1] == _REQUEST
+    log.path.write_bytes(b"x" * 8192 + b"\n" + json.dumps(_REQUEST).encode() + b"\n")
+    log.append({**_REQUEST, "new_tokens": 7})
+    assert log.path.stat().st_size <= 400 and log.read()[-1]["new_tokens"] == 7
+    with pytest.raises(ValueError):
+        ServingLog(tmp_path, name="../other")
 
 
 def test_the_scheduler_caps_width_and_turns_joining_off_when_the_policy_says_so():
