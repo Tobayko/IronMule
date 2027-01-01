@@ -3,6 +3,14 @@
 Maintainer notes. A release consists of an annotated tag and a GitHub release.
 Publishing to PyPI needs separate authorization.
 
+**0.2.0 downloads.** The [release notes](releases/v0.2.0.md) link to a
+[pinned GitHub directory](https://github.com/Tobayko/IronMule/tree/0df8c9ce769d8e51f8e8f79555e286d71a536eab/v0.2.0)
+with the wheel, source distribution, two figures, installed chat report and
+checksums. Use these links for this version. The GitHub upload service
+rejected authentication for native attachments. The annotated source tag
+is unchanged. For 0.2.0, use the download URLs in the published release or
+on `main` in place of the earlier links inside the source archive.
+
 ## Before tagging
 
 ```bash
