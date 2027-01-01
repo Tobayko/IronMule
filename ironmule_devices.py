@@ -82,6 +82,31 @@ def host_accelerators(sysfs: Path = Path("/sys")) -> list[dict]:
     return devices
 
 
+def linux_mlx_backend() -> str:
+    """Choose the installed MLX build without importing it. Doctor tests the actual device separately."""
+    from importlib import metadata
+    import shutil
+
+    def installed(package: str) -> bool:
+        try:
+            metadata.version(package)
+        except metadata.PackageNotFoundError:
+            return False
+        return True
+
+    cpu = installed("mlx-cpu")
+    cuda = installed("mlx-cuda-12") or installed("mlx-cuda-13")
+    if cpu != cuda:
+        return "CPU" if cpu else "CUDA"
+    # Custom builds or ambiguous metadata. A hidden GPU must not select a
+    # multi-gigabyte default model just because a management tool is present.
+    if any(os.getenv(k) in ("", "-1", "none", "void") for k in ("CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES")):
+        return "CPU"
+    nvidia = shutil.which("nvidia-smi") or any(row["vendor"] == "nvidia" and row["driver"] == "nvidia"
+                                               for row in host_accelerators())
+    return "CUDA" if nvidia else "CPU"
+
+
 def _nvidia_boards():
     # The registry's CUDA0 is a visible index and may be remapped across workers;
     # bus IDs and UUIDs keep physical boards and MIG allocation masks distinct.

@@ -1112,10 +1112,12 @@ CPU_REQUEST_TIMEOUT_S = 900
 
 
 def _cpu_only() -> bool:
-    """No Apple Silicon and no NVIDIA driver: MLX can only use the CPU (CPU4). install.sh asks the same."""
+    """Prefer a small default model on installations with the MLX CPU backend."""
     import platform
-    import shutil
-    return not ((sys.platform == "darwin" and platform.machine() == "arm64") or shutil.which("nvidia-smi"))
+    if sys.platform == "darwin":
+        return platform.machine() != "arm64"
+    from ironmule_devices import linux_mlx_backend
+    return linux_mlx_backend() == "CPU"
 
 
 def start(argv: list[str]) -> int:
@@ -1155,7 +1157,13 @@ def start(argv: list[str]) -> int:
     elif args.placement == "auto" or args.engine == "ggml":
         parser.error("--placement auto and --engine ggml require --gguf FILE")
     store = ProductStore(args.state_dir)
-    cpu_only = _cpu_only()
+    if args.ggml_dir is not None:
+        # GGML and MLX can use different devices. Read the device hint for
+        # chat defaults only. serve verifies the full bundle before use.
+        from .ggml_install import cpu_chat
+        cpu_only = cpu_chat(args.ggml_dir)
+    else:
+        cpu_only = _cpu_only()
     # A slow CPU needs a longer initial timeout. Set it in the first write only.
     # Another process may already have chosen a server mode, pause or deadline.
     store.setup("desktop", only_if_missing=True, request_timeout_s=CPU_REQUEST_TIMEOUT_S if cpu_only else 120)

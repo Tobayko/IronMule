@@ -188,11 +188,8 @@ def _doctor_checks() -> list[tuple[str, bool, str]]:
     else:
         # MLX's CUDA backend ships Linux wheels: `pip install "mlx[cuda12]"`; without an
         # NVIDIA driver, `mlx[cpu]` (CPU4).
-        import shutil
-        from ironmule_devices import host_accelerators
-        nvidia = shutil.which("nvidia-smi") or any(row["vendor"] == "nvidia" and row["driver"] == "nvidia"
-                                                   for row in host_accelerators())
-        backend = "CUDA" if nvidia else "CPU"
+        from ironmule_devices import linux_mlx_backend
+        backend = linux_mlx_backend()
         checks = [("Linux", system == "Linux", f"{system} {machine} ({_cpu_name()})")]
     checks += [
         ("Python", sys.version_info[:2] >= MIN_PYTHON,

@@ -39,6 +39,18 @@ def test_failed_optional_probe_isolated_from_parent_import_state(monkeypatch):
 
 
 def test_doctor_reports_missing_prerequisites_without_runtime_import(monkeypatch, capsys):
+    # No installed backend in this scenario. Probe the accelerator hinted at by the driver.
+    from importlib import metadata
+    version = metadata.version
+
+    def missing(name):
+        if name in {"mlx-cpu", "mlx-cuda-12", "mlx-cuda-13"}:
+            raise metadata.PackageNotFoundError(name)
+        return version(name)
+
+    monkeypatch.setattr(metadata, "version", missing)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.delenv("NVIDIA_VISIBLE_DEVICES", raising=False)
     monkeypatch.setattr(cli.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
     monkeypatch.setattr(cli, "_probe_gpu", lambda backend: (False, f"{backend} unavailable"))
@@ -56,6 +68,33 @@ def test_doctor_reports_missing_prerequisites_without_runtime_import(monkeypatch
     cli.main(["doctor"])
     output = capsys.readouterr().out
     assert "Apple Silicon architecture" in output and "MLX Metal device" in output
+
+
+@pytest.mark.parametrize("build,driver,expected", [
+    ("mlx-cpu", True, "CPU"), ("mlx-cpu", False, "CPU"),
+    ("mlx-cuda-12", False, "CUDA"), ("mlx-cuda-13", True, "CUDA"),
+])
+def test_doctor_and_start_use_installed_linux_engine_even_if_driver_hint_disagrees(
+        monkeypatch, build, driver, expected):
+    from importlib import metadata
+    from ironmule_product import cli as product
+
+    def installed(name):
+        if name == build:
+            return "0.32.5"
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", installed)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("shutil.which", lambda name: "/bin/nvidia-smi" if driver else None)
+    monkeypatch.setattr("ironmule_devices.host_accelerators", list)
+    monkeypatch.setattr(cli, "_load_optional", lambda *args: (True, "fixture", "loaded"))
+    calls = []
+    monkeypatch.setattr(cli, "_probe_gpu", lambda backend: (calls.append(backend) or False, "no device"))
+    checks = cli._doctor_checks()
+    assert calls == [expected] and any(k == f"MLX {expected} device" and not ok for k, ok, _ in checks)
+    assert product._cpu_only() == (expected == "CPU")
 
 
 def test_benchmark_dispatch_preserves_arguments(monkeypatch):
@@ -368,7 +407,8 @@ def test_installer_refreshes_project_and_checks_the_actual_executable(tmp_path, 
 
     script(commands / "uname", f'case "$1" in -s) echo {system};; -m) echo {arch};; esac')
     if gpu:
-        script(commands / "nvidia-smi", "exit 0")
+        script(commands / "timeout", 'test "$1 $2 $3" = "-k 2 5" && shift 3 && exec "$@"')
+        script(commands / "nvidia-smi", 'test "$1" = --query-gpu=index && echo 0')
     script(commands / "ironmule", "exit 18")
     script(commands / "uv", '''
 case "$1 $2" in
@@ -393,6 +433,40 @@ esac''')
                                                "HOME": str(tmp_path), "IRONMULE_SOURCE": source, "UV_OFFLINE": "1"},
                             capture_output=True, text=True, timeout=5)
     assert result.returncode == 0 and "--refresh-package" not in log.read_text().splitlines()
+
+
+@pytest.mark.parametrize("probe,extra,expected,query", [
+    ("exit 9", {}, "cpu", True),
+    ("echo 'No devices were found'", {}, "cpu", True),
+    ("echo 0; exit 1", {}, "cpu", True),
+    ("echo 0; echo 1", {}, "cuda", True),
+    ("echo 0", {"CUDA_VISIBLE_DEVICES": ""}, "cpu", False),
+    ("echo 0", {"CUDA_VISIBLE_DEVICES": "-1"}, "cpu", False),
+    ("echo 0", {"NVIDIA_VISIBLE_DEVICES": "void"}, "cpu", False),
+    ("echo 0", {"IRONMULE_INSTALL_BACKEND": "cpu"}, "cpu", False),
+    ("exit 1", {"IRONMULE_INSTALL_BACKEND": "cuda"}, "cuda", False),
+    ("echo 0", {"IRONMULE_INSTALL_BACKEND": "other"}, None, False),
+])
+def test_linux_installer_needs_a_visible_board_or_an_explicit_backend(tmp_path, probe, extra, expected, query):
+    def script(name, body):
+        file = tmp_path / name
+        file.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+        file.chmod(0o700)
+
+    script("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac')
+    script("nvidia-smi", 'echo queried > query\n' + probe)
+    script("timeout", 'test "$1 $2 $3" = "-k 2 5" && shift 3 && exec "$@"')
+    script("uv", 'printf "%s\\n" "$@" > request\nexit 42')
+    result = subprocess.run(["/bin/sh", str(Path(__file__).resolve().parents[2] / "install.sh")],
+                            cwd=tmp_path, env={"PATH": str(tmp_path), "HOME": str(tmp_path), **extra},
+                            capture_output=True, text=True, timeout=5)
+    assert (tmp_path / "query").exists() is query
+    if expected is None:
+        assert result.returncode != 0 and "IRONMULE_INSTALL_BACKEND" in result.stderr
+        assert not (tmp_path / "request").exists()
+    else:
+        assert result.returncode == 42
+        assert (tmp_path / "request").read_text().splitlines()[-1].startswith(f"ironmule[{expected}] @ ")
 
 
 def test_benchmark_reports_an_uncached_model_without_a_traceback(tmp_path):

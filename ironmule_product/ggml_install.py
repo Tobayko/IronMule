@@ -117,6 +117,15 @@ def _receipt(bundle: Path, cuda: str | None) -> dict:
             "cuda": cuda, "files": files}
 
 
+def cpu_chat(directory: Path) -> bool:
+    """Select chat defaults without loading libraries or granting any execution permission."""
+    try:
+        entry = read_receipt(directory)
+        return entry["cuda"] is None or os.environ.get("IRONMULE_GGML_GPU_LAYERS") == "0"
+    except (OSError, KeyError, ValueError, RecursionError) as exc:
+        raise InvalidRequest("cannot read GGML directory. Run ironmule ggml check DIR.") from exc
+
+
 def verify(directory: Path) -> dict:
     try:
         entry = read_receipt(directory)

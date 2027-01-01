@@ -182,6 +182,30 @@ def test_check_and_launch_reject_damaged_install_before_native_code(directory, t
     assert cli.dispatch("serve", ["--gguf", "model.gguf", "--ggml-dir", str(directory)]) == 1
 
 
+@pytest.mark.parametrize("cuda,layers,cpu", [(None, None, True), ("86", None, False), ("86", "0", True)])
+def test_gguf_chat_defaults_follow_the_selected_bundle_not_an_unrelated_mlx_device(
+        directory, tmp_path, monkeypatch, cuda, layers, cpu):
+    from ironmule_product.state import ProductStore
+
+    if cuda:
+        bundle = directory / "runtime"
+        (bundle / "lib/libggml-cuda.so").write_bytes(b"fixture")
+        (bundle / install.RECEIPT).write_text(json.dumps(install._receipt(bundle, cuda), sort_keys=True))
+    if layers is None:
+        monkeypatch.delenv("IRONMULE_GGML_GPU_LAYERS", raising=False)
+    else:
+        monkeypatch.setenv("IRONMULE_GGML_GPU_LAYERS", layers)
+    monkeypatch.setattr(cli, "_cpu_only", lambda: not cpu)
+    store = ProductStore(tmp_path / "state")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"fixture")
+    command = []
+    monkeypatch.setattr(cli, "serve", lambda argv, **_: command.extend(argv) or 0)
+    assert cli.start(["--state-dir", str(store.root), "--gguf", str(model), "--ggml-dir", str(directory)]) == 0
+    assert ("--no-thinking" in command) is cpu
+    assert store.settings()["request_timeout_s"] == (cli.CPU_REQUEST_TIMEOUT_S if cpu else 120)
+
+
 def test_relocated_runtime_is_local_to_this_launch_even_after_failure(directory, tmp_path, monkeypatch):
     target = directory.rename(tmp_path / "new location")
     assert install.verify(target)["sha256"] == install.SHA256

@@ -2,20 +2,39 @@
 # IronMule installer. No admin rights, nothing outside your home directory:
 #   curl -fsSL https://raw.githubusercontent.com/Tobayko/IronMule/main/install.sh | sh
 # It installs uv (https://docs.astral.sh/uv/) if it is missing, then IronMule as an isolated
-# command-line tool with its own Python. Linux machines with an NVIDIA GPU get the CUDA build,
-# other Linux machines the CPU build (slow, but it answers; CPU4).
+# command-line tool with its own Python. Linux defaults to CPU unless a GPU
+# is visible. IRONMULE_INSTALL_BACKEND=cpu or cuda selects explicitly.
 set -eu
+
+visible_nvidia_board() {
+  case "${CUDA_VISIBLE_DEVICES-unset}" in ""|-1|none|void) return 1 ;; esac
+  case "${NVIDIA_VISIBLE_DEVICES-unset}" in ""|-1|none|void) return 1 ;; esac
+  command -v nvidia-smi >/dev/null 2>&1 || return 1
+  command -v timeout >/dev/null 2>&1 || return 1
+  indices=$(timeout -k 2 5 nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null) || return 1
+  # A driver error or a machine with no GPU can produce text and exit zero.
+  case "${indices%%'
+'*}" in ""|*[!0-9]*) return 1 ;; esac
+}
 
 source_spec="${IRONMULE_SOURCE:-git+https://github.com/Tobayko/IronMule}"  # override: a local checkout
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) package="ironmule" ;;
   Linux/*)
-    if command -v nvidia-smi >/dev/null 2>&1; then
-      package="ironmule[cuda]"
-    else
-      echo "No NVIDIA GPU found (no nvidia-smi): installing the CPU build, which is much slower." >&2
-      package="ironmule[cpu]"
-    fi ;;
+    backend=${IRONMULE_INSTALL_BACKEND:-auto}
+    case "$backend" in
+      cpu|cuda) ;;
+      auto)
+        if visible_nvidia_board; then
+          backend=cuda
+        else
+          echo "No visible NVIDIA GPU confirmed. Set IRONMULE_INSTALL_BACKEND=cuda to select CUDA explicitly." >&2
+          backend=cpu
+        fi ;;
+      *) echo "IRONMULE_INSTALL_BACKEND must be auto, cpu or cuda." >&2; exit 2 ;;
+    esac
+    echo "Installing IronMule for Linux ($backend)." >&2
+    package="ironmule[$backend]" ;;
   *)
     echo "IronMule needs an Apple Silicon Mac or Linux, not $(uname -s)/$(uname -m)." >&2
     exit 1 ;;

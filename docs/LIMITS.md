@@ -456,10 +456,19 @@ attempt is [RSI1](../evidence/kaggle/rsi1-experiment-planner-t4/summary.json).
 judge a test nobody ran, and it never stands in for a hardware test. If replay finds the fixed order
 better on a machine, the planner switches itself off there.
 
-**The learning parts need Rust.** The planner (`native/experiment_planner`) and the online
-controller (`native/online_controller`) are built from source with `cargo`. The one-line installer
-does not build them: without the planner, tune uses the fixed order; without the controller,
-`ironmule autopilot` stops and says how to build it.
+**Some learning modes need Rust.** The wheel includes source for the planner,
+online controller and serving learner. On Linux, [build the libraries](LIVE_LEARNING.md#install-the-learning-libraries-on-linux)
+with `ironmule native build`. The one-line installer leaves this step optional.
+Without them, tune uses the fixed order, `ironmule autopilot` stops with build instructions
+and live learning reports why the reference scheduler is serving.
+
+**Linux device selection.** The installer selects the MLX CUDA build when a bounded
+`nvidia-smi` query reports a GPU and the visibility mask allows GPUs. Otherwise it selects
+CPU. To override detection, run `IRONMULE_INSTALL_BACKEND=cpu sh install.sh` or
+`IRONMULE_INSTALL_BACKEND=cuda sh install.sh` from the checkout. Run `ironmule doctor`
+to check actual MLX computation. A separately built GGML backend needs its own
+`ironmule ggml check DIR`. Selecting a CPU GGML build keeps the longer CPU chat
+timeout on first setup even if MLX uses CUDA. Existing user settings are preserved.
 
 **CPU-only machines are slow.** On a 4-core Kaggle Xeon, `ironmule start` with Qwen3 0.6B answered
 48 tokens in 55-64 s with the weights unpacked to float32 and in 446-456 s without (one run,
