@@ -252,6 +252,7 @@ def doctor(argv: Iterable[str] = ()) -> int:
     if args.json:
         print(json.dumps({
             "schema": "ironmule.doctor.v1",
+            "version": _ironmule_version(),
             "observed_accelerators": observations,
             "optional_backends": [{"name": name, "verified": ok, "detail": detail} for name, ok, detail in optional],
             "ready": all(ok for _, ok, _ in checks),
@@ -260,7 +261,7 @@ def doctor(argv: Iterable[str] = ()) -> int:
         }, indent=2, sort_keys=True))
         return 0 if all(ok for _, ok, _ in checks) else 1
     failed = [name for name, ok, _ in checks if not ok]
-    hint = ("install IronMule with `pip install ironmule`, then rerun `ironmule doctor`"
+    hint = ("use the installer at https://github.com/Tobayko/IronMule#quick-start and rerun `ironmule doctor`"
             if any(name in failed for name in ("MLX", "MLX-LM")) else "")
     if fancy():
         width = max(len(name) for name, _, _ in checks) + 3
@@ -283,7 +284,7 @@ def doctor(argv: Iterable[str] = ()) -> int:
     if failed:
         print("\nMissing or unavailable prerequisites: " + ", ".join(failed))
         if hint:
-            print(f"Hint: on Apple Silicon, {hint}.")
+            print(f"Hint: {hint}.")
         return 1
     print("\nAll runtime prerequisites are available.")
     return 0
@@ -309,6 +310,14 @@ def info(argv: Iterable[str] = ()) -> int:
 
 
 def _ironmule_version() -> str:
+    # A checkout can shadow an older wheel. Read its own version module
+    # without importing ironmule.__init__ or loading any runtime libraries.
+    root = Path(__file__).resolve().parent
+    local = root / "ironmule" / "_version.py"
+    if local.is_file() and (root / "pyproject.toml").is_file():
+        import runpy
+
+        return runpy.run_path(str(local))["__version__"]
     try:
         return metadata.version("ironmule")
     except metadata.PackageNotFoundError:
@@ -394,6 +403,8 @@ def _help() -> None:
     if fancy():
         print(paint("\nusage: ironmule <command> [options]   ·   ironmule <command> --help\n"
                     "New here? ironmule doctor, then ironmule start.\n", "dim"))
+    else:
+        print("\nShow the installed version with ironmule --version or ironmule -V.")
 
 
 def _is_runtime_dependency_error(exc: ImportError) -> bool:
@@ -769,6 +780,12 @@ def _dispatch(argv: list[str] | None) -> int:
         _help()
         return 0
     command, rest = args[0], args[1:]
+    if command in ("--version", "-V"):
+        if rest:
+            print("usage: ironmule --version", file=sys.stderr)
+            return 2
+        print(f"IronMule {_ironmule_version()}")
+        return 0
     if command == "data":
         from friday_evidence.portable.cli import main as data_main
         return data_main(rest)

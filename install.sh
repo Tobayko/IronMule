@@ -26,10 +26,28 @@ if ! command -v uv >/dev/null 2>&1; then
   PATH="$HOME/.local/bin:$PATH"
 fi
 
-uv tool install --force --python 3.12 "$package @ $source_spec"
-command -v ironmule >/dev/null 2>&1 || uv tool update-shell
+# Refresh the project when rerunning the installer, even with a warm uv cache.
+# uv rejects refresh requests in offline mode, including local wheel installs.
+case "${UV_OFFLINE:-}" in
+  ""|0|false|FALSE) set -- --refresh-package ironmule ;;
+  *) set -- ;;
+esac
+uv tool install --force "$@" --python 3.12 "$package @ $source_spec"
+tool_dir=$(uv tool dir --bin)
+installed="$tool_dir/ironmule"
+"$installed" --version
+resolved=$(command -v ironmule || true)
+if [ -z "$resolved" ]; then
+  uv tool update-shell
+  echo "Open a new terminal to use ironmule."
+elif [ "$resolved" != "$installed" ]; then
+  echo "Another ironmule command comes first on PATH. Use the installed path below." >&2
+fi
 
 echo
-echo "IronMule is installed. Start chatting with:"
-echo "  ironmule start"
-echo "(Open a new terminal first if the command is not found.)"
+echo "Start a local chat"
+if [ "$resolved" = "$installed" ]; then
+  echo "  ironmule start"
+else
+  printf '  "%s" start\n' "$installed"
+fi

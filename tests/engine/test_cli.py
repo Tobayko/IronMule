@@ -324,6 +324,9 @@ def test_help_and_doctor_survive_a_broken_mlx_install(tmp_path):
         "    sys.modules[name] = None\n"
         "import ironmule_cli\n"
         "assert ironmule_cli.main(['--help']) == 0\n"
+        "assert ironmule_cli.main(['--version']) == 0\n"
+        "assert ironmule_cli.main(['-V']) == 0\n"
+        "assert all(sys.modules[n] is None for n in ('mlx', 'mlx.core', 'mlx_lm', 'ironmule'))\n"
         "print('ok')\n"
     )
     done = subprocess.run(
@@ -333,6 +336,63 @@ def test_help_and_doctor_survive_a_broken_mlx_install(tmp_path):
     )
     assert done.returncode == 0, done.stderr
     assert "ok" in done.stdout
+
+
+def test_version_info_and_doctor_describe_the_running_checkout_not_a_shadowed_wheel(monkeypatch, capsys):
+    from ironmule._version import __version__
+
+    monkeypatch.setattr(cli.metadata, "version", lambda name: "0.0.0+old")
+    monkeypatch.setattr(cli, "_doctor_checks", lambda: [("MLX", False, "missing")])
+    assert cli.main(["--version"]) == 0
+    assert capsys.readouterr().out == f"IronMule {__version__}\n"
+    assert cli.main(["info"]) == 0
+    assert capsys.readouterr().out.startswith(f"IronMule {__version__}\n")
+    assert cli.main(["doctor", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["version"] == __version__ and not report["ready"]
+    assert cli.main(["--version", "start"]) == 2 and "usage" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("system,arch,gpu,expected", [
+    ("Linux", "x86_64", False, "ironmule[cpu]"), ("Linux", "x86_64", True, "ironmule[cuda]"),
+    ("Darwin", "arm64", False, "ironmule")])
+def test_installer_refreshes_project_and_checks_the_actual_executable(tmp_path, system, arch, gpu, expected):
+    # No network or real installation. A stale tool shadows the uv bin directory.
+    commands, tools = tmp_path / "commands", tmp_path / "tool bin"
+    commands.mkdir()
+    tools.mkdir()
+
+    def script(path, body):
+        path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+        path.chmod(0o700)
+
+    script(commands / "uname", f'case "$1" in -s) echo {system};; -m) echo {arch};; esac')
+    if gpu:
+        script(commands / "nvidia-smi", "exit 0")
+    script(commands / "ironmule", "exit 18")
+    script(commands / "uv", '''
+case "$1 $2" in
+  "tool dir") test "$3" = --bin && echo "$TOOLS" ;;
+  "tool install") printf '%s\\n' "$@" > "$LOG" ;;
+  *) exit 5 ;;
+esac''')
+    script(tools / "ironmule", 'test "$1" = --version && echo "New version"')
+    source = "file:///local%20wheel/test.whl"
+    log = tmp_path / "install.log"
+    result = subprocess.run(["/bin/sh", str(Path(__file__).resolve().parents[2] / "install.sh")],
+                            cwd=tmp_path, env={"PATH": str(commands), "TOOLS": str(tools), "LOG": str(log),
+                                               "HOME": str(tmp_path), "IRONMULE_SOURCE": source},
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == ["tool", "install", "--force", "--refresh-package", "ironmule",
+                                            "--python", "3.12", f"{expected} @ {source}"]
+    assert "New version" in result.stdout and str(tools / "ironmule") in result.stdout
+    assert "comes first on PATH" in result.stderr
+    result = subprocess.run(["/bin/sh", str(Path(__file__).resolve().parents[2] / "install.sh")],
+                            cwd=tmp_path, env={"PATH": str(commands), "TOOLS": str(tools), "LOG": str(log),
+                                               "HOME": str(tmp_path), "IRONMULE_SOURCE": source, "UV_OFFLINE": "1"},
+                            capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0 and "--refresh-package" not in log.read_text().splitlines()
 
 
 def test_benchmark_reports_an_uncached_model_without_a_traceback(tmp_path):

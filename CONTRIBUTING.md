@@ -2,8 +2,8 @@
 
 Issues and pull requests are welcome.
 
-For a first contribution, start with the [README](README.md), install the published
-package with `python -m pip install ironmule`, and use the checkout installation below
+For a first contribution, start with the [README](README.md), install the
+[GitHub release](https://github.com/Tobayko/IronMule/releases/latest), and use the checkout installation below
 when you need the test suite or source tree. Performance and correctness changes need
 the evidence described in the research repository's ledger
 ([research/LEDGER.md](https://github.com/Tobayko/IronMule-Research/blob/main/research/LEDGER.md)
