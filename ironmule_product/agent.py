@@ -52,10 +52,12 @@ import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any, Callable, Iterable
 
+from . import learning_store, state as state_files
 from .learned_dispatch import (LONG_PROMPT_CHARS, LONG_TOKENS, ORDER_FEATURES, PLACEMENT_FEATURES, Policy,
                                SJF_AGE_S, View, WIDTH_CHOICES, order_features)
 from .hardware_profile import utilisation
@@ -74,6 +76,7 @@ FIDELITY = 0.25             # the planner runs only while the model's median rel
 MIN_SUPPORT = 3             # groups of a width before the model's price for it is trusted; else explored
 MAX_EXPLORATIONS = 2        # replay windows that may measure one unpriced width
 REPLAN_AFTER = 64           # new arrivals before a fresh plan when no candidate waits
+PLAN_TIMEOUT_S = 300.0      # elapsed planner time, excluding suspensions for foreground CPU work
 QUIET_S = 5.0               # idle seconds before a replay window may start (RSI3-LIVE)
 TRACE = 16                  # arrivals per replay window
 MAX_WINDOW = 128            # arrivals a busy-period window may span; a server that never empties is cut here
@@ -841,10 +844,9 @@ class Agent:
                  objective: str = OBJECTIVE):
         if objective not in OBJECTIVES:
             raise ValueError(f"unknown objective {objective!r}")
-        self.root = Path(root)
+        self.root = Path(root) / learning_store.FOLDER
         self.objective = objective
         # AG8: the objective is part of the binding, so what was learned and proven under another never serves here.
-        # Under AG1's `latency` the binding is as it was, so those states resume.
         self.binding = dict(binding) if objective == "latency" else {**dict(binding), "objective": objective}
         self.binding_sha256 = hashlib.sha256(json.dumps(self.binding, sort_keys=True).encode()).hexdigest()
         self.path = self.root / f"state-{self.binding_sha256[:16]}.json"
@@ -855,7 +857,9 @@ class Agent:
         self.hardware = dict(hardware) if hardware else None  # AG3: the architecture it runs on (reported only)
         self._planner: subprocess.Popen | None = None
         self._planner_files: tuple[Path, Path] | None = None
+        self._planner_workspace: tempfile.TemporaryDirectory | None = None
         self._planner_stopped = False
+        self._planner_deadline = self._suspended_at = 0.0
         self._plan_since, self._plan_since_id = 0.0, None
         self._last_activity = clock()
         self._dirty_since: float | None = None
@@ -893,6 +897,7 @@ class Agent:
         self.counters = {"groups": 0, "replayed_groups": 0, "plans": 0, "explorations": 0, "triplets": 0,
                          "qualified": 0, "rejected": 0, "withdrawn": 0}
         self.arrivals_at_plan = 0
+        self._retry_after = 0
         self.arrivals = 0
         self._next_id = 0  # each recorded arrival's id, in recording order (its 7th field)
         self._monitor: list[bool] = []
@@ -979,6 +984,7 @@ class Agent:
             try:
                 self._planner.send_signal(signal.SIGSTOP)
                 self._planner_stopped = True
+                self._suspended_at = self._last_activity
             except (OSError, ValueError):
                 pass
 
@@ -1047,6 +1053,7 @@ class Agent:
         if self._planner is not None and self._planner_stopped:
             try:
                 self._planner.send_signal(signal.SIGCONT)
+                self._planner_deadline += max(0.0, self.clock() - self._suspended_at)
             except (OSError, ValueError):
                 pass
             self._planner_stopped = False
@@ -1316,6 +1323,9 @@ class Agent:
 
     def _promote(self, candidate: dict[str, Any], verdict: dict[str, Any]) -> None:
         policy = Policy.from_json(candidate["policy"])
+        if self._revoked(candidate["policy"]):
+            self._reject("the proposed policy was withdrawn or its status is unavailable")
+            return
         body = {"schema": EVIDENCE_SCHEMA, "policy_sha256": policy.sha256, "binding_sha256": self.binding_sha256,
                 "objective": self.objective, **({"first_token": verdict["first_token"]}
                                                 if "first_token" in verdict else {}),
@@ -1365,6 +1375,13 @@ class Agent:
             self._withdraw(reason)
             self._dirty()
 
+    def _revoked(self, policy: dict[str, Any]) -> bool:
+        signature = behaviour(policy)
+        return (any(w["policy_sha256"] == policy["sha256"] or w.get("behaviour") == signature
+                    for w in self.withdrawn)
+                or learning_store.revoked(self.path, policy["sha256"])
+                or learning_store.revoked(self.path, _schedule_id(signature)))
+
     def _withdraw(self, reason: str) -> None:
         if self.policy is None:
             return
@@ -1372,6 +1389,13 @@ class Agent:
             signature = behaviour(_policy_body(self.policy))
         except Exception:  # noqa: BLE001 - a policy too broken to describe is still withdrawn by its digest
             signature = None
+        try:
+            learning_store.revoke(self.path, self.policy.sha256)
+            if signature:
+                learning_store.revoke(self.path, _schedule_id(signature))
+        except learning_store.ERRORS:
+            learning_store.quarantine(self.path, time.time())
+            self._event("withdrawal_marker_failed")
         self.withdrawn.append({"policy_sha256": self.policy.sha256, "behaviour": signature, "reason": reason,
                                "unix": time.time()})
         self.audit = None
@@ -1399,7 +1423,7 @@ class Agent:
     # ---- the planner process ----
 
     def _start_plan(self) -> None:
-        if self._closed:
+        if self._closed or self.paused or self._planner is not None or self.arrivals < self._retry_after:
             return
         fidelity = self.world.fidelity()
         if (sum(self.world.groups.values()) < MIN_GROUPS or len(self.traffic) < MIN_ARRIVALS
@@ -1412,41 +1436,72 @@ class Agent:
                    "widths": [w for w in WIDTH_CHOICES if w <= self.capacity and self.world.supported(w)],
                    "reference": self.reference, "settings": self.planner_settings, "excluded": self._excluded(),
                    "incumbent": None if self.policy is None else _policy_body(self.policy), "objective": self.objective}
-        self.root.mkdir(parents=True, exist_ok=True)
-        source, target = self.root / "plan-in.json", self.root / "plan-out.json"
-        target.unlink(missing_ok=True)
-        source.write_text(json.dumps(payload))
         try:
+            learning_store.prepare(self.root)
+            self._planner_workspace = tempfile.TemporaryDirectory(
+                dir=self.root, prefix="plan-", ignore_cleanup_errors=True)
+            workspace = Path(self._planner_workspace.name)
+            source, target = workspace / "in.json", workspace / "out.json"
+            state_files._atomic_write(source, payload, compact_limit=learning_store.LIMIT)
+            self._planner_deadline = self.clock() + PLAN_TIMEOUT_S
             self._planner = subprocess.Popen(self.planner_command + [str(source), str(target)],
                                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                             stderr=subprocess.DEVNULL, preexec_fn=_lower_priority)
-        except OSError as exc:
-            self.reason = f"the planner did not start: {exc}"
+                                             stderr=subprocess.DEVNULL)
+        except learning_store.ERRORS:
+            self._forget_plan_files()
+            self._plan_failed("the planner could not start")
             return
         self._planner_files, self._plan_since = (source, target), arrivals[-1][0]
         self._plan_since_id = max((int(a[6]) for a in arrivals if len(a) > 6), default=None)
         self._event("planning", arrivals=len(arrivals), model=self.world.params())
 
+    def _plan_failed(self, reason: str, code: int | None = None) -> None:
+        self._event("plan_failed", reason=reason, code=code)
+        self.arrivals_at_plan = self.arrivals
+        # Also throttle the first failed plan, when there are no successful plans yet.
+        self._retry_after = self.arrivals + REPLAN_AFTER
+        self._dirty()
+
+    def _forget_plan_files(self) -> None:
+        self._planner_files = None
+        workspace, self._planner_workspace = self._planner_workspace, None
+        if workspace is not None:
+            workspace.cleanup()
+
     def _collect_plan(self) -> None:
         process = self._planner
-        if process is None or process.poll() is None:
+        if process is None:
+            return
+        if process.poll() is None:
+            if not self._planner_stopped and self.clock() >= self._planner_deadline:
+                self._stop_planner()
+                self._plan_failed("the planner timed out")
             return
         self._planner = None
-        source, target = self._planner_files
         try:
-            result = json.loads(target.read_text())
-            if result.get("schema") != PLAN_SCHEMA:
+            if process.returncode != 0 or self._planner_files is None:
+                self._plan_failed("the planner did not finish normally", process.returncode)
+                return
+            result = state_files._read_json(self._planner_files[1], max_bytes=learning_store.LIMIT)
+            if type(result) is not dict or result.get("schema") != PLAN_SCHEMA:
                 raise ValueError("unknown plan schema")
-        except (OSError, ValueError) as exc:
-            self._event("plan_failed", reason=str(exc), code=process.returncode)
-            self.arrivals_at_plan = self.arrivals
+            json.dumps(result, allow_nan=False)
+            proposed = result.get("candidate")
+            if proposed is not None:
+                policy = Policy.from_json(proposed)
+                if not all(math.isfinite(x) for x in (*policy.placement, *policy.order, *(policy.width or ()))):
+                    raise ValueError("nonfinite policy weights")
+        except (*learning_store.ERRORS, KeyError, AttributeError, IndexError):
+            self._plan_failed("the planner returned invalid output", process.returncode)
             return
+        finally:
+            self._forget_plan_files()
         with self._lock:
+            if self._closed or self.paused:
+                return
             self.counters["plans"] += 1
             self.arrivals_at_plan = self.arrivals
-            proposed = result.get("candidate")
-            if proposed is not None and (any(w["policy_sha256"] == proposed["sha256"] for w in self.withdrawn)
-                                         or behaviour(proposed) in self._excluded()):
+            if proposed is not None and (self._revoked(proposed) or behaviour(proposed) in self._excluded()):
                 proposed = None  # a withdrawn policy never serves again, a rejected one is not tried again
             self.last_plan = {k: result.get(k) for k in ("choice", "best_fixed", "excluded", "model_costs", "arm_costs",
                                                           "model_gain_vs_incumbent", "curve", "episodes", "cpu_s")}
@@ -1468,6 +1523,9 @@ class Agent:
                 process.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired):
                 process.kill()
+                process.wait(timeout=5)
+        self._planner_stopped = False
+        self._forget_plan_files()
 
     # ---- state ----
 
@@ -1492,29 +1550,30 @@ class Agent:
                      "evidence": self.evidence, "candidate": self.candidate, "withdrawn": self.withdrawn,
                      "history": list(self.history), "counters": self.counters, "paused": self.paused,
                      "arrivals": self.arrivals, "arrivals_at_plan": self.arrivals_at_plan, "next_id": self._next_id,
-                     "last_plan": self.last_plan, "explored": {str(k): v for k, v in self.explored.items()},
+                     "last_plan": self.last_plan, "retry_after": self._retry_after,
+                     "explored": {str(k): v for k, v in self.explored.items()},
                      "rejected": self.rejected, "rejected_epoch": self.rejected_epoch, "audit": self.audit,
                      "lengths": self.lengths.to_json()}
+            # Freeze lists and normalize integer dictionary keys before authenticating.
+            try:
+                snapshot = json.loads(json.dumps(state, allow_nan=False))
+            except learning_store.ERRORS:
+                self.reason = "its state could not be encoded"
+                return
             self._dirty_since = None
         try:
-            self.root.mkdir(parents=True, exist_ok=True)
-            partial = self.path.with_name(f"{self.path.name}.partial-{os.getpid()}-{threading.get_ident()}")
-            fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as stream:
-                json.dump(state, stream)
-                stream.flush()
-                os.fsync(stream.fileno())
-            partial.replace(self.path)
-        except OSError as exc:
-            self.reason = f"its state was not saved: {exc}"
+            learning_store.write(self.path, learning_store.seal(self.path, snapshot))
+        except learning_store.ERRORS:
+            self.reason = "its state was not saved"
+            self._dirty()
 
     def _load(self) -> None:
         """Resume this binding's learning; a foreign, corrupt or unknown state starts fresh, and a serving
         policy resumes only with evidence that names it and this binding."""
-        if not self.path.exists():
+        if not os.path.lexists(self.path):
             return
         try:
-            state = json.loads(self.path.read_text())
+            state, _ = learning_store.verify(self.path, learning_store.read(self.path))
             if state.get("schema") != STATE_SCHEMA or state.get("binding_sha256") != self.binding_sha256:
                 raise ValueError("it belongs to another setup")
             self.world = WorldModel.from_json(state["world"])
@@ -1525,6 +1584,7 @@ class Agent:
             self.counters.update(state["counters"])
             self.paused = bool(state["paused"])
             self.arrivals, self.arrivals_at_plan = int(state["arrivals"]), int(state["arrivals_at_plan"])
+            self._retry_after = int(state.get("retry_after", 0))
             self.candidate, self.last_plan = state.get("candidate"), state.get("last_plan")
             self.explored = {int(k): int(v) for k, v in (state.get("explored") or {}).items()}
             self.rejected = {str(k): list(v) for k, v in (state.get("rejected") or {}).items()}
@@ -1538,16 +1598,14 @@ class Agent:
                 if (hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest() != evidence.get("sha256")
                         or body.get("policy_sha256") != policy.sha256 or body.get("verdict") != "pass"
                         or body.get("binding_sha256") != self.binding_sha256
-                        or any(w["policy_sha256"] == policy.sha256 for w in self.withdrawn)):
+                        or body.get("schema") != EVIDENCE_SCHEMA or body.get("objective") != self.objective
+                        or self._revoked(state["policy"])):
                     raise ValueError("its serving policy is not proven for this setup")
                 self.policy, self.evidence = policy, evidence
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            try:
-                self.path.replace(self.path.with_name(f"{self.path.name}.rejected-{int(time.time())}"))
-            except OSError:
-                pass
+        except (*learning_store.ERRORS, KeyError, AttributeError, IndexError) as exc:
+            learning_store.quarantine(self.path, time.time())
             self._reset()
-            self.reason = f"its saved state was set aside ({exc}); learning starts fresh"
+            self.reason = f"its saved state was set aside ({type(exc).__name__}). Learning starts fresh."
 
     def close(self) -> None:
         """Stop for good: no idle work or plan starts after this, the planner is stopped, the state saved."""
@@ -1599,6 +1657,10 @@ def share_lengths(agents: list["Agent"]) -> None:
             a.lengths = shared
 
 
+def _schedule_id(signature: str) -> str:
+    return hashlib.sha256(f"agent.behaviour/{signature}".encode()).hexdigest()
+
+
 def _policy_body(policy: Policy) -> dict[str, Any]:
     return policy_json(list(policy.placement), list(policy.order), list(policy.width or ()), policy.key)
 
@@ -1616,10 +1678,9 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 3 or args[0] != "plan":
         print("usage: python -m ironmule_product.agent plan IN.json OUT.json", file=sys.stderr)
         return 2
-    result = plan(json.loads(Path(args[1]).read_text()))
-    partial = Path(args[2] + ".partial")
-    partial.write_text(json.dumps(result))
-    partial.replace(args[2])
+    _lower_priority()  # run in the child, never in a threaded server's pre-exec hook
+    result = plan(state_files._read_json(Path(args[1]), max_bytes=learning_store.LIMIT))
+    state_files._atomic_write(Path(args[2]), result, compact_limit=learning_store.LIMIT)
     return 0
 
 

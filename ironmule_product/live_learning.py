@@ -510,7 +510,7 @@ class LiveLearning:
                     or not last_promotion < entry["promotion"] <= self.promotions
                     or not self._valid_policy(entry.get("policy"))):
                 raise ValueError("invalid serving policy")
-            if os.path.lexists(self._revocation_path(entry["version"])):
+            if learning_store.revoked(self.path, canonical_sha256(entry["version"])):
                 raise ValueError("checkpoint contains a withdrawn serving policy")
             proof = entry["proof"]
             if entry["proof_sha256"] != self._proof_digest(entry):
@@ -1132,7 +1132,7 @@ class LiveLearning:
         checkpoint = canonical_sha256(self._checkpoint(self.handle))
         version = canonical_sha256({"policy": policy, "checkpoint_sha256": checkpoint,
                                     "binding_sha256": self.binding_sha256})[:16]
-        if os.path.lexists(self._revocation_path(version)):
+        if learning_store.revoked(self.path, canonical_sha256(version)):
             return
         self.candidate = {
             "version": version,
@@ -1310,7 +1310,7 @@ class LiveLearning:
         try:
             if self.candidate.get("baseline", "reference") != (self.active["version"] if self.active else "reference"):
                 raise ValueError("changed serving version")
-            if os.path.lexists(self._revocation_path(self.candidate["version"])):
+            if learning_store.revoked(self.path, canonical_sha256(self.candidate["version"])):
                 raise ValueError("candidate version was withdrawn")
             triplets.append(self._check_triplet(windows, order, triplets))
             verdict = judge(self.lib, triplets, pairs=self._requirements()["pairs"])
@@ -1517,7 +1517,7 @@ class LiveLearning:
             raise ValueError("external measurements failed the native judge")
         verdict["watcher"] = required
         version = evidence["version"]
-        if os.path.lexists(self._revocation_path(version)) or any(
+        if learning_store.revoked(self.path, canonical_sha256(version)) or any(
                 row["version"] == version for row in self.history if row["state"] in ("activated", "qualified")):
             raise ValueError("this version has already served")
         self._record_review(passed=True)

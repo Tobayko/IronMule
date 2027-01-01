@@ -70,6 +70,16 @@ Four steps repeat while the server runs (`ironmule_product/agent.py`):
   compares answer digests across its arms, and a difference vetoes the candidate.
 - **Fail closed.** State is bound to the hardware, card, device, model, revision, plan and software. A foreign,
   corrupt or stale state starts fresh, and a serving policy resumes only with evidence that names it.
+  The group scheduler authenticates its checkpoint in `agent/signed-v1/`. The owner-only
+  `agent/.local-auth/` directory stores the local key and withdrawal markers for both a
+  policy and its scheduling decisions. Restoring an older checkpoint cannot undo a withdrawal.
+  Earlier unsigned files remain in place and grant no permission to serve. Keep the local
+  key private. These checks assume a trusted local user.
+- **Bounded planning.** Each planner runs in its own private working directory. IronMule
+  removes its exchange files on completion or cancellation. A nonzero exit, invalid output
+  or a timeout after five minutes of active planner time leaves serving unchanged. CPU pauses
+  during foreground work do not count toward the timeout. A failure waits for 64 new
+  arrivals before a retry, even after a restart.
 - **No text is kept.** The traffic memory holds metadata, and the length model holds weights over hashed buckets.
 - **Opt-in.** `--agent on`. Without a qualified policy the server's own schedule serves.
 - **It never stops the server or fails a request (owner, 2026-11-07).** Its setup at startup, the start of the

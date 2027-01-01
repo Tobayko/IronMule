@@ -3,8 +3,10 @@ real scheduler (with a timed grouped fake backend; the hardware result belongs t
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
+import sys
 import threading
 import time
 
@@ -311,9 +313,10 @@ def test_errors_failures_and_the_operator_withdraw_and_the_withdrawal_holds(tmp_
     # a withdrawn policy is never proposed again under this binding
     agent._planner_files = (tmp_path / "in.json", tmp_path / "out.json")
     (tmp_path / "out.json").write_text(json.dumps({"schema": ag.PLAN_SCHEMA, "candidate": ag.fixed_policy(1, True)}))
+    (tmp_path / "out.json").chmod(0o600)
     agent._planner = type("Done", (), {"poll": lambda self: 0, "returncode": 0})()
     agent._collect_plan()
-    assert agent.candidate is None
+    assert agent.candidate is None and agent.counters["plans"] == 1
 
 
 def test_restart_resumes_this_binding_and_sets_aside_a_tampered_or_foreign_state(tmp_path):
@@ -334,6 +337,104 @@ def test_restart_resumes_this_binding_and_sets_aside_a_tampered_or_foreign_state
     tampered = _agent(tmp_path)
     assert not tampered.active and "set aside" in tampered.reason
     assert list(again.path.parent.glob(again.path.name + ".rejected-*"))
+
+
+def test_rehashed_agent_evidence_cannot_authorize_another_policy(tmp_path):
+    agent = _agent(tmp_path)
+    _promote(agent)
+    agent.close()
+    state = json.loads(agent.path.read_bytes())
+    state["policy"] = ag.fixed_policy(8, False)
+    evidence = state["evidence"]
+    evidence.pop("sha256")
+    evidence["policy_sha256"] = state["policy"]["sha256"]
+    evidence["sha256"] = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
+    agent.path.write_text(json.dumps(state))
+    restored = _agent(tmp_path)
+    assert not restored.active and "set aside" in restored.reason
+    restored.close()
+
+
+def test_agent_withdrawal_survives_an_older_genuine_checkpoint_and_a_delayed_promotion(tmp_path):
+    agent = _agent(tmp_path)
+    policy = ag.fixed_policy(2, True)
+    _promote(agent, policy)
+    agent._dirty()
+    agent.save(force=True)
+    stale = agent.path.read_bytes()
+    agent.withdraw("regression in the live audit")
+    agent.close()
+    agent.path.write_bytes(stale)
+    restored = _agent(tmp_path)
+    assert not restored.active and restored.status()["serving"] == "reference"
+    _promote(restored, policy)
+    assert not restored.active and restored.candidate is None
+    twin = ag.policy_json(policy["placement"], [x * 0.9 for x in policy["order"]], policy["width"])
+    assert twin["sha256"] != policy["sha256"] and ag.behaviour(twin) == ag.behaviour(policy)
+    _promote(restored, twin)
+    assert not restored.active and restored.candidate is None
+    _promote(restored, ag.fixed_policy(4, True))
+    assert restored.active  # the tombstone applies to the withdrawn policy only
+    restored.close()
+
+
+@pytest.mark.parametrize("failure", ["error", "incomplete", "invalid_digest", "linked"])
+def test_failed_or_untrusted_planner_output_never_becomes_a_candidate(tmp_path, failure):
+    agent = _agent(tmp_path)
+    source, target = tmp_path / "in.json", tmp_path / "out.json"
+    policy = ag.fixed_policy(2, True)
+    if failure == "invalid_digest":
+        policy["sha256"] = "9" * 64
+    source.write_text(json.dumps({"schema": ag.PLAN_SCHEMA, "candidate": policy}))
+    source.chmod(0o600)
+    if failure == "linked":
+        target.symlink_to(source)
+    else:
+        target.write_bytes(b"[]" if failure == "incomplete" else source.read_bytes())
+        target.chmod(0o600)
+    code = int(failure == "error")
+    agent._planner_files = source, target
+    agent._planner = type("Done", (), {"poll": lambda self: code, "returncode": code})()
+    agent._collect_plan()
+    assert agent.history[-1]["event"] == "plan_failed"
+    assert agent.candidate is None and not agent.active and agent.counters["plans"] == 0
+    agent.close()
+
+
+def test_stuck_planner_yields_to_cpu_requests_and_waits_for_new_evidence_before_retry(tmp_path):
+    """The timeout excludes SIGSTOP time and the retry threshold survives a restart."""
+    now = [0.0]
+    kwargs = dict(device="cpu", planner_command=[sys.executable, "-c", "import signal; signal.pause()"],
+                  clock=lambda: now[0])
+    agent = _agent(tmp_path, **kwargs)
+    _feed(agent)
+    try:
+        agent.idle(lambda: False)
+        child = agent._planner
+        assert child is not None
+        folder = agent._planner_files[0].parent
+        agent.busy()
+        assert agent._planner_stopped
+        now[0] += 2 * ag.PLAN_TIMEOUT_S
+        agent.idle(lambda: False)
+        assert agent._planner is child and not agent._planner_stopped
+        now[0] += ag.PLAN_TIMEOUT_S + 1
+        agent.idle(lambda: False)
+        assert agent._planner is None and child.poll() is not None
+        assert not folder.exists() and agent.history[-1]["event"] == "plan_failed"
+        assert agent.counters["plans"] == 0 and not agent.active
+    finally:
+        agent.close()
+    again = _agent(tmp_path, **kwargs)
+    try:
+        _feed(again, ag.REPLAN_AFTER - 1, start=100.)
+        again.idle(lambda: False)
+        assert again._planner is None
+        _feed(again, 1, start=200.)
+        again.idle(lambda: False)
+        assert again._planner is not None
+    finally:
+        again.close()
 
 
 def test_exploration_measures_an_unpriced_width_with_every_arrival_queued_at_once(tmp_path):
@@ -362,12 +463,16 @@ def test_the_planner_process_runs_while_idle_and_its_candidate_waits_for_qualifi
     clock[0] += 100
     agent.idle(lambda: False, replay=None)
     assert agent.status()["planner"] == "running"
+    source, target = agent._planner_files
+    assert source.stat().st_mode & 0o077 == 0
+    assert source.parent == target.parent and source.parent != agent.root
     deadline = time.time() + 120
     while agent._planner is not None and time.time() < deadline:
         time.sleep(0.2)
         agent.idle(lambda: False, replay=None)
     assert agent.counters["plans"] == 1 and agent.last_plan["episodes"] == 50
     assert agent.history[-1]["event"] == "planned"
+    assert not source.parent.exists()
 
 
 # ---- the real scheduler with a timed grouped fake backend ----

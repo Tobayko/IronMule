@@ -163,6 +163,21 @@ def marker(path: Path, digest: str) -> Path:
     return _local(path) / f"{path.stem}.withdrawn-{digest}"
 
 
+def revoked(path: Path, digest: str) -> bool:
+    """Only confirmed absence permits promotion. A broken link also blocks it."""
+    try:
+        prepare(path.parent)
+        target = marker(path, digest)
+        state._ensure_directory(target.parent)
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            return False
+    except ERRORS:
+        pass
+    return True
+
+
 def revoke(path: Path, digest: str) -> None:
     """Invalidate even older, correctly signed copies before a delayed writer can run."""
     prepare(path.parent)
